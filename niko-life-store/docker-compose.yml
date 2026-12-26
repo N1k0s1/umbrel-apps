@@ -41,6 +41,7 @@ services:
   dump:
     image: postgres:18-alpine
     restart: on-failure
+    init: true
     user: "1000:1000"
     mem_limit: 256m
     depends_on: [db]

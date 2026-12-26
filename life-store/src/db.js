@@ -7,19 +7,17 @@ pg.types.setTypeParser(1700, Number); // numeric
 pg.types.setTypeParser(20, Number); // bigint
 
 export async function openDb(config) {
-  const common = { connectionString: config.databaseUrl, password: config.databasePassword };
-  const pool = new pg.Pool({ ...common, max: 8 });
+  // Built by hand: pg lets a connection string without a password overwrite one passed beside it.
+  const url = new URL(config.databaseUrl);
+  const where = { host: url.searchParams.get('host') || url.hostname, port: Number(url.port || 5432), database: url.pathname.slice(1) };
+  const pool = new pg.Pool({ ...where, user: decodeURIComponent(url.username), password: config.databasePassword || decodeURIComponent(url.password), max: 8 });
   pool.on('error', (e) => console.error('database:', e.message));
   for (let i = 0; ; i++) {
-    try { await pool.query('SELECT 1'); break; } catch (e) { if (i >= 60) throw e; await sleep(1000); }
+    try { await pool.query('SELECT 1'); break; } catch (e) { if (i >= 60 || e.code === '28P01') throw e; if (i % 10 === 0) console.log(`waiting for the database: ${e.message}`); await sleep(2000); }
   }
   await migrate(pool, config);
   setZones((await pool.query('SELECT from_ts, tz FROM core.timezones')).rows);
-  const url = new URL(config.databaseUrl);
-  const reader = new pg.Pool({
-    host: url.searchParams.get('host') || url.hostname, port: Number(url.port || 5432), database: url.pathname.slice(1),
-    user: config.readerRole, password: config.readerPassword, max: 4,
-  });
+  const reader = new pg.Pool({ ...where, user: config.readerRole, password: config.readerPassword, max: 4 });
   reader.on('error', (e) => console.error('reader:', e.message));
   return { pool, reader, q: (t, v) => pool.query(t, v).then((r) => r.rows), close: () => Promise.all([pool.end(), reader.end()]) };
 }
