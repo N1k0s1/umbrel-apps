@@ -1,0 +1,23 @@
+manifestVersion: 1
+id: niko-drive-backup
+name: Drive Backup
+tagline: Copies Umbrel Backups to Google Drive every night
+icon: https://raw.githubusercontent.com/rclone/rclone/master/graphics/logo/logo_symbol/logo_symbol_color_512px.png
+category: files
+version: "1.0.0"
+port: 38590
+description: >-
+  Runs rclone once a night and copies an encrypted Umbrel Backups folder to Google Drive.
+  It needs a read-only mount of the backup folder at /source, and an rclone remote called gdrive.
+developer: rclone
+website: https://rclone.org
+submitter: Niko
+submission: https://github.com/rclone/rclone
+repo: https://github.com/rclone/rclone
+support: https://forum.rclone.org
+gallery: []
+releaseNotes: ""
+dependencies: []
+path: "/status.txt"
+defaultUsername: ""
+defaultPassword: ""

@@ -1,0 +1,17 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: niko-drive-backup_rclone_1
+      APP_PORT: 8080
+
+  # The backup folder is added as a read-only mount in the app's settings on umbrelOS.
+  rclone:
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+    restart: on-failure
+    entrypoint: ["/bin/sh", "/data/backup.sh"]
+    environment:
+      TZ: "Pacific/Auckland"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
