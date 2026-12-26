@@ -364,7 +364,8 @@ function aiChats() {
 const MIN = 60_000;
 const COLLECTORS = {
   contacts: [contacts, 360], browsing: [browsing, 30], 'screen-time': [screenTime, 60], imessage: [imessage, 30], calls: [calls, 60], whatsapp: [whatsapp, 30], 'apple-notes': [appleNotes, 60],
-  reminders: [reminders, 60], photos: [photos, 360], 'apple-music': [appleMusic, 60], files: [files, 720], notes: [notes, 60], 'ai-chats': [aiChats, 60],
+  reminders: [reminders, 60], photos: [photos, 360], notes: [notes, 60], 'ai-chats': [aiChats, 60], 'apple-music': [appleMusic, 60],
+  files: [files, 720], // last, because macOS can hold this one up with a permission question
 };
 const enabled = () => Object.keys(COLLECTORS).filter((k) => !(config.off || []).includes(k) && (k !== 'files' || config.files?.length) && (k !== 'notes' || config.notes?.length));
 
@@ -376,8 +377,8 @@ async function collect(name) {
     result = { ok: true, n };
     if (n) log(`${name}: ${n} new`);
   } catch (e) {
-    const denied = noAccess(e) || /-1743|not authorized/i.test(e.message);
-    result = { ok: false, error: denied ? (name === 'apple-music' ? 'macOS has not allowed this agent to read Music (Privacy and Security, Automation)' : 'macOS has not given this agent Full Disk Access') : e.message.split('\n')[0] };
+    const denied = noAccess(e) || /-1743|not authorized/i.test(e.message) || (name === 'apple-music' && e.killed);
+    result = { ok: false, error: denied ? (name === 'apple-music' ? 'macOS is waiting for permission to read Music (Privacy and Security, Automation)' : 'macOS has not given this agent Full Disk Access') : e.message.split('\n')[0] };
     log(`${name}: ${result.error}`);
   }
   setCursor(`last/${name}`, { at: Date.now(), ...result });
@@ -416,7 +417,7 @@ async function run() {
   for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => { stop = true; });
   (async () => { while (!stop) { await sample().catch((e) => log('sample:', e.message)); await wait(20_000); } process.exit(0); })();
   while (!stop) {
-    if (!Object.keys(nameBook).length) await collect('contacts');
+    if (!Object.keys(nameBook).length && Date.now() - cursor('last/contacts', { at: 0 }).at > 10 * MIN) await collect('contacts');
     for (const name of enabled()) {
       const last = cursor(`last/${name}`, { at: 0 });
       if (Date.now() - last.at >= COLLECTORS[name][1] * MIN) { await collect(name); await flush().catch(() => {}); }
@@ -430,9 +431,9 @@ async function run() {
 /* ---------- one-off imports ---------- */
 
 /** Read an export that is either a folder or a zip, without unpacking it. */
-async function openExport(p) {
+async function openExport(p, zipped = false) {
   if (fs.statSync(p).isDirectory()) { const names = fs.readdirSync(p, { recursive: true }).map(String); return { names, read: async (n) => fs.readFileSync(path.join(p, n), 'utf8') }; }
-  if (!/\.zip$/i.test(p)) return { names: [path.basename(p)], read: async () => fs.readFileSync(p, 'utf8') };
+  if (!zipped && !/\.zip$/i.test(p)) return { names: [path.basename(p)], read: async () => fs.readFileSync(p, 'utf8') };
   const names = (await exec('/usr/bin/unzip', ['-Z1', p], { maxBuffer: 1e9 })).stdout.split('\n').filter(Boolean);
   return { names, read: async (n) => (await exec('/usr/bin/unzip', ['-p', p, n.replace(/[[\]*?\\]/g, '\\$&')], { maxBuffer: 2e9 })).stdout };
 }
@@ -440,7 +441,46 @@ async function openExport(p) {
 const csv = async (text) => (await import('../src/util.js').catch(() => import('./util.js'))).parseCsv(text);
 const each = async (x, re, fn) => { const names = x.names.filter((n) => re.test(n)); for (const n of names) await fn(await x.read(n), n); return names.length; };
 
+/** Text of every PDF, using the PDF reader built into macOS. Scans have no text and are skipped. */
+async function pdfText(paths) {
+  const js = `ObjC.import('Quartz'); function run(a) { return JSON.stringify(a.map((p) => { try { const d = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(p)); return ObjC.unwrap(d.string) || ''; } catch (e) { return ''; } })); }`;
+  const { stdout } = await exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js, ...paths], { maxBuffer: 1e9, timeout: 300_000 });
+  return JSON.parse(stdout);
+}
+
+async function* documents(root) {
+  const skip = [...(config.skip_folders || []), ...String(opt.skip || '').split(',')].map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const files = fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.') && !e.name.startsWith('~$')).map((e) => path.join(e.parentPath, e.name))
+    .filter((p) => !/node_modules|\/\.git\//.test(p) && !skip.some((x) => p.toLowerCase().includes(x)) && /\.(docx?|rtf|odt|pdf|pptx|txt|md)$/i.test(p) && fs.statSync(p).size < 80e6);
+  let empty = 0;
+  const seen = new Set();
+  const record = (p, text) => {
+    text = String(text || '').trim();
+    if (text.length < 40) { empty++; return null; }
+    const id = P.hash(text.replace(/\s+/g, ' ')), st = fs.statSync(p);
+    if (seen.has(id)) return null; // the same document saved twice
+    seen.add(id);
+    return { kind: 'note', id, payload: { title: path.basename(p).replace(/\.\w+$/, ''), text: text.slice(0, 400_000), path: p.replace(HOME, '~'), folder: path.basename(path.dirname(p)), created: st.birthtime.toISOString(), modified: st.mtime.toISOString() } };
+  };
+  const pdfs = files.filter((p) => /\.pdf$/i.test(p));
+  for (let i = 0; i < pdfs.length; i += 20) {
+    const part = pdfs.slice(i, i + 20), texts = await pdfText(part).catch(() => part.map(() => ''));
+    for (const [j, p] of part.entries()) { const r = record(p, texts[j]); if (r) yield r; }
+  }
+  for (const p of files.filter((x) => !/\.pdf$/i.test(x))) {
+    let text = '';
+    try {
+      if (/\.(txt|md)$/i.test(p)) text = fs.readFileSync(p, 'utf8');
+      else if (/\.pptx$/i.test(p)) { const x = await openExport(p, true); for (const n of x.names.filter((y) => /^ppt\/slides\/slide\d+\.xml$/.test(y)).sort((a, b) => a.match(/\d+/)[0] - b.match(/\d+/)[0])) text += (await x.read(n)).replace(/<\/a:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&') + '\n'; } else text = (await exec('/usr/bin/textutil', ['-convert', 'txt', '-stdout', p], { maxBuffer: 1e8 })).stdout;
+    } catch (e) { log(`${path.basename(p)}: ${e.message.split('\n')[0]}`); }
+    const r = record(p, text);
+    if (r) yield r;
+  }
+  if (empty) log(`${empty} files had no readable text, such as scans`);
+}
+
 const IMPORTS = {
+  documents: ['a folder of Word, PDF, PowerPoint and text files (add --area, and --skip for words in paths to leave out)', documents, 'documents'],
   'apple-health': ['the export.zip from the iPhone Health app', async function* (p) {
     const child = /\.zip$/i.test(p) ? spawn('/usr/bin/unzip', ['-p', p, '*/export.xml'], { stdio: ['ignore', 'pipe', 'inherit'] }) : null;
     yield* P.appleHealth(readline.createInterface({ input: child ? child.stdout : fs.createReadStream(p), crlfDelay: Infinity }));
