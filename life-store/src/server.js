@@ -1,0 +1,239 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import zlib from 'node:zlib';
+import { makeAuth } from './auth.js';
+import { loadConfig } from './config.js';
+import { CONNECTORS, PROVIDERS } from './connectors/index.js';
+import { encrypt } from './crypto.js';
+import { openDb } from './db.js';
+import { makeMcp } from './mcp.js';
+import { makeQueries } from './query.js';
+import { makeScheduler } from './scheduler.js';
+import { makeStore } from './store.js';
+import { setZones } from './util.js';
+
+const bad = (message, status = 400) => Object.assign(new Error(message), { status });
+const UI = fs.readFileSync(new URL('./ui/index.html', import.meta.url));
+const ICON = fs.readFileSync(new URL('./ui/icon.svg', import.meta.url));
+
+async function readJson(req, max = 64 * 1024 * 1024) {
+  const parts = [];
+  let size = 0;
+  for await (const c of req) { size += c.length; if (size > max) throw bad('Too large.', 413); parts.push(c); }
+  let b = Buffer.concat(parts);
+  if (/gzip/.test(req.headers['content-encoding'] || '')) { try { b = zlib.gunzipSync(b, { maxOutputLength: max * 4 }); } catch { throw bad('Bad gzip.'); } }
+  if (!b.length) return {};
+  try { return JSON.parse(b.toString('utf8')); } catch { throw bad('Not valid JSON.'); }
+}
+
+export async function createApp(config, deps = {}) {
+  const db = deps.db || await openDb(config);
+  const store = makeStore(db);
+  const queries = makeQueries(db);
+  const auth = makeAuth({ db, config });
+  const scheduler = makeScheduler({ db, store, config, connectors: deps.connectors });
+  const connectors = deps.connectors || CONNECTORS;
+  const mcp = makeMcp(queries);
+  const pending = new Map();
+  const enc = (v) => encrypt(config.encryptionKey, v);
+
+  const pick = (fields, from) => Object.fromEntries((fields || []).map((f) => {
+    const v = String(from?.[f.key] ?? '').trim();
+    if (!v && f.key !== 'tenant') throw bad(`${f.label} is needed.`);
+    return [f.key, v];
+  }));
+
+  async function addConnection({ source, label, area, config: cfg, secrets, loginId }) {
+    const [row] = await db.q(
+      `INSERT INTO core.connections (source, label, area, config, secrets, login_id) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (source, label) DO UPDATE SET area = EXCLUDED.area, config = EXCLUDED.config, secrets = coalesce(EXCLUDED.secrets, core.connections.secrets), login_id = EXCLUDED.login_id, enabled = true RETURNING id`,
+      [source, label, area || 'personal', JSON.stringify(cfg || {}), secrets ? enc(secrets) : null, loginId || null]);
+    if (config.scheduler) scheduler.run(row.id).catch((e) => console.error(e.message));
+    return row.id;
+  }
+
+  async function saveLogin({ provider, label, secrets, services, area, configs }) {
+    const [l] = await db.q('INSERT INTO core.logins (provider, label, secrets) VALUES ($1,$2,$3) ON CONFLICT (provider, label) DO UPDATE SET secrets = EXCLUDED.secrets RETURNING id', [provider, label, enc(secrets)]);
+    const ids = [];
+    for (const s of services) ids.push(await addConnection({ source: s, label, area, config: configs?.[s], loginId: l.id }));
+    return ids;
+  }
+
+  const checkLogin = (b) => {
+    const p = PROVIDERS[b.provider];
+    if (!p) throw bad('Unknown sign-in.');
+    const services = (b.services?.length ? b.services : p.gives).filter((s) => p.gives.includes(s));
+    if (!services.length) throw bad('Choose at least one service.');
+    if (!String(b.label || '').trim()) throw bad('Give this account a name.');
+    return { p, services, label: b.label.trim() };
+  };
+
+  const api = {
+    'GET /api/status': async () => ({
+      sources: await queries.status(), running: scheduler.running(),
+      connections: await db.q('SELECT id, source, label, area, config, enabled, created_at FROM core.connections ORDER BY source, label'),
+      tokens: await db.q('SELECT id, kind, name, created_at, last_used FROM core.tokens ORDER BY id'),
+      timezones: await db.q('SELECT from_ts, tz FROM core.timezones ORDER BY from_ts'),
+      currency: (await db.q("SELECT value FROM core.settings WHERE key = 'currency'"))[0]?.value || 'NZD',
+      totals: (await db.q("SELECT (SELECT count(*) FROM core.raw) AS records, pg_database_size(current_database()) AS bytes"))[0],
+    }),
+    'GET /api/catalog': async () => ({
+      connectors: Object.values(connectors).map(({ id, name, help, fields, options, group, every }) => ({ id, name, help, fields, options, group, every })),
+      providers: Object.values(PROVIDERS).map(({ id, name, help, fields, gives, device, redirect }) => ({ id, name, help, fields, gives, device: !!device, redirect })),
+    }),
+    'GET /api/runs': async (_, url) => db.q('SELECT source, account, started_at, finished_at, ok, received, changed, detail FROM core.runs WHERE ($1::text IS NULL OR source = $1) ORDER BY id DESC LIMIT 100', [url.searchParams.get('source')]),
+    'GET /api/search': async (_, url) => queries.search({ query: url.searchParams.get('q') || '', limit: 30 }),
+    'GET /api/day': async (_, url) => queries.day(url.searchParams.get('date')),
+    'POST /api/connections': async (b) => {
+      const c = connectors[b.source];
+      if (!c || c.group) throw bad('Unknown source.');
+      return { id: await addConnection({ source: c.id, label: String(b.label || c.name).trim(), area: b.area, config: b.config, secrets: pick(c.fields, b.secrets) }) };
+    },
+    'POST /api/connections/update': async (b) => {
+      const r = await db.q('UPDATE core.connections SET enabled = coalesce($2, enabled), area = coalesce($3, area), config = coalesce($4, config), state = CASE WHEN $5 THEN \'{}\' ELSE state END WHERE id = $1 RETURNING id', [b.id, b.enabled ?? null, b.area ?? null, b.config ? JSON.stringify(b.config) : null, !!b.start_over]);
+      if (!r.length) throw bad('No such connection.', 404);
+      return { ok: true };
+    },
+    'POST /api/connections/remove': async (b) => {
+      const [c] = await db.q('DELETE FROM core.connections WHERE id = $1 RETURNING source, label', [b.id]);
+      if (!c) throw bad('No such connection.', 404);
+      await db.q('DELETE FROM core.logins l WHERE NOT EXISTS (SELECT 1 FROM core.connections c WHERE c.login_id = l.id)');
+      const removed = b.delete_data ? await store.removeAll(c.source, c.label) : 0;
+      if (!b.delete_data) await db.q('UPDATE core.feeds SET live = false WHERE source = $1 AND account = $2', [c.source, c.label]);
+      scheduler.markDirty();
+      return { ok: true, removed };
+    },
+    'POST /api/connections/sync': async (b) => { scheduler.run(b.id).catch((e) => console.error(e.message)); return { started: true }; },
+    'POST /api/logins/start': async (b) => {
+      const { p, services, label } = checkLogin(b);
+      const fields = pick(p.fields, b.fields);
+      const state = crypto.randomUUID();
+      const entry = { provider: p.id, services, label, area: b.area, configs: b.configs, fields, until: Date.now() + 20 * 60_000 };
+      for (const [k, v] of pending) if (v.until < Date.now()) pending.delete(k);
+      if (p.device) { const d = await p.start(fields); pending.set(state, { ...entry, code: d.code }); return { state, show: d.show, url: d.url }; }
+      pending.set(state, entry);
+      return { state, url: p.authUrl(fields, state, services), redirect: p.redirect };
+    },
+    'POST /api/logins/finish': async (b) => {
+      const e = pending.get(b.state);
+      if (!e || e.until < Date.now()) throw bad('That sign-in timed out. Start again.');
+      let code = e.code;
+      if (!code) {
+        const pasted = String(b.pasted || '').trim();
+        let u; try { u = new URL(pasted); } catch { throw bad('Paste the whole address from the browser bar.'); }
+        if (u.searchParams.get('state') !== b.state) throw bad('That address is from a different sign-in. Start again.');
+        if (u.searchParams.get('error')) throw bad(`Sign-in was refused: ${u.searchParams.get('error')}`);
+        code = u.searchParams.get('code');
+        if (!code) throw bad('There is no code in that address.');
+      }
+      const tokens = await PROVIDERS[e.provider].exchange(e.fields, code).catch((x) => { throw bad(x.message); });
+      pending.delete(b.state);
+      return { ids: await saveLogin({ ...e, secrets: { ...e.fields, ...tokens } }), sign_in_expires_at: tokens.sign_in_expires_at || null };
+    },
+    'POST /api/logins/import': async (b) => {
+      const { p, services, label } = checkLogin(b);
+      const secrets = pick([...p.fields, { key: 'refresh_token', label: 'Refresh token' }], b.secrets);
+      return { ids: await saveLogin({ provider: p.id, services, label, area: b.area, configs: b.configs, secrets }) };
+    },
+    'POST /api/tokens': async (b) => {
+      if (!['ingest', 'read', 'admin'].includes(b.kind)) throw bad('kind must be ingest, read or admin.');
+      return { token: await auth.create(b.kind, String(b.name || '').slice(0, 80)) };
+    },
+    'POST /api/tokens/remove': async (b) => { await db.q('DELETE FROM core.tokens WHERE id = $1', [b.id]); return { ok: true }; },
+    'POST /api/settings': async (b) => {
+      if (b.currency) { if (!/^[A-Z]{3}$/.test(b.currency)) throw bad('Use a three-letter currency.'); await db.q("INSERT INTO core.settings VALUES ('currency', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(b.currency)]); }
+      if (b.timezones) {
+        for (const z of b.timezones) { try { new Intl.DateTimeFormat('en', { timeZone: z.tz }); } catch { throw bad(`Unknown time zone ${z.tz}`); } if (Number.isNaN(Date.parse(z.from))) throw bad('Each time zone needs a start date.'); }
+        const c = await db.pool.connect();
+        try { await c.query('BEGIN'); await c.query("DELETE FROM core.timezones WHERE from_ts > '1970-01-01Z'"); for (const z of b.timezones) await c.query('INSERT INTO core.timezones VALUES ($1, $2) ON CONFLICT (from_ts) DO UPDATE SET tz = EXCLUDED.tz', [new Date(z.from), z.tz]); await c.query('COMMIT'); } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+        setZones(await db.q('SELECT from_ts, tz FROM core.timezones'));
+        store.rebuild().catch((e) => console.error('rebuild:', e.message)); // dates without a time move with the zone
+      }
+      scheduler.markDirty();
+      return { ok: true };
+    },
+    'POST /api/rebuild': async (b) => { store.rebuild(b.source || null).then((n) => console.log(`rebuilt ${n}`), (e) => console.error('rebuild:', e.message)); return { started: true }; },
+    'POST /api/data/remove': async (b) => { if (!b.source) throw bad('source is needed.'); const removed = await store.removeAll(b.source, b.account); scheduler.markDirty(); return { removed }; },
+  };
+
+  const ingest = {
+    'POST /ingest/v1/records': async (b) => {
+      if (!Array.isArray(b.records)) throw bad('Send {"records": [...]}.');
+      let r;
+      try { r = await store.putRecords(b.records); } catch (e) { throw /^Each record/.test(e.message) ? bad(e.message) : e; }
+      if (r.changed) scheduler.markDirty();
+      return r;
+    },
+    'POST /ingest/v1/feed': async (b) => {
+      if (!b.source) throw bad('source is needed.');
+      await store.feedResult(b.source, b.account, { ok: b.ok !== false, error: b.error, notice: b.notice, everyMin: b.every_min || 60, live: b.live !== false });
+      return { ok: true };
+    },
+    // The format of the Health Auto Export iPhone app.
+    'POST /ingest/v1/health': async (b) => {
+      const root = b.data || b;
+      const records = [];
+      for (const m of root.metrics || []) for (const d of m.data || []) records.push({ source: 'apple-health', account: 'iphone', kind: 'sample', id: `${m.name}/${d.date || d.startDate}/${d.source || ''}`, payload: { ...d, metric: m.name, units: d.units || m.units } });
+      for (const w of root.workouts || []) records.push({ source: 'apple-health', account: 'iphone', kind: 'workout', id: w.id || `${w.name}/${w.start}`, payload: { ...w, route: undefined, heartRateData: undefined, heartRateRecovery: undefined } });
+      const r = await store.putRecords(records);
+      await store.feedResult('apple-health', 'iphone', { ok: true, everyMin: 720 });
+      if (r.changed) scheduler.markDirty();
+      return r;
+    },
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const send = (status, body, headers = {}) => {
+      const isJson = !(body instanceof Buffer);
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...headers });
+      res.end(body === null ? undefined : isJson ? JSON.stringify(body) : body);
+    };
+    try {
+      const url = new URL(req.url, 'http://x');
+      const path = url.pathname.replace(/\/+$/, '') || '/';
+      const key = `${req.method} ${path}`;
+      if (key === 'GET /health') { await db.q('SELECT 1'); return send(200, { ok: true }); }
+      if (key === 'GET /icon.svg') return send(200, ICON, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400' });
+      if (key === 'GET /') return send(200, UI, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; form-action 'none'; frame-ancestors 'self'; base-uri 'none'" });
+      if (path === '/mcp') {
+        if (!await auth.token(req, ['read'])) return send(401, { error: 'A read token is needed.' }, { 'www-authenticate': 'Bearer' });
+        if (req.method !== 'POST') return send(405, { error: 'POST only.' }, { allow: 'POST' });
+        const out = await mcp(await readJson(req, 1024 * 1024));
+        return out ? send(200, out) : send(202, null);
+      }
+      if (path.startsWith('/ingest/')) {
+        if (!await auth.token(req, ['ingest'])) throw bad('An ingest token is needed.', 401);
+        if (!ingest[key]) throw bad('Not found.', 404);
+        return send(200, await ingest[key](await readJson(req)));
+      }
+      if (path.startsWith('/api/')) {
+        // Browsers cannot send this content type across sites without permission, which blocks forged requests.
+        if (req.method === 'POST' && !/^application\/json/.test(req.headers['content-type'] || '')) throw bad('Send JSON.', 415);
+        if (key === 'POST /api/login') { const b = await readJson(req, 10_000); return send(200, { ok: true }, { 'set-cookie': auth.login(b.password) }); }
+        if (!auth.hasCookie(req) && !await auth.token(req, ['admin'])) throw bad('Sign in first.', 401);
+        if (!api[key]) throw bad('Not found.', 404);
+        return send(200, await api[key](req.method === 'POST' ? await readJson(req, 1024 * 1024) : {}, url));
+      }
+      throw bad('Not found.', 404);
+    } catch (e) {
+      if (!e.status) console.error(`${req.method} ${req.url.split('?')[0]}: ${e.stack}`);
+      if (!res.headersSent) send(e.status || 500, { error: e.status ? e.message : 'Something went wrong. See the app log.' }); else res.end();
+    }
+  });
+  server.requestTimeout = 10 * 60_000;
+  server.keepAliveTimeout = 65_000;
+
+  return {
+    server, db, store, scheduler, auth, queries,
+    async listen() { await new Promise((r) => server.listen(config.port, r)); if (config.scheduler) await scheduler.start(); return server.address().port; },
+    async close() { await scheduler.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); if (!deps.db) await db.close(); },
+  };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  const app = await createApp(loadConfig());
+  console.log(`Life Store is running on port ${await app.listen()}`);
+  for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => app.close().finally(() => process.exit(0)));
+}

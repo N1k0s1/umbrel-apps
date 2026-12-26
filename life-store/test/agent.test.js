@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import zlib from 'node:zlib';
+import * as P from '../agent/parse.mjs';
+import { parseCsv } from '../src/util.js';
+
+test('browsing drops sign-in and bank pages, and strips tokens from addresses', () => {
+  for (const u of ['https://accounts.google.com/o/oauth2', 'https://secure.mybank.com/home', 'https://site.com/login?next=x', 'https://site.com/reset/abc', 'chrome://settings', 'file:///etc/x', 'https://money.example.org/a', 'not a url', 'https://user:pw@x.com/']) assert.equal(P.cleanVisit(u, ['example.org']), null, u);
+  assert.deepEqual(P.cleanVisit('https://site.com/page?token=secret#frag'), { url: 'https://site.com/page', search: undefined });
+  assert.deepEqual(P.cleanVisit('https://www.google.com/search?q=flat+burlington&sid=1'), { url: 'https://www.google.com/search', search: 'flat burlington' });
+  assert.equal(P.cleanVisit('https://www.youtube.com/watch?v=abc&t=5').url, 'https://www.youtube.com/watch?v=abc');
+  assert.ok(P.cleanVisit('https://docs.google.com/document/d/123/edit'));
+  assert.ok(P.cleanVisit('https://authory.com/authors/x'), 'only whole words count as private');
+});
+
+test('iMessage text is recovered from the archived form, short and long', () => {
+  const make = (s) => { const t = Buffer.from(s), n = t.length < 128 ? Buffer.from([t.length]) : Buffer.from([0x81, t.length & 255, t.length >> 8]); return Buffer.concat([Buffer.from('\x04\x0bstreamtyped NSMutableString NSString\x01\x94\x84\x01+', 'latin1'), n, t, Buffer.from('\x86\x84', 'latin1')]); };
+  assert.equal(P.attributedText(make('hey, you up? 🎉')), 'hey, you up? 🎉');
+  assert.equal(P.attributedText(make('long '.repeat(100))), 'long '.repeat(100).trim());
+  assert.equal(P.attributedText(null), null);
+  assert.equal(P.attributedText(Buffer.from('junk')), null);
+});
+
+test('phone numbers match however they are written', () => {
+  assert.equal(P.handleKey('+64 21 123 4567'), P.handleKey('021 1234567'));
+  assert.equal(P.handleKey('Me@X.com'), 'me@x.com');
+});
+
+test('Apple Notes text is read from its packed form', () => {
+  const f = (no, b) => Buffer.concat([Buffer.from([(no << 3) | 2, b.length]), b]);
+  const blob = zlib.gzipSync(Buffer.concat([Buffer.from([0x08, 0x00]), f(2, f(3, f(2, Buffer.from('Shopping\nmilk'))))]));
+  assert.equal(P.noteText(blob), 'Shopping\nmilk');
+  assert.equal(P.noteText(Buffer.from('nope')), null);
+});
+
+test('secrets are removed from AI chats, ordinary words are not', () => {
+  const s = P.redact('use sk-ant-REDACTED and ghp_abcdefghijklmnopqrstuvwxyz1234, DB_PASSWORD=hunter2hunter2 postgres://me:s3cretpw@host/db Authorization: Bearer abcdefghijklmnop1234');
+  for (const x of ['api03', 'ghp_', 'hunter2', 's3cretpw', 'mnop1234']) assert.ok(!s.includes(x), x);
+  assert.equal(P.redact('the password policy and token economy are fine'), 'the password policy and token economy are fine');
+});
+
+test('AI sessions keep the conversation and drop tool noise', () => {
+  const l = (o) => JSON.stringify(o);
+  const claude = [l({ type: 'custom-title', customTitle: 'Plan trip' }), l({ type: 'user', cwd: '/Users/x/proj', timestamp: '2026-12-01T00:00:00Z', message: { role: 'user', content: 'plan my trip<system-reminder>hidden</system-reminder>' } }), l({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'noise' }] } }), l({ type: 'assistant', timestamp: '2026-12-01T00:01:00Z', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'Sure.' }] } }), 'broken line'].join('\n');
+  const s = P.aiSession(claude);
+  assert.deepEqual([s.title, s.project, s.text, s.messages], ['Plan trip', 'proj', 'Me: plan my trip\n\nAI: Sure.', 2]);
+  const codex = [l({ type: 'session_meta', payload: { cwd: '/a/b' } }), l({ type: 'response_item', timestamp: 't', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment>x' }] } }), l({ type: 'response_item', timestamp: 't', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'fix it' }] } })].join('\n');
+  assert.equal(P.aiSession(codex).text, 'Me: fix it');
+  assert.equal(P.aiSession(''), null);
+});
+
+test('Apple Health export: samples, sleep and workouts', async () => {
+  const xml = ['<HealthData>', ' <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Tom &amp; Watch" unit="count" startDate="2020-01-01 09:00:00 +1300" endDate="2020-01-01 09:10:00 +1300" value="120"/>', ' <Workout workoutActivityType="HKWorkoutActivityTypeRunning" device="&lt;x&gt;" startDate="2020-01-02 09:00:00 +1300" endDate="2020-01-02 09:30:00 +1300">', '  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" sum="5.1" unit="km"/>', ' </Workout>'];
+  const out = [];
+  for await (const r of P.appleHealth(xml)) out.push(r);
+  assert.deepEqual(out.map((r) => r.kind), ['sample', 'workout']);
+  assert.equal(out[0].payload.sourceName, 'Tom & Watch');
+  assert.equal(out[1].payload.totalDistance, '5.1');
+});
+
+test('bank files: day-first dates, separate debit columns, and repeated purchases', () => {
+  const o = { account: 'a', currency: 'NZD' };
+  const a = P.bankRows(parseCsv('Date,Amount,Other Party,Description\n03/12/2026,-4.50,Cafe,Flat white\n03/12/2026,-4.50,Cafe,Flat white\n'), o);
+  assert.equal(a.length, 2); assert.notEqual(a[0].id, a[1].id);
+  assert.equal(a[0].payload.at, '2026-12-03');
+  const b = P.bankRows(parseCsv('Transaction Date,Details,Debit,Credit\n2026-12-01,Rent,"1,250.00",\n2026-12-02,Pay,,99\n'), o);
+  assert.deepEqual(b.map((r) => r.payload.amount), [-1250, 99]);
+  assert.equal(P.bankRows(parseCsv('Date,Amount\n12/03/2026,-1\n'), { ...o, us: true })[0].payload.at, '2026-12-03');
+  assert.equal(P.ofxRows('<CURDEF>USD<STMTTRN><DTPOSTED>20261201<TRNAMT>-5.00<FITID>9<NAME>Shop</STMTTRN>', o)[0].payload.currency, 'USD');
+});
+
+test('school pages, chat exports and markdown notes', () => {
+  const [r] = P.schoolRows(P.htmlTables('<table><tr><th>Subject</th><th>Standard</th><th>Grade</th><th>Credits</th><th>Date</th></tr><tr><td>Maths</td><td>91578 Calculus</td><td>Merit</td><td>6</td><td>12 Aug 2026</td></tr></table>'), 'results');
+  assert.deepEqual([r.payload.subject, r.payload.title, r.payload.result, r.payload.credits, r.payload.day], ['Maths', '91578 Calculus', 'Merit', 6, '2026-08-12']);
+  const s = P.slackText('# #gap\nmembers: 3\n\n[Dec 16, 2026, 15:13] Zed: snow!\n    (a lot)  (3 replies, not expanded)\n    > [Dec 16, 2026, 15:20] Me: cool: yes\n[Dec 16, 2026, 15:21] X: X has joined the channel', 'gap', { tz: 'America/New_York', me: 'me' });
+  assert.deepEqual(s.map((m) => [m.payload.from, m.payload.text, m.payload.mine, m.payload.at]), [['Zed', 'snow!\n(a lot)', false, '2026-12-16T20:13:00.000Z'], ['Me', 'cool: yes', true, '2026-12-16T20:20:00.000Z']]);
+  assert.deepEqual(P.markdownNote('---\ntitle: "Call"\ndate: 2026-04-22\n---\n\n# Other\nhi', 'x.md'), { title: 'Call', text: '# Other\nhi', at: '2026-04-22', folder: undefined });
+  assert.equal(P.metaText('caf\u00c3\u00a9'), 'café');
+});

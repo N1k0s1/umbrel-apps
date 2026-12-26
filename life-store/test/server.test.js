@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import zlib from 'node:zlib';
+import { createApp } from '../src/server.js';
+import { AuthError } from '../src/http.js';
+import { setup } from './helper.js';
+
+let t, app, base, cookie, tokens = {};
+const calls = { good: 0 };
+const connectors = {
+  good: { id: 'good', name: 'Good', every: 60, fields: [{ key: 'token', label: 'Token', secret: true }], async sync(ctx) { calls.good++; calls.secret = ctx.secrets.token; await ctx.saveSecrets({ extra: 'kept' }); await ctx.put([{ kind: 'note', id: 1, payload: { title: 'Hello from good', text: 'body' } }]); await ctx.saveState({ n: (ctx.state.n || 0) + 1 }); } },
+  broken: { id: 'broken', name: 'Broken', every: 60, fields: [], async sync() { throw new AuthError('Sign-in expired or refused.'); } },
+};
+before(async () => { t = await setup(); app = await createApp(t.config, { db: t.db, connectors }); base = `http://127.0.0.1:${await app.listen()}`; });
+after(async () => { await app.close(); await t.done(); });
+const post = (path, body, headers = {}) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+const admin = (path, body) => post('/api/' + path, body, { cookie }).then((r) => r.json());
+const rpc = (method, params, token = tokens.read) => post('/mcp', { jsonrpc: '2.0', id: 1, method, params }, { authorization: `Bearer ${token}` });
+
+test('the password opens the API and nothing else does', async () => {
+  assert.equal((await fetch(base + '/api/status')).status, 401);
+  assert.equal((await post('/api/login', { password: 'wrong' })).status, 401);
+  const r = await post('/api/login', { password: 'setup-password' });
+  assert.equal(r.status, 200);
+  cookie = r.headers.get('set-cookie').split(';')[0];
+  assert.equal((await fetch(base + '/api/status', { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(base + '/api/status', { headers: { cookie: cookie.replace(/.$/, (c) => (c === '0' ? '1' : '0')) } })).status, 401);
+  assert.equal((await fetch(base + '/api/rebuild', { method: 'POST', headers: { cookie, 'content-type': 'text/plain' }, body: '{}' })).status, 415);
+});
+
+test('each token kind only opens its own door', async () => {
+  for (const kind of ['ingest', 'read', 'admin']) tokens[kind] = (await admin('tokens', { kind, name: kind })).token;
+  const h = (k) => ({ authorization: `Bearer ${tokens[k]}` });
+  const doors = { ingest: (k) => post('/ingest/v1/records', { records: [] }, h(k)), read: (k) => rpc('ping', {}, tokens[k]), admin: (k) => fetch(base + '/api/status', { headers: h(k) }) };
+  for (const door of Object.keys(doors)) for (const key of Object.keys(tokens)) assert.equal((await doors[door](key)).status, door === key ? 200 : 401, `${key} token on ${door}`);
+});
+
+test('one failing connection does not stop another, and answers carry the warning', async () => {
+  const a = await admin('connections', { source: 'broken', label: 'x' });
+  const b = await admin('connections', { source: 'good', label: 'y', secrets: { token: 'hunter2' } });
+  const [ra, rb] = await Promise.all([app.scheduler.run(a.id), app.scheduler.run(b.id)]);
+  assert.equal(ra.ok, false); assert.equal(rb.ok, true); assert.equal(calls.secret, 'hunter2');
+  const j = await (await rpc('tools/call', { name: 'life_search', arguments: { query: 'hello' } })).json();
+  const out = JSON.parse(j.result.content[0].text);
+  assert.equal(out.data.rows[0].title, 'Hello from good');
+  assert.match(out.warnings[0], /broken \[x\].*failing/);
+});
+
+test('secrets are encrypted at rest and never come back out', async () => {
+  const text = await (await fetch(base + '/api/status', { headers: { cookie } })).text();
+  assert.ok(!text.includes('hunter2'));
+  const [row] = await t.db.q("SELECT secrets FROM core.connections WHERE source = 'good'");
+  assert.ok(row.secrets && !row.secrets.includes('hunter2'));
+  assert.ok(!JSON.stringify(await t.db.q('SELECT * FROM core.tokens')).includes(tokens.read));
+});
+
+test('MCP starts, lists read-only tools, and reports bad calls without crashing', async () => {
+  const init = await (await rpc('initialize', { protocolVersion: '2025-06-18' })).json();
+  assert.equal(init.result.protocolVersion, '2025-06-18');
+  const { result } = await (await rpc('tools/list')).json();
+  assert.deepEqual(result.tools.map((x) => x.name), ['life_search', 'life_item', 'life_day', 'life_sql', 'life_schema', 'life_status']);
+  assert.ok(result.tools.every((x) => x.annotations.readOnlyHint));
+  for (const args of [{ name: 'life_day', arguments: { date: 'yesterday' } }, { name: 'life_sql', arguments: { query: 'DROP TABLE life.items' } }, { name: 'life_item', arguments: { id: 999999 } }, { name: 'life_search', arguments: {} }]) assert.equal((await (await rpc('tools/call', args)).json()).result.isError, true);
+  for (const name of ['life_schema', 'life_status']) assert.ok(!(await (await rpc('tools/call', { name })).json()).result.isError);
+  assert.equal((await post('/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, { authorization: `Bearer ${tokens.read}` })).status, 202);
+});
+
+test('the phone health format is accepted, zipped or not', async () => {
+  const body = JSON.stringify({ data: { metrics: [{ name: 'step_count', units: 'count', data: [{ date: '2026-12-01 09:00:00 +1300', qty: 1200, source: 'Watch' }] }, { name: 'sleep_analysis', units: 'hr', data: [{ date: '2026-12-01', sleepStart: '2026-11-30 23:00:00 +1300', sleepEnd: '2026-12-01 07:00:00 +1300', totalSleep: 7.5, deep: 1, core: 5, rem: 1.5, source: 'Watch' }] }], workouts: [{ id: 'w1', name: 'Run', start: '2026-12-01 17:00:00 +1300', end: '2026-12-01 17:30:00 +1300', distance: { qty: 5, units: 'km' } }] } });
+  const r = await fetch(base + '/ingest/v1/health', { method: 'POST', headers: { authorization: `Bearer ${tokens.ingest}`, 'content-type': 'application/json', 'content-encoding': 'gzip' }, body: zlib.gzipSync(body) });
+  assert.equal((await r.json()).changed, 3);
+  await app.scheduler.refreshDays();
+  const [d] = await t.db.q("SELECT sleep_hours, steps, workouts, workout_minutes FROM life.days WHERE day = '2026-12-01'");
+  assert.deepEqual(d, { sleep_hours: 7.5, steps: 1200, workouts: 1, workout_minutes: 30 });
+});
+
+test('bad records are refused with a reason', async () => {
+  const r = await post('/ingest/v1/records', { records: [{ source: 'x' }] }, { authorization: `Bearer ${tokens.ingest}` });
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /needs source/);
+});
+
+test('removing a connection can keep or delete its data', async () => {
+  const { connections } = await (await fetch(base + '/api/status', { headers: { cookie } })).json();
+  const id = connections.find((c) => c.source === 'good').id;
+  assert.equal((await admin('connections/remove', { id, delete_data: true })).removed, 1);
+  assert.equal((await t.db.q("SELECT count(*) n FROM life.items WHERE source = 'good'"))[0].n, 0);
+});

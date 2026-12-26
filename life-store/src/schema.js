@@ -1,0 +1,125 @@
+/**
+ * core: private. Raw records, logins, tokens, sync state. The reader role cannot see it.
+ * life: readable. Everything here can be rebuilt from core.raw.
+ */
+export const MIGRATIONS = [
+  `
+CREATE SCHEMA core;
+CREATE SCHEMA life;
+CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public;
+
+CREATE TABLE core.raw (
+  id bigserial PRIMARY KEY, source text NOT NULL, account text NOT NULL DEFAULT '', kind text NOT NULL,
+  ext_id text NOT NULL, area text NOT NULL DEFAULT 'personal', payload jsonb NOT NULL, hash text NOT NULL,
+  fetched_at timestamptz NOT NULL DEFAULT now(), UNIQUE (source, account, kind, ext_id));
+CREATE TABLE core.settings (key text PRIMARY KEY, value jsonb NOT NULL);
+CREATE TABLE core.logins (
+  id bigserial PRIMARY KEY, provider text NOT NULL, label text NOT NULL, secrets text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (provider, label));
+CREATE TABLE core.connections (
+  id bigserial PRIMARY KEY, source text NOT NULL, label text NOT NULL, area text NOT NULL DEFAULT 'personal',
+  login_id bigint REFERENCES core.logins ON DELETE CASCADE, config jsonb NOT NULL DEFAULT '{}', secrets text,
+  state jsonb NOT NULL DEFAULT '{}', enabled boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (source, label));
+CREATE TABLE core.feeds (
+  source text NOT NULL, account text NOT NULL DEFAULT '', live boolean NOT NULL DEFAULT true,
+  every_min int NOT NULL DEFAULT 60, last_ok timestamptz, last_try timestamptz, last_error text, notice text, failures int NOT NULL DEFAULT 0,
+  PRIMARY KEY (source, account));
+CREATE TABLE core.runs (
+  id bigserial PRIMARY KEY, source text NOT NULL, account text NOT NULL DEFAULT '', started_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz, ok boolean, received int NOT NULL DEFAULT 0, changed int NOT NULL DEFAULT 0, detail text);
+CREATE INDEX ON core.runs (started_at);
+CREATE TABLE core.tokens (
+  id bigserial PRIMARY KEY, kind text NOT NULL CHECK (kind IN ('ingest','read','admin')), name text NOT NULL,
+  hash text NOT NULL UNIQUE, created_at timestamptz NOT NULL DEFAULT now(), last_used timestamptz);
+CREATE TABLE core.timezones (from_ts timestamptz PRIMARY KEY, tz text NOT NULL);
+
+CREATE FUNCTION life.tz_at(ts timestamptz) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = core AS
+  $$ SELECT coalesce((SELECT tz FROM core.timezones WHERE from_ts <= ts ORDER BY from_ts DESC LIMIT 1), 'UTC') $$;
+CREATE FUNCTION life.local_day(ts timestamptz) RETURNS date LANGUAGE sql STABLE AS
+  $$ SELECT (ts AT TIME ZONE life.tz_at(ts))::date $$;
+
+CREATE TABLE life.items (
+  id bigserial PRIMARY KEY, raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE,
+  source text NOT NULL, account text NOT NULL, area text NOT NULL, kind text NOT NULL,
+  at timestamptz, end_at timestamptz, title text, body text, people text, url text, meta jsonb NOT NULL DEFAULT '{}',
+  tsv tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', left(coalesce(title,''), 2000)), 'A') ||
+    setweight(to_tsvector('simple', left(coalesce(people,''), 5000)), 'B') ||
+    setweight(to_tsvector('english', left(coalesce(body,''), 200000)), 'C')) STORED);
+CREATE INDEX ON life.items (raw_id);
+CREATE INDEX ON life.items (at);
+CREATE INDEX ON life.items (source, kind, at);
+CREATE INDEX ON life.items USING gin (tsv);
+CREATE INDEX ON life.items USING gin (title gin_trgm_ops);
+
+CREATE TABLE life.health_samples (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, metric text NOT NULL, at timestamptz NOT NULL,
+  end_at timestamptz, value double precision NOT NULL, unit text, device text NOT NULL DEFAULT '', source text NOT NULL);
+CREATE INDEX ON life.health_samples (raw_id);
+CREATE INDEX ON life.health_samples (metric, at);
+CREATE TABLE life.workouts (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, name text, at timestamptz NOT NULL, end_at timestamptz,
+  minutes double precision, energy_kj double precision, distance_km double precision, source text NOT NULL);
+CREATE INDEX ON life.workouts (raw_id);
+CREATE INDEX ON life.workouts (at);
+
+CREATE TABLE life.money_accounts (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, account_id text NOT NULL, name text, institution text, type text,
+  balance numeric, currency text NOT NULL, updated_at timestamptz, source text NOT NULL);
+CREATE INDEX ON life.money_accounts (raw_id);
+CREATE TABLE life.money_tx (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, account_id text NOT NULL, at timestamptz NOT NULL,
+  amount numeric NOT NULL, currency text NOT NULL, description text, merchant text, category text,
+  is_transfer boolean NOT NULL DEFAULT false, source text NOT NULL);
+CREATE INDEX ON life.money_tx (raw_id);
+CREATE INDEX ON life.money_tx (at);
+CREATE TABLE life.receipts (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, vendor text NOT NULL, at timestamptz NOT NULL,
+  total numeric, currency text, title text, meta jsonb NOT NULL DEFAULT '{}');
+CREATE INDEX ON life.receipts (raw_id);
+
+CREATE TABLE life.app_usage (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, app text NOT NULL, at timestamptz NOT NULL, end_at timestamptz NOT NULL,
+  seconds double precision NOT NULL, device text NOT NULL DEFAULT '', method text NOT NULL);
+CREATE INDEX ON life.app_usage (raw_id);
+CREATE INDEX ON life.app_usage (at);
+
+CREATE TABLE life.plays (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, at timestamptz NOT NULL, track text NOT NULL, artist text, album text,
+  seconds double precision, url text, source text NOT NULL);
+CREATE INDEX ON life.plays (raw_id);
+CREATE INDEX ON life.plays (at);
+CREATE TABLE life.coding (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, day date NOT NULL, project text NOT NULL, seconds double precision NOT NULL, source text NOT NULL);
+CREATE INDEX ON life.coding (raw_id);
+CREATE TABLE life.school (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, type text NOT NULL, day date, subject text, title text, result text, credits numeric, meta jsonb NOT NULL DEFAULT '{}');
+CREATE INDEX ON life.school (raw_id);
+
+CREATE TABLE life.days (
+  day date PRIMARY KEY, sleep_hours double precision, sleep_start timestamptz, sleep_end timestamptz, steps double precision,
+  resting_hr double precision, hrv double precision, active_kj double precision, workouts int, workout_minutes double precision,
+  spent numeric, earned numeric, spent_by_currency jsonb, screen_minutes double precision, top_apps jsonb, pages int, top_sites jsonb,
+  meetings int, meeting_minutes double precision, emails_received int, emails_sent int, commits int, messages int,
+  songs int, coding_minutes double precision, refreshed_at timestamptz NOT NULL DEFAULT now());
+
+CREATE VIEW life.timeline AS
+  SELECT at, end_at, source, area, kind, title, left(body, 300) AS detail, url, id AS item_id FROM life.items WHERE at IS NOT NULL AND kind NOT IN ('playlist','top')
+  UNION ALL SELECT at, end_at, source, 'personal', 'workout', name, concat_ws(', ', round(minutes::numeric) || ' min', round(distance_km::numeric, 1) || ' km'), NULL, NULL FROM life.workouts
+  UNION ALL SELECT at, NULL, source, 'personal', CASE WHEN is_transfer THEN 'transfer' ELSE 'transaction' END, coalesce(merchant, description), amount || ' ' || currency, NULL, NULL FROM life.money_tx
+  UNION ALL SELECT at, end_at, 'screen-time', 'personal', 'app', app, round((seconds/60)::numeric, 1) || ' min', NULL, NULL FROM life.app_usage WHERE seconds >= 60
+  UNION ALL SELECT at, NULL, source, 'personal', 'song', track, artist, url, NULL FROM life.plays
+  UNION ALL SELECT at, end_at, source, 'personal', 'sleep', 'Sleep', round(value::numeric, 1) || ' hours', NULL, NULL FROM life.health_samples WHERE metric = 'sleep_total';
+
+CREATE VIEW life.source_status AS
+  SELECT f.source, f.account, f.live, f.last_ok, f.last_error, f.notice, f.failures, f.every_min,
+    CASE WHEN NOT f.live THEN 'snapshot'
+         WHEN f.last_ok IS NULL AND f.last_error IS NULL THEN 'waiting'
+         WHEN f.last_ok IS NULL THEN 'failing'
+         WHEN now() - f.last_ok > make_interval(mins => greatest(f.every_min * 4, 180)) THEN 'stale'
+         WHEN f.failures >= 3 THEN 'failing'
+         ELSE 'ok' END AS status
+  FROM core.feeds f;
+`,
+];

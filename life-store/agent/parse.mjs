@@ -1,0 +1,213 @@
+/** Pure helpers for the Mac agent. No file or network access here, so all of it can be tested anywhere. */
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+
+export const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 24);
+export const APPLE_EPOCH = 978307200;
+export const appleTime = (s) => (s === null || s === undefined ? null : new Date((Number(s) + APPLE_EPOCH) * 1000).toISOString());
+
+/* ---------- browsing ---------- */
+
+const SEARCH = [[/(^|\.)google\.[a-z.]+$/, 'q', /^\/(search|maps|imghp)/], [/(^|\.)bing\.com$/, 'q', /^\/search/], [/(^|\.)duckduckgo\.com$/, 'q', /./], [/(^|\.)youtube\.com$/, 'search_query', /^\/results/], [/(^|\.)reddit\.com$/, 'q', /search/], [/(^|\.)github\.com$/, 'q', /^\/search/], [/(^|\.)amazon\.[a-z.]+$/, 'k', /^\/s/]];
+const PRIVATE_HOST = /(^|[.-])(login|signin|auth|sso|oauth|accounts?|id|idp|secure|bank|banking|passwords?|vault|okta|1password|lastpass|bitwarden|vaultwarden)([.-]|$)/i;
+const PRIVATE_PATH = /\/(log-?in|sign-?in|sign-?up|oauth2?|auth|sso|reset|password|verify|confirm|invite|magic|token|callback|unsubscribe)(\/|$|[-_])/i;
+
+/** Drops sign-in and banking pages, and removes query strings, which can hold login tokens. Returns null to skip. */
+export function cleanVisit(url, blocked = []) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || u.username) return null;
+  const host = u.hostname.toLowerCase();
+  if (PRIVATE_HOST.test(host) || PRIVATE_PATH.test(u.pathname) || blocked.some((b) => host === b || host.endsWith('.' + b))) return null;
+  const rule = SEARCH.find(([h, , p]) => h.test(host) && p.test(u.pathname));
+  const search = rule ? u.searchParams.get(rule[1]) || undefined : undefined;
+  const v = /(^|\.)youtube\.com$/.test(host) && u.searchParams.get('v');
+  // Long random path parts are usually private share or session keys.
+  const path = u.pathname.split('/').map((p) => (/^[\w-]{60,}$/.test(p) ? '...' : p)).join('/');
+  return { url: `${u.origin}${path}${v ? `?v=${v}` : ''}`, search };
+}
+
+/* ---------- messages ---------- */
+
+/** Newer iMessages keep their text in an archived NSAttributedString. The plain string follows the first NSString marker. */
+export function attributedText(blob) {
+  if (!blob) return null;
+  const b = Buffer.from(blob);
+  let i = b.indexOf('NSString');
+  if (i < 0) return null;
+  i = b.indexOf(0x2b, i + 8);
+  if (i < 0) return null;
+  let n = b[i + 1], at = i + 2;
+  if (n === 0x81) { n = b.readUInt16LE(at); at += 2; } else if (n === 0x82) { n = b.readUInt32LE(at); at += 4; }
+  return b.subarray(at, at + n).toString('utf8').replaceAll('\ufffc', '').trim() || null;
+}
+
+export const handleKey = (h) => (String(h).includes('@') ? String(h).trim().toLowerCase() : String(h).replace(/\D/g, '').slice(-8));
+
+/* ---------- Apple Notes ---------- */
+
+/** A note body is gzipped protobuf. The text sits at field 2, then 3, then 2. */
+export function noteText(blob) {
+  let b;
+  try { b = zlib.gunzipSync(Buffer.from(blob)); } catch { return null; }
+  for (const want of [2, 3, 2]) { b = field(b, want); if (!b) return null; }
+  return b.toString('utf8').replaceAll('\ufffc', '').trim();
+}
+function field(b, want) {
+  let i = 0;
+  const varint = () => { let r = 0, m = 1, x; do { x = b[i++]; r += (x & 127) * m; m *= 128; } while (x > 127 && i < b.length); return r; };
+  while (i < b.length) {
+    const tag = varint(), type = tag & 7, no = Math.floor(tag / 8);
+    if (type === 2) { const n = varint(); if (no === want) return b.subarray(i, i + n); i += n; } else if (type === 0) varint(); else if (type === 1) i += 8; else if (type === 5) i += 4; else return null;
+  }
+  return null;
+}
+
+/* ---------- AI chats ---------- */
+
+const SECRETS = [/\b(sk|pk|rk)[-_](live|test|ant|proj|or)?[-_]?[\w-]{16,}/g, /\bgh[pousr]_\w{20,}/g, /\bgithub_pat_\w{20,}/g, /\bxox[abeprs]-[\w-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[\w-]{30,}/g, /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*/g, /\blife_(ingest|read|admin)_[\w-]{20,}/g, /\b(app|user)_token_\w{12,}/g, /\bya29\.[\w-]{20,}/g, /\b1\/\/[\w-]{30,}/g, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, /(?<=\bBearer\s)[\w.~+/-]{16,}=*/g, /(?<=:\/\/[^\s:/@]{1,60}:)[^\s@/]{3,}(?=@)/g, /(?<=\b\w*(?:PASSWORD|SECRET|TOKEN|API_?KEY)\w*["']?\s*[=:]\s*["']?)[^\s"',;]{8,}/gi];
+export const redact = (s) => SECRETS.reduce((t, re) => t.replace(re, '[secret removed]'), String(s));
+
+const textOf = (c) => (typeof c === 'string' ? c : (c || []).filter((x) => ['text', 'input_text', 'output_text'].includes(x.type)).map((x) => x.text).join('\n'));
+const strip = (s) => s.replace(/<(system-reminder|local-command-\w+|command-\w+|environment_context|user_instructions|INSTRUCTIONS)\b[^>]*>[\s\S]*?<\/\1>/g, '').trim();
+
+/** One Claude Code or Codex session log into a readable conversation. Tool calls and output are left out. */
+export function aiSession(jsonl) {
+  const turns = [];
+  let title, project, at, end;
+  for (const line of jsonl.split('\n')) {
+    if (!line) continue;
+    let d;
+    try { d = JSON.parse(line); } catch { continue; }
+    if (d.type === 'custom-title') title = d.customTitle;
+    if (d.type === 'summary' && !title) title = d.summary;
+    if (d.type === 'session_meta') project ||= d.payload?.cwd;
+    project ||= d.cwd;
+    const m = d.type === 'user' || d.type === 'assistant' ? (d.isMeta || d.isSidechain ? null : d.message) : d.type === 'response_item' && d.payload?.type === 'message' ? d.payload : null;
+    if (!m || !['user', 'assistant'].includes(m.role)) continue;
+    const text = strip(textOf(m.content));
+    if (!text || (d.type === 'response_item' && m.role === 'user' && /^(<|# AGENTS\.md)/.test(text))) continue;
+    at ||= d.timestamp; end = d.timestamp || end;
+    turns.push(`${m.role === 'user' ? 'Me' : 'AI'}: ${text}`);
+  }
+  if (!turns.some((t) => t.startsWith('Me: '))) return null;
+  const first = turns.find((t) => t.startsWith('Me: ')).slice(4);
+  return { title: redact(title || first).replace(/\s+/g, ' ').slice(0, 120), project: project?.split('/').pop(), path: project, at, end, messages: turns.length, text: redact(turns.join('\n\n')).slice(0, 300_000) };
+}
+
+/* ---------- Markdown notes ---------- */
+
+export function markdownNote(text, name) {
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const meta = Object.fromEntries((m?.[1] || '').split(/\r?\n/).map((l) => l.match(/^(\w[\w-]*):\s*(.*)$/)).filter(Boolean).map(([, k, v]) => [k.toLowerCase(), v.replace(/^["']|["']$/g, '')]));
+  const body = m ? text.slice(m[0].length) : text;
+  return { title: meta.title || body.match(/^#\s+(.+)$/m)?.[1] || name.replace(/\.md$/i, ''), text: body.trim(), at: meta.date && /^\d{4}-\d{2}-\d{2}/.test(meta.date) ? meta.date : undefined, folder: meta.folder };
+}
+
+/* ---------- one-off imports ---------- */
+
+const attrs = (s) => Object.fromEntries([...s.matchAll(/([\w:]+)="([^"]*)"/g)].map(([, k, v]) => [k, v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;/g, "'").replace(/&amp;/g, '&')]));
+
+/** Reads Apple's export.xml a line at a time, because it is often over a gigabyte. */
+export async function* appleHealth(lines) {
+  let w = null;
+  for await (const line of lines) {
+    const l = line.trimStart();
+    if (l.startsWith('<Record ')) {
+      const a = attrs(l);
+      yield { kind: 'sample', id: hash([a.type, a.startDate, a.endDate, a.sourceName, a.value].join('|')), payload: { type: a.type, startDate: a.startDate, endDate: a.endDate, sourceName: a.sourceName, value: a.value, unit: a.unit } };
+    } else if (l.startsWith('<Workout ')) {
+      const { device, sourceVersion, ...a } = attrs(l);
+      w = a;
+      if (l.trimEnd().endsWith('/>')) { yield workout(w); w = null; }
+    } else if (w && l.startsWith('<WorkoutStatistics ')) {
+      const a = attrs(l);
+      if (/ActiveEnergyBurned$/.test(a.type)) { w.totalEnergyBurned = a.sum; w.totalEnergyBurnedUnit = a.unit; }
+      if (/Distance/.test(a.type)) { w.totalDistance = a.sum; w.totalDistanceUnit = a.unit; }
+    } else if (w && l.startsWith('</Workout>')) { yield workout(w); w = null; }
+  }
+}
+const workout = (w) => ({ kind: 'workout', id: hash([w.workoutActivityType, w.startDate, w.endDate].join('|')), payload: w });
+
+export function parseDay(s, us = false) {
+  const t = String(s || '').trim();
+  let m = t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/) || t.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+  if (m) { const [d, mo] = us ? [m[2], m[1]] : [m[1], m[2]]; return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`; }
+  m = t.match(/^(\d{1,2})[\s-]([A-Za-z]{3})[a-z]*[\s-](\d{2,4})/);
+  if (m) { const i = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[2].toLowerCase()) / 3; if (Number.isInteger(i) && i >= 0) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${String(i + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+  return null;
+}
+
+const money = (v) => { const s = String(v ?? '').trim(); if (!s) return null; const n = Number(s.replace(/[^\d.-]/g, '')); return Number.isFinite(n) && /\d/.test(s) ? (/^\(.*\)$/.test(s) ? -Math.abs(n) : n) : null; };
+const find = (row, ...names) => { for (const n of names) for (const k of Object.keys(row)) if ((k === n || k.replace(/[^a-z ]/g, '').trim() === n) && row[k] !== '') return row[k]; return undefined; };
+
+/** Any bank's CSV: finds the date, amount and description columns by their usual names. */
+export function bankRows(rows, { account, currency, us }) {
+  const seen = {};
+  return rows.map((r) => {
+    const day = parseDay(find(r, 'date', 'transaction date', 'trans date', 'date processed', 'posting date', 'created on', 'completed date'), us);
+    let amount = money(find(r, 'amount', 'value', 'transaction amount', 'amount nzd'));
+    if (amount === null) { const out = money(find(r, 'debit', 'debit amount', 'money out', 'withdrawal', 'withdrawals')), inn = money(find(r, 'credit', 'credit amount', 'money in', 'deposit', 'deposits')); amount = out ? -Math.abs(out) : inn; }
+    if (!day || amount === null) return null;
+    const merchant = find(r, 'payee', 'other party', 'merchant', 'name');
+    const description = [merchant, find(r, 'description', 'details', 'memo', 'particulars', 'narrative'), find(r, 'reference'), find(r, 'code')].filter(Boolean).join(' ');
+    const base = [account, day, amount, description].join('|');
+    seen[base] = (seen[base] || 0) + 1; // two identical coffees on one day are two transactions
+    return { kind: 'tx', id: hash(`${base}|${seen[base]}`), payload: { account, at: day, amount, currency: find(r, 'currency') || currency, description, merchant, category: find(r, 'category') } };
+  }).filter(Boolean);
+}
+
+export function ofxRows(text, { account, currency }) {
+  const cur = text.match(/<CURDEF>([A-Z]{3})/)?.[1] || currency;
+  return text.split(/<STMTTRN>/i).slice(1).map((t) => {
+    const g = (k) => t.match(new RegExp(`<${k}>([^<\\r\\n]*)`, 'i'))?.[1].trim();
+    const day = parseDay(g('DTPOSTED')), amount = money(g('TRNAMT'));
+    return day && amount !== null ? { kind: 'tx', id: hash(`${account}|${g('FITID') || [day, amount, g('NAME')].join('|')}`), payload: { account, at: day, amount, currency: cur, description: [g('NAME'), g('MEMO')].filter(Boolean).join(' '), merchant: g('NAME') } } : null;
+  }).filter(Boolean);
+}
+
+export function htmlTables(html) {
+  const text = (s) => s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;/g, "'").replace(/\s+/g, ' ').trim();
+  return [...html.matchAll(/<table\b[\s\S]*?<\/table>/gi)].flatMap(([t]) => {
+    const rows = [...t.matchAll(/<tr\b[\s\S]*?<\/tr>/gi)].map(([r]) => [...r.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => text(c[1])));
+    const head = rows.shift()?.map((h) => h.toLowerCase());
+    return head?.length > 1 ? rows.filter((r) => r.length > 1).map((r) => Object.fromEntries(r.map((c, i) => [head[i] || `col${i}`, c]))) : [];
+  });
+}
+
+export function schoolRows(rows, type) {
+  return rows.map((r) => {
+    const title = find(r, 'title', 'assessment', 'standard', 'description', 'name', 'exam');
+    const result = find(r, 'result', 'grade', 'mark', 'score', 'attendance', 'status');
+    if (!title && !result) return null;
+    return { kind: 'school', id: hash(`${type}|${JSON.stringify(r)}`), payload: { type, day: parseDay(find(r, 'date', 'day', 'due', 'published')), subject: find(r, 'subject', 'course', 'class'), title, result, credits: money(find(r, 'credits', 'credit')), meta: r } };
+  }).filter(Boolean);
+}
+
+/** The offset of a named zone at a local wall-clock time. */
+export function zoned(y, mo, d, h, mi, tz) {
+  const utc = Date.UTC(y, mo, d, h, mi);
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(utc).map((x) => [x.type, +x.value]));
+  return new Date(utc - (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - utc)).toISOString();
+}
+
+/** Text exports shaped like "[Dec 16, 2026, 15:13] Name: message", with replies behind "    > ". */
+export function slackText(text, channel, { tz = 'UTC', me } = {}) {
+  const out = [], seen = {};
+  const months = 'JanFebMarAprMayJunJulAugSepOctNovDec';
+  for (const line of text.split('\n')) {
+    const m = line.match(/^(\s*>\s)?\[([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2})\] (.+?): (.*)$/);
+    if (m) out.push({ at: zoned(+m[4], months.indexOf(m[2]) / 3, +m[3], +m[5] % 24, +m[6], tz), from: m[7], text: m[8] });
+    else if (out.length && line.trim() && !/^(members|messages|purpose|topic):/.test(line)) out.at(-1).text += '\n' + line.trim();
+  }
+  return out.filter((x) => !/has joined the channel$/.test(x.text)).map((x) => {
+    const base = [channel, x.at, x.from, x.text].join('|');
+    seen[base] = (seen[base] || 0) + 1;
+    return { kind: 'message', id: hash(`${base}|${seen[base]}`), payload: { chat: `#${channel}`, chat_id: channel, from: x.from, mine: !!me && x.from.toLowerCase() === me.toLowerCase(), text: x.text.replace(/\s+\(\d+ replies, not expanded\)$/, ''), at: x.at } };
+  });
+}
+
+/** Facebook and Instagram write UTF-8 text as if each byte were a character. */
+export const metaText = (s) => { const t = String(s ?? ''); return /[\u0080-\u00ff]/.test(t) && !/[^\u0000-\u00ff]/.test(t) ? Buffer.from(t, 'latin1').toString('utf8') : t; };

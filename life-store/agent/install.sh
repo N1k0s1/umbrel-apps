@@ -1,0 +1,54 @@
+#!/bin/bash
+# Installs or updates the Life Store agent on this Mac. Safe to run again.
+#   ./install.sh <store address> <ingest token>
+# The token is only needed the first time.
+set -euo pipefail
+NODE=v26.15.1
+APP="$HOME/Library/Application Support/LifeStore"
+LABEL=store.life.agent
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+here="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$APP" "$HOME/Library/LaunchAgents"
+chmod 700 "$APP"
+
+# Its own copy of Node, so an upgrade elsewhere never breaks it or its macOS permissions.
+if [ ! -x "$APP/node" ] || [ "$("$APP/node" -v)" != "$NODE" ]; then
+  arch=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+  name="node-$NODE-darwin-$arch"
+  tmp="$(mktemp -d)"
+  curl -fsSL -o "$tmp/$name.tar.gz" "https://nodejs.org/dist/$NODE/$name.tar.gz"
+  curl -fsSL -o "$tmp/sums" "https://nodejs.org/dist/$NODE/SHASUMS256.txt"
+  (cd "$tmp" && grep " $name.tar.gz\$" sums | shasum -a 256 -c -)
+  tar -xzf "$tmp/$name.tar.gz" -C "$tmp" "$name/bin/node"
+  mv -f "$tmp/$name/bin/node" "$APP/node"
+fi
+
+cp "$here/agent.mjs" "$here/parse.mjs" "$here/../src/util.js" "$APP/"
+if [ ! -f "$APP/config.json" ]; then
+  [ $# -ge 2 ] || { echo "Usage: ./install.sh <store address> <ingest token>"; exit 1; }
+  umask 077
+  printf '{\n  "url": "%s",\n  "token": "%s",\n  "device": "%s",\n  "skip_profiles": [],\n  "blocked_sites": [],\n  "files": [],\n  "skip_folders": [],\n  "notes": [],\n  "skip_ai_projects": [],\n  "off": []\n}\n' "$1" "$2" "$(scutil --get LocalHostName)" > "$APP/config.json"
+fi
+
+cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$APP/node</string><string>--disable-warning=ExperimentalWarning</string><string>$APP/agent.mjs</string><string>run</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/life-store-agent.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/life-store-agent.log</string>
+</dict></plist>
+EOF
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+sleep 1
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
+echo "The agent is running. Log: ~/Library/Logs/life-store-agent.log"
+echo "For Messages, calls, Notes, Safari, Photos and screen time, add this file under"
+echo "System Settings, Privacy and Security, Full Disk Access:"
+echo "  $APP/node"

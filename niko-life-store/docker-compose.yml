@@ -1,0 +1,64 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: niko-life-store_app_1
+      APP_PORT: 8080
+      # These paths check their own tokens, so devices and assistants can reach them without the umbrelOS login.
+      PROXY_AUTH_WHITELIST: "/mcp,/ingest/*,/api/*"
+
+  app:
+    image: ghcr.io/n1k0s1/life-store:1.0.0
+    restart: on-failure
+    stop_grace_period: 30s
+    user: "1000:1000"
+    mem_limit: 512m
+    depends_on: [db]
+    environment:
+      APP_SEED: ${APP_SEED}
+      APP_PASSWORD: ${APP_PASSWORD}
+      DATABASE_URL: postgres://life@niko-life-store_db_1:5432/life
+      DATABASE_PASSWORD: ${APP_SEED}
+      LIFE_TZ: "Pacific/Auckland"
+
+  db:
+    image: postgres:18-alpine
+    restart: on-failure
+    stop_grace_period: 1m
+    user: "1000:1000"
+    mem_limit: 1g
+    shm_size: 256m
+    command: postgres -c shared_buffers=256MB -c work_mem=16MB -c maintenance_work_mem=128MB -c effective_cache_size=768MB -c max_connections=40 -c random_page_cost=1.1 -c wal_compression=on
+    environment:
+      POSTGRES_USER: life
+      POSTGRES_DB: life
+      POSTGRES_PASSWORD: ${APP_SEED}
+    volumes:
+      - ${APP_DATA_DIR}/data/db:/var/lib/postgresql
+
+  # A consistent dump once a day, three kept in rotation. umbrelOS backs up this folder with the rest of the app.
+  dump:
+    image: postgres:18-alpine
+    restart: on-failure
+    user: "1000:1000"
+    mem_limit: 256m
+    depends_on: [db]
+    environment:
+      PGHOST: niko-life-store_db_1
+      PGUSER: life
+      PGDATABASE: life
+      PGPASSWORD: ${APP_SEED}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          recent=$$(find /dumps -name 'life-*.dump' -mmin -1380)
+          if [ -z "$$recent" ] && pg_isready -q; then
+            slot=$$(( $$(date +%s) / 86400 % 3 ))
+            pg_dump -Fc -f /dumps/new.tmp && mv /dumps/new.tmp /dumps/life-$$slot.dump && echo "saved life-$$slot.dump"
+          fi
+          sleep 600
+        done
+    volumes:
+      - ${APP_DATA_DIR}/data/dumps:/dumps

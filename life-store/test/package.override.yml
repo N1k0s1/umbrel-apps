@@ -1,0 +1,10 @@
+# Stand-ins for what umbrelOS adds: the login proxy and fixed container names.
+services:
+  app_proxy:
+    image: alpine
+    command: "true"
+  app:
+    container_name: niko-life-store_app_1
+    ports: ["8080:8080"]
+  db:
+    container_name: niko-life-store_db_1

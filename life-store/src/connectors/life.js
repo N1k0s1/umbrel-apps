@@ -1,0 +1,82 @@
+/** Money, Jellyfin and Home Assistant. All read-only: nothing here can move money or switch a light. */
+import { request, AuthError } from '../http.js';
+import { list } from '../util.js';
+
+export const akahu = {
+  id: 'akahu', name: 'Akahu (New Zealand banks and Sharesies)', every: 180,
+  help: 'A personal app at my.akahu.nz, under Developers. Covers ANZ, ASB, BNZ, Westpac, Kiwibank, Sharesies and more.',
+  fields: [{ key: 'app_token', label: 'App token', secret: true }, { key: 'user_token', label: 'User token', secret: true }],
+  async sync(ctx) {
+    const headers = { authorization: `Bearer ${ctx.secrets.user_token}`, 'x-akahu-id': ctx.secrets.app_token };
+    const get = async (p, o) => { const j = await request(`https://api.akahu.io/v1${p}`, { headers, signal: ctx.signal, ...o }); if (j?.success === false) throw new AuthError(`Akahu: ${j.message}`); return j; };
+    await get('/refresh', { method: 'POST', tries: 1, allow: [400, 403, 404, 429] }).catch((e) => { if (e instanceof AuthError) throw e; });
+    const accounts = (await get('/accounts')).items || [];
+    const currency = Object.fromEntries(accounts.map((a) => [a._id, a.balance?.currency]));
+    await ctx.put(accounts.map((a) => ({ kind: 'account', id: a._id, payload: a })));
+    const start = new Date(ctx.state.done ? Date.now() - 14 * 86_400_000 : Date.UTC(2015, 0, 1)).toISOString();
+    for (let cursor = ''; ;) {
+      const j = await get(`/transactions?start=${encodeURIComponent(start)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      await ctx.put((j.items || []).map((t) => ({ kind: 'tx', id: t._id, payload: { ...t, currency: currency[t._account] } })));
+      cursor = j.cursor?.next;
+      if (!cursor) break;
+    }
+    await ctx.saveState({ done: true });
+  },
+};
+
+export const wise = {
+  id: 'wise', name: 'Wise', every: 180,
+  help: 'A read-only personal token: Wise, Settings, API tokens.',
+  fields: [{ key: 'token', label: 'API token', secret: true }],
+  async sync(ctx) {
+    const get = (p) => request(`https://api.wise.com${p}`, { headers: { authorization: `Bearer ${ctx.secrets.token}` }, signal: ctx.signal });
+    const since = ctx.state.done ? new Date(Date.now() - 14 * 86_400_000).toISOString() : '2015-01-01T00:00:00.000Z';
+    for (const p of await get('/v2/profiles')) {
+      await ctx.put((await get(`/v4/profiles/${p.id}/balances?types=STANDARD,SAVINGS`)).map((b) => ({ kind: 'account', id: b.id, payload: b })));
+      for (let cursor = ''; ;) {
+        const j = await get(`/v1/profiles/${p.id}/activities?${new URLSearchParams({ since, size: '100', ...(cursor && { nextCursor: cursor }) })}`);
+        await ctx.put((j.activities || []).map((a) => ({ kind: 'tx', id: a.id, payload: { ...a, profile: p.id } })));
+        if (!j.cursor || !j.activities?.length || j.cursor === cursor) break;
+        cursor = j.cursor;
+      }
+    }
+    await ctx.saveState({ done: true });
+  },
+};
+
+export const jellyfin = {
+  id: 'jellyfin', name: 'Jellyfin', every: 180,
+  help: 'An API key from Jellyfin: Dashboard, API Keys. On umbrelOS the address is usually http://umbrel.local:8096.',
+  fields: [{ key: 'url', label: 'Address' }, { key: 'key', label: 'API key', secret: true }],
+  options: [{ key: 'user', label: 'User name' }],
+  async sync(ctx) {
+    const get = (p) => request(ctx.secrets.url.replace(/\/$/, '') + p, { headers: { authorization: `MediaBrowser Token="${ctx.secrets.key}"` }, signal: ctx.signal });
+    const users = await get('/Users');
+    const user = users.find((u) => u.Name.toLowerCase() === String(ctx.config.user || '').toLowerCase()) || (users.length === 1 && users[0]);
+    if (!user) throw new Error(`Set the user name. This server has: ${users.map((u) => u.Name).join(', ')}`);
+    const j = await get(`/Items?userId=${user.Id}&recursive=true&filters=IsPlayed&includeItemTypes=Movie,Episode&sortBy=DatePlayed&sortOrder=Descending&enableUserData=true&limit=5000`);
+    await ctx.put((j.Items || []).filter((i) => i.UserData?.LastPlayedDate).map((i) => ({ kind: 'watched', id: `${i.Id}/${i.UserData.LastPlayedDate}`, payload: { at: i.UserData.LastPlayedDate, title: i.SeriesName ? `${i.SeriesName}: ${i.Name}` : i.Name, detail: i.SeasonName || String(i.ProductionYear || ''), type: i.Type, minutes: i.RunTimeTicks / 6e8 } })));
+  },
+};
+
+export const homeAssistant = {
+  id: 'home-assistant', name: 'Home Assistant', every: 60,
+  help: 'Records when people arrive and leave. Needs a long-lived token from your Home Assistant profile, under Security.',
+  fields: [{ key: 'url', label: 'Address' }, { key: 'token', label: 'Long-lived token', secret: true }],
+  options: [{ key: 'entities', label: 'Entities to record (empty means every person)' }],
+  async sync(ctx) {
+    const get = (p) => request(ctx.secrets.url.replace(/\/$/, '') + p, { headers: { authorization: `Bearer ${ctx.secrets.token}` }, signal: ctx.signal });
+    const chosen = list(ctx.config.entities);
+    const ids = chosen.length ? chosen : (await get('/api/states')).filter((s) => s.entity_id.startsWith('person.')).map((s) => s.entity_id);
+    if (!ids.length) return;
+    const from = ctx.state.since || new Date(Date.now() - 10 * 86_400_000).toISOString();
+    const now = new Date().toISOString();
+    const j = await get(`/api/history/period/${from}?end_time=${encodeURIComponent(now)}&filter_entity_id=${ids.join(',')}&minimal_response`);
+    for (const h of j) {
+      const who = h[0]?.attributes?.friendly_name || h[0]?.entity_id;
+      // The first entry is the state at the start of the window, not a change.
+      await ctx.put(h.slice(1).filter((s) => !['unknown', 'unavailable'].includes(s.state)).map((s) => ({ kind: 'place', id: `${h[0].entity_id}/${s.last_changed}`, payload: { who, state: s.state, at: s.last_changed } })));
+    }
+    await ctx.saveState({ since: now });
+  },
+};

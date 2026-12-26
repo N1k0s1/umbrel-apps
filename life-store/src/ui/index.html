@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Life Store</title>
+<link rel="icon" href="/icon.svg">
+<style>
+:root { --bg:#f3f5f0; --card:#fff; --ink:#17231e; --soft:#5a6a62; --line:#d9e0d8; --accent:#1f5c48; --accent-ink:#fff; --ok:#2c7a57; --warn:#946200; --bad:#b03a2e; color-scheme:light dark; }
+@media (prefers-color-scheme:dark) { :root { --bg:#101714; --card:#18211d; --ink:#e8eee9; --soft:#9dada4; --line:#2b3832; --accent:#8fd0b2; --accent-ink:#0e1a15; --ok:#7fcba4; --warn:#e6b450; --bad:#f0907f; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif; }
+main { max-width:900px; margin:0 auto; padding:32px 16px 80px; }
+header { display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+h1 { font-size:1.6rem; margin:0; letter-spacing:-.02em; }
+h2 { font-size:1.1rem; margin:40px 0 12px; }
+h3 { font-size:1rem; margin:0 0 4px; }
+p { margin:0 0 12px; max-width:65ch; }
+.soft { color:var(--soft); font-size:.92rem; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; }
+.pad { padding:16px; }
+.row { display:grid; grid-template-columns:1fr auto; gap:4px 16px; padding:12px 16px; border-top:1px solid var(--line); align-items:center; }
+.row:first-child { border-top:0; }
+.row .err { grid-column:1/-1; color:var(--bad); font-size:.9rem; overflow-wrap:anywhere; }
+.state { font-weight:600; font-size:.9rem; }
+.ok { color:var(--ok); } .stale,.waiting { color:var(--warn); } .failing { color:var(--bad); } .snapshot { color:var(--soft); }
+.actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; align-items:center; }
+button { font:inherit; font-size:.92rem; padding:7px 13px; border-radius:7px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; }
+button.main { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
+button:disabled { opacity:.5; cursor:default; }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+label { display:block; margin:0 0 12px; font-size:.92rem; }
+label.check { display:inline-flex; gap:8px; align-items:center; margin-right:16px; }
+input:not([type=checkbox]),select { display:block; width:100%; margin-top:4px; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--ink); }
+code,.mono { font:13px/1.5 ui-monospace,monospace; overflow-wrap:anywhere; }
+.copy { background:var(--bg); padding:10px 12px; border-radius:7px; margin:8px 0 12px; }
+#msg { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:8px; max-width:90vw; }
+[hidden] { display:none !important; }
+@media (max-width:560px) { .row { grid-template-columns:1fr; } .actions { justify-content:flex-start; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Life Store</h1><span class="soft" id="totals"></span></header>
+  <section id="login" hidden>
+    <h2>Sign in</h2>
+    <form class="card pad" id="loginForm" style="max-width:380px"><label>App password (shown on the app's page in umbrelOS)<input type="password" id="password" autocomplete="current-password" required></label><button class="main">Sign in</button></form>
+  </section>
+  <div id="app" hidden>
+    <h2>Sources</h2>
+    <div class="card" id="sources"></div>
+    <h2>Connect something</h2>
+    <div class="card pad"><label style="max-width:420px">Source<select id="which"></select></label><form id="connect"></form></div>
+    <h2>Devices and assistants</h2>
+    <p class="soft">Each one gets its own token, so you can cut one off without touching the rest. A token is shown once.</p>
+    <div class="card" id="tokens"></div>
+    <form class="card pad" id="tokenForm" style="margin-top:12px"><label>Name<input id="tokenName" placeholder="Such as: iPhone health" required></label>
+      <label>What it may do<select id="tokenKind"><option value="ingest">Send data in (Mac agent, iPhone)</option><option value="read">Ask questions (Claude, over MCP)</option><option value="admin">Manage this app (an agent that looks after it)</option></select></label><button class="main">Create token</button><div id="tokenOut"></div></form>
+    <h2>Where you live</h2>
+    <p class="soft">Days are cut at local midnight. Add a line when you move.</p>
+    <form class="card pad" id="zones"></form>
+    <h2>Try a search</h2>
+    <form id="searchForm" class="card pad"><label>Words<input id="q" type="search" required></label><button class="main">Search</button><div id="results"></div></form>
+  </div>
+</main>
+<div id="msg" role="status" hidden></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter((k) => k !== null && k !== undefined)); return e; };
+let catalog, status, timer;
+function say(text) { $('msg').textContent = text; $('msg').hidden = false; clearTimeout(timer); timer = setTimeout(() => { $('msg').hidden = true; }, 6000); }
+async function api(path, body) {
+  const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== 'login') { show(false); throw new Error('Sign in first.'); }
+  if (!r.ok) throw new Error(j.error || 'That did not work.');
+  return j;
+}
+const guard = (fn) => async (e) => { e?.preventDefault?.(); const b = e?.submitter || e?.currentTarget; if (b?.tagName === 'BUTTON') b.disabled = true; try { await fn(e); } catch (x) { say(x.message); } finally { if (b?.tagName === 'BUTTON') b.disabled = false; } };
+const show = (inside) => { $('login').hidden = inside; $('app').hidden = !inside; };
+const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 2 ? 'just now' : m < 90 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' hours ago' : Math.round(m / 1440) + ' days ago'; };
+const LABEL = { ok: 'Working', stale: 'Out of date', failing: 'Failing', waiting: 'Waiting', snapshot: 'One-off import' };
+const nameOf = (id) => catalog.connectors.find((c) => c.id === id)?.name || id.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+function drawSources() {
+  const conns = [...status.connections], rows = [];
+  for (const s of status.sources) { const i = conns.findIndex((c) => c.source === s.source && c.label === s.account); rows.push([s, i >= 0 ? conns.splice(i, 1)[0] : null]); }
+  for (const c of conns) rows.push([{ source: c.source, account: c.label, status: 'waiting', items: 0 }, c]);
+  $('sources').replaceChildren(...(rows.length ? rows.map(([s, c]) => {
+    const busy = c && status.running.includes(c.id);
+    return el('div', { className: 'row' },
+      el('div', {}, el('strong', { textContent: nameOf(s.source) }), ' ', el('span', { className: 'soft', textContent: s.account }), el('div', { className: 'soft', textContent: `Updated ${ago(s.last_ok)}${s.items ? `, ${s.items.toLocaleString()} searchable items` : ''}` })),
+      el('div', { className: 'actions' }, el('span', { className: 'state ' + (c && !c.enabled ? 'snapshot' : s.status), textContent: busy ? 'Syncing' : c && !c.enabled ? 'Paused' : LABEL[s.status] }),
+        c && el('button', { type: 'button', textContent: 'Sync now', disabled: busy, onclick: guard(async () => { await api('connections/sync', { id: c.id }); say('Started.'); setTimeout(load, 1500); }) }),
+        c && el('button', { type: 'button', textContent: c.enabled ? 'Pause' : 'Resume', onclick: guard(async () => { await api('connections/update', { id: c.id, enabled: !c.enabled }); await load(); }) }),
+        c && el('button', { type: 'button', textContent: 'Disconnect', onclick: guard(async () => { if (!confirm(`Disconnect ${nameOf(c.source)} (${c.label})? What is already stored stays.`)) return; await api('connections/remove', { id: c.id }); await load(); }) })),
+      s.last_error || s.notice ? el('div', { className: 'err', textContent: s.last_error || s.notice }) : null);
+  }) : [el('div', { className: 'pad soft', textContent: 'Nothing connected yet.' })]));
+  $('totals').textContent = `${status.totals.records.toLocaleString()} records, ${(status.totals.bytes / 1e6).toFixed(0)} MB`;
+}
+function drawTokens() {
+  $('tokens').hidden = !status.tokens.length;
+  const kinds = { ingest: 'sends data', read: 'asks questions', admin: 'manages this app' };
+  $('tokens').replaceChildren(...status.tokens.map((t) => el('div', { className: 'row' }, el('div', {}, el('strong', { textContent: t.name }), el('div', { className: 'soft', textContent: `${kinds[t.kind]}, last used ${ago(t.last_used)}` })), el('div', { className: 'actions' }, el('button', { type: 'button', textContent: 'Revoke', onclick: guard(async () => { if (!confirm(`Revoke ${t.name}?`)) return; await api('tokens/remove', { id: t.id }); await load(); }) })))));
+}
+function drawZones() {
+  const first = status.timezones[0]?.tz, moves = status.timezones.slice(1);
+  const row = (z = {}) => el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:12px' }, el('label', {}, 'From', el('input', { type: 'date', className: 'zf', value: z.from_ts ? z.from_ts.slice(0, 10) : '' })), el('label', {}, 'Time zone', el('input', { className: 'zt', placeholder: 'America/New_York', value: z.tz || '' })));
+  $('zones').replaceChildren(el('p', { className: 'soft', textContent: `Starts in ${first}.` }), ...moves.map(row), row(), el('button', { className: 'main', textContent: 'Save' }));
+}
+const input = (f, group) => el('label', {}, f.label, el('input', { type: f.secret ? 'password' : 'text', name: `${group}.${f.key}`, autocomplete: 'off' }));
+const values = (group) => Object.fromEntries([...$('connect').querySelectorAll(`[name^="${group}."]`)].map((i) => [i.name.slice(group.length + 1), i.value.trim()]));
+function drawConnect() {
+  const [type, id] = $('which').value.split(':');
+  const c = (type === 'p' ? catalog.providers : catalog.connectors).find((x) => x.id === id);
+  const opts = type === 'p' ? catalog.connectors.filter((x) => c.gives.includes(x.id)) : [c];
+  $('connect').replaceChildren(
+    c.help ? el('p', { className: 'soft', textContent: c.help }) : '',
+    ...c.fields.map((f) => input(f, 'secret')),
+    type === 'p' && c.gives.length > 1 ? el('div', { style: 'margin-bottom:12px' }, ...opts.map((o) => el('label', { className: 'check' }, el('input', { type: 'checkbox', className: 'svc', value: o.id, checked: true }), o.name))) : '',
+    el('label', {}, 'Name for this account', el('input', { name: 'x.label', value: type === 'p' ? '' : c.name, required: true })),
+    el('label', {}, 'Part of life', el('input', { name: 'x.area', value: 'personal' })),
+    ...opts.flatMap((o) => (o.options || []).map((f) => input({ ...f, label: `${f.label} (optional)` }, `cfg-${o.id}`))),
+    el('button', { className: 'main', textContent: type === 'p' ? 'Continue' : 'Connect' }), el('div', { id: 'finish' }));
+  $('connect').onsubmit = guard(async () => {
+    const x = values('x');
+    if (type !== 'p') { await api('connections', { source: id, ...x, secrets: values('secret'), config: values(`cfg-${id}`) }); say('Connected. The first sync has started.'); drawConnect(); return load(); }
+    const services = c.gives.length > 1 ? [...document.querySelectorAll('.svc:checked')].map((i) => i.value) : c.gives;
+    const s = await api('logins/start', { provider: id, ...x, services, fields: values('secret'), configs: Object.fromEntries(opts.map((o) => [o.id, values(`cfg-${o.id}`)])) });
+    const paste = el('input', { id: 'pasted', autocomplete: 'off' });
+    $('finish').replaceChildren(el('div', { style: 'margin-top:16px' },
+      el('p', {}, '1. ', el('a', { href: s.url, target: '_blank', rel: 'noopener', textContent: `Open the ${c.name} sign-in page`, style: 'color:var(--accent)' }), s.show ? ` and enter the code ${s.show}.` : ' and allow access.'),
+      s.show ? el('p', { textContent: '2. When it says you are done, press Finish.' }) : el('div', {}, el('p', { textContent: `2. The browser then lands on a page that will not load, starting with ${s.redirect}. That is expected. Copy its whole address and paste it here.` }), el('label', {}, 'Address', paste)),
+      el('button', { type: 'button', className: 'main', textContent: 'Finish', onclick: guard(async () => {
+        const r = await api('logins/finish', { state: s.state, pasted: paste.value });
+        say(r.sign_in_expires_at ? 'Connected, but this sign-in will expire in a few days. Set the Google app to "In production", then sign in again.' : 'Connected. The first sync has started.');
+        drawConnect(); await load();
+      }) })));
+  });
+}
+async function load() { status = await api('status'); show(true); drawSources(); drawTokens(); }
+async function start() {
+  await api('status').then((s) => { status = s; });
+  catalog = await api('catalog');
+  $('which').replaceChildren(...catalog.providers.map((p) => el('option', { value: 'p:' + p.id, textContent: p.id === 'google' ? 'Google (Gmail, Calendar, Drive)' : p.name })), ...catalog.connectors.filter((c) => !c.group).map((c) => el('option', { value: 'c:' + c.id, textContent: c.name })));
+  show(true); drawSources(); drawTokens(); drawZones(); drawConnect();
+}
+$('which').onchange = drawConnect;
+$('loginForm').onsubmit = guard(async () => { await api('login', { password: $('password').value }); $('password').value = ''; await start(); });
+$('tokenForm').onsubmit = guard(async () => {
+  const kind = $('tokenKind').value, { token } = await api('tokens', { kind, name: $('tokenName').value });
+  const lines = { read: `claude mcp add --transport http life ${location.origin}/mcp --header "Authorization: Bearer ${token}"`, ingest: `Health Auto Export address: ${location.origin}/ingest/v1/health\nHeader: Authorization, value: Bearer ${token}`, admin: token };
+  $('tokenOut').replaceChildren(el('div', { className: 'copy mono', style: 'white-space:pre-wrap;margin-top:12px', textContent: lines[kind] }), el('button', { type: 'button', textContent: 'Copy', onclick: guard(async () => { if (navigator.clipboard) { await navigator.clipboard.writeText(lines[kind]); say('Copied.'); } else say('Select the text and copy it.'); }) }));
+  $('tokenName').value = ''; await load();
+});
+$('zones').onsubmit = guard(async () => {
+  const from = [...document.querySelectorAll('.zf')], tz = [...document.querySelectorAll('.zt')];
+  await api('settings', { timezones: from.map((f, i) => ({ from: f.value, tz: tz[i].value.trim() })).filter((z) => z.from && z.tz) });
+  await load(); drawZones(); say('Saved.');
+});
+$('searchForm').onsubmit = guard(async () => {
+  const { rows, note } = await api('search?q=' + encodeURIComponent($('q').value));
+  $('results').replaceChildren(note ? el('p', { className: 'soft', textContent: note }) : '', ...(rows.length ? rows.map((r) => el('div', { style: 'margin-top:14px' }, el('strong', { textContent: r.title || '(untitled)' }), el('div', { className: 'soft', textContent: `${r.source}, ${r.at ? new Date(r.at).toLocaleString() : 'no date'}` }), el('div', { textContent: (r.snippet || '').replaceAll('**', '') }))) : [el('p', { className: 'soft', textContent: 'Nothing found.' })]));
+});
+start().catch((e) => { if ($('app').hidden) $('login').hidden = false; else say(e.message); });
+setInterval(() => { if (!$('app').hidden && !document.hidden) load().catch(() => {}); }, 15000);
+</script>
+</body>
+</html>

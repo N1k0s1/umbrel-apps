@@ -1,0 +1,22 @@
+import crypto from 'node:crypto';
+
+const env = process.env;
+
+/** Settings come from the environment that umbrelOS provides. Accounts and rules live in the database. */
+export function loadConfig(e = env) {
+  const seed = e.APP_SEED || '';
+  if (seed.length < 16) throw new Error('APP_SEED must be set (umbrelOS provides it).');
+  const derive = (label) => crypto.createHmac('sha256', seed).update(label).digest('hex');
+  return {
+    port: Number(e.PORT || 8080),
+    databaseUrl: e.DATABASE_URL || 'postgres://life@db:5432/life',
+    databasePassword: e.DATABASE_PASSWORD || undefined,
+    password: e.APP_PASSWORD || '',
+    encryptionKey: crypto.createHash('sha256').update(derive('encryption')).digest(),
+    cookieKey: derive('cookie'),
+    readerPassword: derive('reader'),
+    readerRole: e.READER_ROLE || 'life_reader',
+    timezone: e.LIFE_TZ || e.TZ || 'UTC',
+    scheduler: e.SCHEDULER !== 'off',
+  };
+}

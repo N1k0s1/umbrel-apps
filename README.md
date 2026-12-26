@@ -1,6 +1,8 @@
 # Umbrel apps
 
-A small community app store for umbrelOS with one app.
+A small community app store for umbrelOS with two apps.
+
+**[Life Store](life-store/README.md)** collects your digital life into one private Postgres database that an assistant can search.
 
 **Drive Backup** copies an encrypted Umbrel Backups folder to Google Drive once a night, using rclone.
 

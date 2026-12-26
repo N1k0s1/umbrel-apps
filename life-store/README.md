@@ -1,0 +1,35 @@
+# Life Store
+
+One private Postgres database that collects your digital life, keeps itself up to date, and lets an assistant such as Claude search it. It runs on your own umbrelOS box.
+
+## What it collects
+
+| From the cloud | From your Mac | From your iPhone | One-off imports |
+|---|---|---|---|
+| Gmail, Google Calendar, Google Drive | Browsing (Chromium browsers and Safari) | Apple Health, through Health Auto Export | Apple Health and Apple Music history |
+| Any IMAP mailbox, any ICS calendar | App use | | LinkedIn, Instagram, Facebook |
+| GitHub, coding time | iMessage, WhatsApp, call log | | Discord, Telegram, ChatGPT |
+| Slack, Teams, Granola, Notion | Apple Notes, Reminders, Contacts | | YouTube history |
+| New Zealand banks through Akahu, Wise | Photo dates and places, Apple Music | | Bank CSV and OFX files |
+| Jellyfin, Home Assistant arrivals | File names, note folders, Claude Code and Codex chats | | School results, Slack text exports |
+
+It only ever reads. It stores no attachments, photos or passwords. Uber receipts are picked out of your email.
+
+## Setting up
+
+1. Install **Life Store** from this app store and open it. The password is on the app's page in umbrelOS.
+2. **Accounts:** pick a source under "Connect something".
+3. **Mac:** create a "Send data in" token, then run `agent/install.sh http://<your umbrel>:38591 <token>`. Give the Node file it names Full Disk Access. Options such as folders to index and sites to leave out are in `~/Library/Application Support/LifeStore/config.json`.
+4. **iPhone:** in Health Auto Export, add a REST API automation with the address and header the token page shows, in JSON format.
+5. **Claude:** create an "Ask questions" token and run the command it shows.
+
+Use your Tailscale address, not the public internet. The connection is plain HTTP and relies on your private network for encryption.
+
+## Privacy
+
+- The database is only reachable inside the app. Assistants use a role that cannot write, or see sign-ins or raw records.
+- Sign-ins are encrypted at rest. Tokens are stored as hashes, one per device.
+- Browsing skips sign-in and banking pages, and removes query strings. AI chats have keys and passwords removed on the Mac before sending. Both are filters, so neither is perfect.
+- Whatever an assistant looks up is sent to the company that runs it.
+
+To look after or extend it, see [AGENTS.md](AGENTS.md).
