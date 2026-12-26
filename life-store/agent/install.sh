@@ -27,7 +27,7 @@ cp "$here/agent.mjs" "$here/parse.mjs" "$here/../src/util.js" "$APP/"
 if [ ! -f "$APP/config.json" ]; then
   [ $# -ge 2 ] || { echo "Usage: ./install.sh <store address> <ingest token>"; exit 1; }
   umask 077
-  printf '{\n  "url": "%s",\n  "token": "%s",\n  "device": "%s",\n  "skip_profiles": [],\n  "blocked_sites": [],\n  "files": [],\n  "skip_folders": [],\n  "notes": [],\n  "skip_ai_projects": [],\n  "off": []\n}\n' "$1" "$2" "$(scutil --get LocalHostName)" > "$APP/config.json"
+  printf '{\n  "url": "%s",\n  "token": "%s",\n  "device": "%s",\n  "skip_profiles": [],\n  "blocked_sites": [],\n  "files": [],\n  "skip_folders": [],\n  "notes": [],\n  "skip_ai_projects": [],\n  "skip_ai_words": [],\n  "areas": {},\n  "off": []\n}\n' "$1" "$2" "$(scutil --get LocalHostName)" > "$APP/config.json"
 fi
 
 cat > "$PLIST" <<EOF

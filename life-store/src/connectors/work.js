@@ -113,10 +113,11 @@ export const granola = {
   id: 'granola', name: 'Granola', every: 60,
   help: 'In the Granola desktop app: Connect, Personal API keys. Granola only offers keys on some plans.',
   fields: [{ key: 'key', label: 'API key', secret: true }],
-  options: [{ key: 'only_folders', label: 'Only notes in these folders (names)' }, { key: 'skip_folders', label: 'Never notes in these folders (part of the name)' }],
+  options: [{ key: 'only_folders', label: 'Only notes in these folders (names)' }, { key: 'skip_folders', label: 'Never notes in these folders or folders inside them (part of the name, or a folder ID)' }, { key: 'areas', label: 'Part of life by folder, such as Maths=school, Family=personal' }],
   async sync(ctx) {
     const get = (p, o) => request(`https://public-api.granola.ai/v1${p}`, { headers: { authorization: `Bearer ${ctx.secrets.key}` }, signal: ctx.signal, ...o });
     const only = list(ctx.config.only_folders).map((x) => x.toLowerCase()), never = list(ctx.config.skip_folders).map((x) => x.toLowerCase());
+    const areas = list(ctx.config.areas).map((x) => x.split('=').map((y) => y.trim().toLowerCase())).filter((x) => x[1]);
     const started = new Date(Date.now() - 3_600_000).toISOString();
     for (let cursor = ''; ;) {
       const j = await get(`/notes?${new URLSearchParams({ page_size: '30', ...(cursor && { cursor }), ...(ctx.state.since && { updated_after: ctx.state.since }) })}`);
@@ -127,8 +128,12 @@ export const granola = {
       });
       await ctx.put(notes.filter(Boolean).filter((n) => {
         const f = (n.folder_membership || []).map((x) => String(x.name).toLowerCase());
-        return !f.some((x) => never.some((w) => x.includes(w))) && (!only.length || f.some((x) => only.includes(x)));
-      }).map((n) => ({ kind: 'meeting', id: n.id, payload: n })));
+        const ids = (n.folder_membership || []).flatMap((x) => [x.id, x.parent_folder_id]).filter(Boolean).map((x) => x.toLowerCase());
+        return !never.some((w) => ids.includes(w) || f.some((x) => x.includes(w))) && (!only.length || f.some((x) => only.includes(x)));
+      }).map((n) => {
+        const area = areas.find(([name]) => (n.folder_membership || []).some((x) => String(x.name).toLowerCase() === name))?.[1];
+        return { kind: 'meeting', id: n.id, payload: n, ...(area && { area }) };
+      }));
       if (!j.hasMore || !j.cursor) break;
       cursor = j.cursor;
     }

@@ -107,7 +107,9 @@ test('Granola honours folder rules', async () => {
   const all = { a: n('a', 'Life'), b: n('b', 'Work Secret'), c: n('c') };
   routes = [[/notes\?/, () => ({ notes: Object.keys(all).map((id) => ({ id })), hasMore: false })], [/notes\/\w/, (u) => all[u.pathname.split('/').pop()]]];
   assert.deepEqual((await run('granola', { secrets: { key: 'k' }, config: { only_folders: 'Life' } })).records.map((r) => r.id), ['a']);
-  const r = await run('granola', { secrets: { key: 'k' }, config: { skip_folders: 'work' } });
+  all.d = n('d'); all.d.folder_membership = [{ id: 'fol_kid', name: 'Child', parent_folder_id: 'fol_Secret' }];
+  const r = await run('granola', { secrets: { key: 'k' }, config: { skip_folders: 'work, fol_secret', areas: 'Life=personal' } });
+  assert.deepEqual(r.records.map((x) => x.area), ['personal', undefined]);
   assert.deepEqual(r.records.map((x) => x.id), ['a', 'c']);
   assert.match(rows('granola', r.records[0])[0][1].body, /Me: hello/);
 });
@@ -144,4 +146,14 @@ test('Home Assistant records changes, not the state it started with', async () =
 test('bank CSVs with summary lines and quotes are read', () => {
   const r = parseCsv('Account,12-34\nBalance,5\n\nDate,Amount,Payee,Memo\n01/12/2026,-4.50,"Cafe, The","say ""hi"""\n');
   assert.deepEqual(r, [{ date: '01/12/2026', amount: '-4.50', payee: 'Cafe, The', memo: 'say "hi"' }]);
+});
+
+test('Personal OS people carry their notes, and only changed ones are read again', async () => {
+  const tools = { os_api: (a) => (a.path === 'people' ? { people: [{ id: 'p1', name: 'Zed', company: 'Acme', tags: ['x'], updated_at: '2026-12-01T00:00:00Z', created_at: '2026-11-01T00:00:00Z' }] } : { reminders: [{ id: 'r1', text: 'Call Zed', due_at: '2026-12-05T00:00:00Z' }] }), get_person: () => ({ timeline: [{ day: '2026-12-01', text: 'Talked boats' }] }), get_gap_year_plan: () => ({ title: 'Plan', goal: { text: 'Ship' }, months: [{ label: 'Jan', life: [{ text: 'Fly' }] }] }) };
+  routes = [[/api\/mcp/, (_, o) => { const { params } = JSON.parse(o.body); return { result: { content: [{ text: JSON.stringify(tools[params.name](params.arguments)) }] } }; }]];
+  const r = await run('personal-os', { secrets: { url: 'https://os.example/', key: 'k' } });
+  assert.deepEqual(r.records.map((x) => x.kind), ['contact', 'reminder', 'note']);
+  assert.match(rows('personal-os', r.records[0])[0][1].body, /Talked boats/);
+  assert.match(r.records[2].payload.text, /Ship[\s\S]*Jan[\s\S]*life: Fly/);
+  assert.deepEqual((await run('personal-os', { secrets: r.secrets, state: r.state })).records.map((x) => x.kind), ['reminder', 'note']);
 });

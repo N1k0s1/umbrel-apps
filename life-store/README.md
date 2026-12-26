@@ -11,7 +11,7 @@ One private Postgres database that collects your digital life, keeps itself up t
 | GitHub, coding time | iMessage, WhatsApp, call log | | Discord, Telegram, ChatGPT |
 | Slack, Teams, Granola, Notion | Apple Notes, Reminders, Contacts | | YouTube history |
 | New Zealand banks through Akahu, Wise | Photo dates and places, Apple Music | | Bank CSV and OFX files |
-| Jellyfin, Home Assistant arrivals | File names, note folders, Claude Code and Codex chats | | School results, Slack text exports |
+| Jellyfin, Home Assistant arrivals, Personal OS people | File names, note folders, Claude Code and Codex chats | | School results, Slack text exports |
 
 It only ever reads. It stores no attachments, photos or passwords. Uber receipts are picked out of your email.
 

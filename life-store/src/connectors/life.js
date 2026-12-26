@@ -1,6 +1,6 @@
 /** Money, Jellyfin and Home Assistant. All read-only: nothing here can move money or switch a light. */
 import { request, AuthError } from '../http.js';
-import { list } from '../util.js';
+import { list, pool } from '../util.js';
 
 export const akahu = {
   id: 'akahu', name: 'Akahu (New Zealand banks and Sharesies)', every: 180,
@@ -78,5 +78,35 @@ export const homeAssistant = {
       await ctx.put(h.slice(1).filter((s) => !['unknown', 'unavailable'].includes(s.state)).map((s) => ({ kind: 'place', id: `${h[0].entity_id}/${s.last_changed}`, payload: { who, state: s.state, at: s.last_changed } })));
     }
     await ctx.saveState({ since: now });
+  },
+};
+
+export const personalOs = {
+  id: 'personal-os', name: 'Personal OS', every: 360,
+  help: 'People, reminders and the year plan from a Personal OS site, through its own MCP address.',
+  fields: [{ key: 'url', label: 'Address' }, { key: 'key', label: 'MCP key', secret: true }],
+  async sync(ctx) {
+    const call = async (name, args) => {
+      const j = await request(`${ctx.secrets.url.replace(/\/$/, '')}/api/mcp?key=${encodeURIComponent(ctx.secrets.key)}`, { method: 'POST', json: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, signal: ctx.signal });
+      if (j.error || j.result?.isError) throw new Error(`Personal OS: ${j.error?.message || j.result.content?.[0]?.text}`);
+      return JSON.parse(j.result.content[0].text);
+    };
+    const started = new Date(Date.now() - 3_600_000).toISOString();
+    const { people } = await call('os_api', { path: 'people', query: { limit: 1000 } });
+    const fresh = people.filter((p) => !ctx.state.since || !p.updated_at || new Date(p.updated_at).toISOString() > ctx.state.since);
+    await ctx.put(await pool(fresh, 3, async (p) => {
+      const full = await call('get_person', { id: p.id }).catch(() => p);
+      const notes = (full.timeline || []).map((n) => `${n.day}: ${n.text}`);
+      const line = (label, v) => (v && String(v) ? `${label}: ${v}` : null);
+      return { kind: 'contact', id: p.id, payload: { name: p.name, company: p.company, role: p.role, emails: p.email ? [p.email] : undefined, phones: p.phone ? [p.phone] : undefined, url: p.linkedin, at: p.created_at,
+        note: [p.notes, line('Met at', p.event), line('Last seen', p.last_seen), line('Follow up', [p.follow_up, p.follow_up_note].filter(Boolean).join(' ')), line('Tags', (p.tags || []).join(', ')), ...notes].filter(Boolean).join('\n') || undefined } };
+    }));
+    await ctx.put((await call('os_api', { path: 'reminders', query: { all: 1 } }).then((r) => r.reminders || r, () => [])).filter?.((r) => r.id).map((r) => ({ kind: 'reminder', id: r.id, payload: { title: r.text, note: r.notes, due: r.due_at, done: !!r.done_at, done_at: r.done_at, created: r.created_at, list: r.area } })) || []);
+    const plan = await call('get_gap_year_plan', {}).catch(() => null);
+    if (plan?.months) {
+      const flat = (v) => (Array.isArray(v) ? v.map(flat).filter(Boolean).join('\n') : v && typeof v === 'object' ? flat(v.text || v.name || '') + (v.done ? ' (done)' : '') : v ? String(v) : '');
+      await ctx.put([{ kind: 'note', id: 'plan', payload: { title: plan.title || 'Year plan', modified: plan.updated_at || plan.edited_at, text: [flat(plan.goal), ...plan.months.map((m) => [m.label, ...Object.entries(m).filter(([k, v]) => Array.isArray(v) && v.length && k !== 'label').map(([k, v]) => `${k}: ${flat(v).replaceAll('\n', '; ')}`)].join('\n'))].filter(Boolean).join('\n\n') } }]);
+    }
+    await ctx.saveState({ since: started });
   },
 };

@@ -44,6 +44,9 @@ const S = {
 const cursor = (k, d) => { const r = S.get.get(k); return r ? JSON.parse(r.value) : d; };
 const setCursor = (k, v) => S.set.run(k, JSON.stringify(v));
 
+/** Which part of life a browser profile or project belongs to. Config: "areas": {"part of a name": "work"}. */
+const areaOf = (...names) => Object.entries(config.areas || {}).find(([k]) => names.some((n) => String(n || '').toLowerCase().includes(k.toLowerCase())))?.[1];
+
 /** Queue records that are new or changed since last time. */
 function emit(source, records, { account = device, area = 'personal' } = {}) {
   let n = 0;
@@ -53,7 +56,7 @@ function emit(source, records, { account = device, area = 'personal' } = {}) {
       const key = `${source}/${r.kind}/${r.id}`, h = P.hash(JSON.stringify(r.payload) + (r.area || area));
       if (S.seen.get(key)?.hash === h) continue;
       S.see.run(key, h);
-      S.add.run(Date.now(), JSON.stringify({ source, account, area, ...r }));
+      S.add.run(Date.now(), JSON.stringify({ source, account, ...r, area: r.area || area }));
       n++;
     }
     state.exec('COMMIT');
@@ -131,7 +134,7 @@ function browsing() {
         // Chrome counts microseconds since 1601. Go back a day each time, since synced visits can arrive late.
         const rows = db.all(`SELECT CAST(v.visit_time / 1000 - 11644473600000 AS INTEGER) AS ms, v.visit_duration / 1000000.0 AS seconds, u.url, u.title FROM visits v JOIN urls u ON u.id = v.url
           WHERE v.visit_time / 1000 - 11644473600000 > ? ORDER BY v.visit_time`, from - 86_400_000);
-        n += emit('browsing', rows.map((r) => visit({ ...r, at: new Date(r.ms).toISOString() }, browser, name)).filter(Boolean));
+        n += emit('browsing', rows.map((r) => visit({ ...r, at: new Date(r.ms).toISOString() }, browser, name)).filter(Boolean), { area: areaOf(`${browser}/${name}`) });
         if (rows.length) setCursor(key, rows.at(-1).ms);
       });
     }
@@ -352,7 +355,9 @@ function aiChats() {
       const st = fs.statSync(p), key = `ai/${p}`, mark = `${st.mtimeMs}/${st.size}`;
       if (cursor(key) === mark || st.size > 400e6) continue;
       const s = P.aiSession(fs.readFileSync(p, 'utf8'));
-      if (s && !skip.some((x) => String(s.path).toLowerCase().includes(x))) n += emit('ai-chats', [{ kind: 'session', id: e.name.replace('.jsonl', ''), payload: { ...s, app } }]);
+      // A passing mention is fine. A session about a private subject is not.
+      const isPrivate = s && (config.skip_ai_words || []).some((w) => s.text.toLowerCase().split(w.toLowerCase()).length > 3);
+      if (s && !isPrivate && !skip.some((x) => String(s.path).toLowerCase().includes(x))) n += emit('ai-chats', [{ kind: 'session', id: e.name.replace('.jsonl', ''), payload: { ...s, app } }], { area: areaOf(s.path) });
       setCursor(key, mark);
     }
   };
