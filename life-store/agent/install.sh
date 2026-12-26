@@ -46,8 +46,12 @@ cat > "$PLIST" <<EOF
 </dict></plist>
 EOF
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-sleep 1
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+# The old copy can take up to 20 seconds to stop if it is in the middle of a read.
+for try in $(seq 20); do
+  launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null && break
+  [ "$try" = 20 ] && { echo "macOS would not start the agent. Run this again in a minute."; exit 1; }
+  sleep 2
+done
 echo "The agent is running. Log: ~/Library/Logs/life-store-agent.log"
 echo "For Messages, calls, Notes, Safari, Photos and screen time, add this file under"
 echo "System Settings, Privacy and Security, Full Disk Access:"
