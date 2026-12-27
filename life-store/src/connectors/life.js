@@ -110,3 +110,46 @@ export const personalOs = {
     await ctx.saveState({ since: started });
   },
 };
+
+/**
+ * Zepp has no public API. This uses the same address its own website uses, with your own sign-in, and only reads.
+ * It can stop working without notice, and the sign-in lasts weeks rather than for ever.
+ */
+const ZEPP_HOSTS = ['api-mifit-us2.zepp.com', 'api-mifit-us3.zepp.com', 'api-mifit.huami.com', 'api-mifit-de2.zepp.com', 'api-mifit-sg2.zepp.com'];
+
+export const zepp = {
+  id: 'zepp', name: 'Zepp (Amazfit watches)', every: 180,
+  help: 'Unofficial. Sign in at https://user.huami.com/privacy/index.html, then copy the "apptoken" cookie. Your user ID is in the Zepp app under Profile. Expect to repeat this every month or so: Apple Health through your phone is the hands-off route.',
+  fields: [{ key: 'token', label: 'App token', secret: true }, { key: 'user_id', label: 'User ID' }],
+  options: [{ key: 'from', label: 'First day to fetch (YYYY-MM-DD)' }, { key: 'host', label: 'Server, if yours is not found automatically' }],
+  async sync(ctx) {
+    const day = 86_400_000, iso = (t) => new Date(t).toISOString().slice(0, 10), id = encodeURIComponent(ctx.secrets.user_id);
+    const get = (host, path, extra) => request(`https://${host}${path}`, { headers: { apptoken: ctx.secrets.token, appPlatform: 'web', appname: 'com.xiaomi.hm.health', ...extra }, signal: ctx.signal, tries: 4 });
+    const band = (host, from, to) => get(host, `/v1/data/band_data.json?query_type=detail&device_type=android_phone&userid=${id}&from_date=${from}&to_date=${to}`);
+
+    let host = ctx.config.host || ctx.state.host;
+    if (!host) { // Accounts live on one regional server, and the others answer with an error or nothing.
+      let refused;
+      for (const h of ZEPP_HOSTS) {
+        const j = await band(h, iso(Date.now() - 14 * day), iso(Date.now())).catch((e) => { refused = e; return null; });
+        if (j?.data?.length) { host = h; break; }
+      }
+      if (!host) throw refused instanceof AuthError ? refused : new Error(`No recent watch data on any Zepp server${refused ? ` (${refused.message})` : ''}`);
+    }
+    let at = Date.parse(ctx.state.next || ctx.config.from || iso(Date.now() - 3 * 365 * day));
+    for (; at <= Date.now() + day; at += 30 * day) {
+      const to = iso(Math.min(at + 29 * day, Date.now() + day));
+      const j = await band(host, iso(at), to);
+      await ctx.put((j.data || []).filter((d) => d.date_time).map((d) => {
+        let summary = {};
+        try { summary = JSON.parse(Buffer.from(d.summary || '', 'base64').toString('utf8')); } catch { /* a day with no summary */ }
+        return { kind: 'watch-day', id: `${d.date_time}/${d.device_id || d.source || ''}`, payload: { day: d.date_time, summary, hr: d.data_hr } };
+      }));
+      const s = await get(host, `/users/${id}/events?eventType=all_day_stress&from=${at}&to=${Date.parse(to) + day}&limit=200`, { appPlatform: 'ios_phone', appname: 'com.huami.midong', v: '2.0' }).catch((e) => { if (e instanceof AuthError) throw e; return null; });
+      await ctx.put((s?.items || []).filter((x) => Number(x.avgStress)).map((x) => ({ kind: 'sample', id: `stress/${x.timestamp}`, payload: { metric: 'stress', date: Number(x.timestamp), qty: Number(x.avgStress), units: '0-100', source: 'Zepp' } })));
+    }
+    const runs = await get(host, `/v1/sport/run/history.json?userid=${id}`).catch((e) => { if (e instanceof AuthError) throw e; return null; });
+    await ctx.put((runs?.data?.summary || []).filter((r) => Number(r.trackid)).map((r) => ({ kind: 'workout', id: r.trackid, payload: { name: `Zepp workout ${r.type ?? ''}`.trim(), start: Number(r.trackid) * 1000, end: Number(r.end_time) * 1000 || undefined, duration: Number(r.run_time) / 60 || undefined, distance: { qty: r.dis, units: 'm' }, activeEnergyBurned: { qty: r.calorie, units: 'kcal' }, raw: r } })));
+    await ctx.saveState({ host, next: iso(Date.now() - 3 * day) });
+  },
+};

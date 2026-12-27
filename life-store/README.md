@@ -11,15 +11,23 @@ One private Postgres database that collects your digital life, keeps itself up t
 | GitHub, coding time | iMessage, WhatsApp, call log | | Discord, Telegram, ChatGPT |
 | Slack, Teams, Granola, Notion | Apple Notes, Reminders, Contacts | | YouTube history |
 | New Zealand banks through Akahu, Wise | Photo dates and places, Apple Music | | Bank CSV and OFX files |
-| Jellyfin, Home Assistant arrivals, Personal OS people | File names, note folders, Claude Code and Codex chats | | School results, Slack text exports |
+| Jellyfin, Home Assistant arrivals, Personal OS people, Zepp watches | File names, note folders, Claude Code and Codex chats | | School results, Slack text exports |
 
 It only ever reads. It stores no attachments, photos or passwords. Uber receipts are picked out of your email.
 
 ## Setting up
 
+**The quick way, on a Mac:** install the app, create a "Manage this app" token on its setup page, then run
+
+    ./agent/setup.sh http://<your umbrel>:38591
+
+It asks for that token once, then creates the other tokens, installs the Mac agent, opens the permission screen, and registers the store with Claude Code. Connect accounts afterwards with `node agent/connect.mjs`, which lists everything that can be connected.
+
+**By hand:**
+
 1. Install **Life Store** from this app store and open it. The password is on the app's page in umbrelOS.
 2. **Accounts:** pick a source under "Connect something".
-3. **Mac:** create a "Send data in" token, then run `agent/install.sh http://<your umbrel>:38591 <token>`. Give the Node file it names Full Disk Access. Options such as folders to index and sites to leave out are in `~/Library/Application Support/LifeStore/config.json`.
+3. **Mac:** create a "Send data in" token, then run `agent/install.sh http://<your umbrel>:38591 <token>`. Turn on **Life Store Agent** under Full Disk Access. Options such as folders to index and sites to leave out are in `~/Library/Application Support/LifeStore/config.json`.
 4. **iPhone:** in Health Auto Export, add a REST API automation with the address and header the token page shows, in JSON format.
 5. **Claude:** create an "Ask questions" token and run the command it shows.
 

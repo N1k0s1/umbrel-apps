@@ -310,6 +310,8 @@ function files() {
     };
     walk(root);
     push();
+    // A folder macOS keeps closed looks empty rather than failing, which must not be reported as fine.
+    if (!complete && !found.size) throw new Error('EPERM: could not look inside the folder');
     const key = `files/${root}`, before = cursor(key, []);
     if (complete) {
       n += emit('files', before.filter((f) => !found.has(f)).map((f) => ({ kind: 'file', id: f, payload: { name: path.basename(f), path: f, trashed: true } })));

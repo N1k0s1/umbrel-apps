@@ -11,16 +11,41 @@ here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$APP" "$HOME/Library/LaunchAgents"
 chmod 700 "$APP"
 
-# Its own copy of Node, so an upgrade elsewhere never breaks it or its macOS permissions.
-if [ ! -x "$APP/node" ] || [ "$("$APP/node" -v)" != "$NODE" ]; then
-  arch=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
-  name="node-$NODE-darwin-$arch"
-  tmp="$(mktemp -d)"
-  curl -fsSL -o "$tmp/$name.tar.gz" "https://nodejs.org/dist/$NODE/$name.tar.gz"
-  curl -fsSL -o "$tmp/sums" "https://nodejs.org/dist/$NODE/SHASUMS256.txt"
-  (cd "$tmp" && grep " $name.tar.gz\$" sums | shasum -a 256 -c -)
-  tar -xzf "$tmp/$name.tar.gz" -C "$tmp" "$name/bin/node"
-  mv -f "$tmp/$name/bin/node" "$APP/node"
+# A small app of its own, so macOS shows "Life Store Agent" in its permission lists, and an upgrade
+# of Node elsewhere never breaks it.
+BUNDLE="$HOME/Applications/Life Store Agent.app"
+BIN="$BUNDLE/Contents/MacOS/Life Store Agent"
+if [ ! -x "$BIN" ] || [ "$("$BIN" -v)" != "$NODE" ]; then
+  mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
+  if [ -x "$APP/node" ] && [ "$("$APP/node" -v)" = "$NODE" ]; then
+    mv -f "$APP/node" "$BIN" # from an older version of this installer
+  else
+    arch=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+    name="node-$NODE-darwin-$arch"
+    tmp="$(mktemp -d)"
+    curl -fsSL -o "$tmp/$name.tar.gz" "https://nodejs.org/dist/$NODE/$name.tar.gz"
+    curl -fsSL -o "$tmp/sums" "https://nodejs.org/dist/$NODE/SHASUMS256.txt"
+    (cd "$tmp" && grep " $name.tar.gz\$" sums | shasum -a 256 -c -)
+    tar -xzf "$tmp/$name.tar.gz" -C "$tmp" "$name/bin/node"
+    mv -f "$tmp/$name/bin/node" "$BIN"
+  fi
+  cp "$here/AppIcon.icns" "$BUNDLE/Contents/Resources/AppIcon.icns"
+  cat > "$BUNDLE/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>$LABEL</string>
+  <key>CFBundleName</key><string>Life Store Agent</string>
+  <key>CFBundleDisplayName</key><string>Life Store Agent</string>
+  <key>CFBundleExecutable</key><string>Life Store Agent</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>Reads which songs you have played from Music.</string>
+</dict></plist>
+EOF
+  codesign --force --sign - --identifier "$LABEL" "$BUNDLE"
 fi
 
 cp "$here/agent.mjs" "$here/parse.mjs" "$here/../src/util.js" "$APP/"
@@ -35,7 +60,7 @@ cat > "$PLIST" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>$APP/node</string><string>--disable-warning=ExperimentalWarning</string><string>$APP/agent.mjs</string><string>run</string></array>
+  <key>ProgramArguments</key><array><string>$BIN</string><string>--disable-warning=ExperimentalWarning</string><string>$APP/agent.mjs</string><string>run</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>60</integer>
@@ -53,6 +78,5 @@ for try in $(seq 20); do
   sleep 2
 done
 echo "The agent is running. Log: ~/Library/Logs/life-store-agent.log"
-echo "For Messages, calls, Notes, Safari, Photos and screen time, add this file under"
-echo "System Settings, Privacy and Security, Full Disk Access:"
-echo "  $APP/node"
+echo "For Messages, calls, Notes, Safari, Photos and screen time, turn on Life Store Agent under"
+echo "System Settings, Privacy and Security, Full Disk Access. It is in the Applications folder of your home folder."

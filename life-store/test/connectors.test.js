@@ -157,3 +157,18 @@ test('Personal OS people carry their notes, and only changed ones are read again
   assert.match(r.records[2].payload.text, /Ship[\s\S]*Jan[\s\S]*life: Fly/);
   assert.deepEqual((await run('personal-os', { secrets: r.secrets, state: r.state })).records.map((x) => x.kind), ['reminder', 'note']);
 });
+
+test('Zepp finds the right server, and turns a watch day into sleep, steps and heart rate', async () => {
+  const summary = { stp: { ttl: 6548, dis: 4644 }, slp: { st: 1790000000, ed: 1790025200, dp: 60, lt: 200, rhr: 57, ss: 77, stage: [{ start: 1471, stop: 1530, mode: 4 }, { start: 1531, stop: 1590, mode: 5 }, { start: 1591, stop: 1600, mode: 7 }] } };
+  const hr = Buffer.alloc(1440); hr[0] = 60; hr[1] = 70; hr[2] = 255;
+  routes = [[/us2.*band_data/, () => new Response('no', { status: 401 })], [/us3.*band_data/, () => ({ code: 1, data: [{ date_time: '2026-12-20', device_id: 'w', summary: Buffer.from(JSON.stringify(summary)).toString('base64'), data_hr: hr.toString('base64') }] })],
+    [/all_day_stress/, () => ({ items: [{ timestamp: 1790000000001, avgStress: '43' }] })], [/run\/history/, () => ({ data: { summary: [{ trackid: '1790000000', end_time: '1790001800', dis: '5000', calorie: '300', type: 1 }] } })]];
+  const r = await run('zepp', { secrets: { token: 't', user_id: '1' }, config: { from: '2026-12-20' } });
+  assert.equal(r.state.host, 'api-mifit-us3.zepp.com');
+  const day = rows('zepp', r.records.find((x) => x.kind === 'watch-day')).map((x) => [x[1].metric, Math.round(x[1].value * 100) / 100]);
+  assert.deepEqual(day, [['step_count', 6548], ['walking_running_distance', 4.64], ['sleep_total', 2], ['sleep_stage_core', 1], ['sleep_stage_deep', 1], ['sleep_stage_awake', 0.17], ['sleep_score', 77], ['resting_heart_rate', 57], ['heart_rate', 65]]);
+  const w = rows('zepp', r.records.find((x) => x.kind === 'workout'))[0][1];
+  assert.deepEqual([w.minutes, w.distance_km, Math.round(w.energy_kj)], [30, 5, 1255]);
+  routes = [[/band_data/, () => new Response('no', { status: 401 })]];
+  await assert.rejects(run('zepp', { secrets: { token: 'old', user_id: '1' } }), AuthError);
+});

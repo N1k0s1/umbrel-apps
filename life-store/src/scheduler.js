@@ -53,7 +53,8 @@ export function makeScheduler({ db, store, config, connectors = CONNECTORS }) {
         error = e?.message || String(e);
         if (!(e instanceof AuthError)) console.error(`${c.source} (${c.label}): ${error}`);
       } finally { clearTimeout(limit); }
-      await store.feedResult(c.source, c.label, { ok: !error, error, notice, everyMin: connector.every });
+      // Being stopped for an update is not a failure. It carries on from where it was after the restart.
+      if (!stopped) await store.feedResult(c.source, c.label, { ok: !error, error, notice, everyMin: connector.every });
       await db.q('UPDATE core.runs SET finished_at = now(), ok = $2, detail = $3 WHERE id = $1', [runId, !error, error]);
       return { ok: !error, error, received, changed };
     })().finally(() => running.delete(id));

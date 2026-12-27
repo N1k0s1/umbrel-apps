@@ -24,6 +24,8 @@ Never print tokens or secrets, and never put stored data into a repo, an issue o
 | `POST /api/rebuild` `{source?}` | Remake the clean tables from the raw records |
 | `POST /api/data/remove` `{source, account?}` | Delete a source's records. Ask first |
 
+From a terminal, `node agent/connect.mjs` does the connecting: `google`, `github`, `akahu` and the rest, plus `status`. It reads the address and admin token from `~/.config/life-store/`.
+
 ## How it fits together
 
 ```

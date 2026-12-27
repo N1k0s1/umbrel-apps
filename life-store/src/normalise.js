@@ -154,6 +154,35 @@ function healthSample(p) {
   return [['health_samples', { metric, at, end_at: iso(p.endDate), value, unit, device }]];
 }
 
+/** One day from an Amazfit watch. Stage times are minutes after that day's midnight, and can run past 1440. */
+function watchDay(p) {
+  const midnight = toDate(p.day)?.getTime();
+  if (!midnight) return [];
+  const { stp = {}, slp = {} } = p.summary || {}, out = [];
+  const add = (metric, at, end_at, value, unit) => out.push(['health_samples', { metric, at: new Date(at).toISOString(), end_at: end_at ? new Date(end_at).toISOString() : null, value, unit, device: 'Zepp' }]);
+  if (num(stp.ttl) > 0) add('step_count', midnight, midnight + 86_340_000, num(stp.ttl), 'count');
+  if (num(stp.dis) > 0) add('walking_running_distance', midnight, midnight + 86_340_000, num(stp.dis) / 1000, 'km');
+  const st = num(slp.st) * 1000, ed = num(slp.ed) * 1000;
+  if (st && ed > st) {
+    const mins = { 4: 0, 5: 0, 7: 0, 8: 0 };
+    for (const s of slp.stage || []) if (s.mode in mins && s.stop >= s.start) mins[s.mode] += s.stop - s.start + 1;
+    const total = mins[4] + mins[5] + mins[8] || (num(slp.dp) || 0) + (num(slp.lt) || 0);
+    if (total) {
+      add('sleep_total', st, ed, total / 60, 'hr');
+      for (const [mode, name] of [[4, 'core'], [5, 'deep'], [8, 'rem'], [7, 'awake']]) if (mins[mode]) add(`sleep_stage_${name}`, st, ed, mins[mode] / 60, 'hr');
+      if (num(slp.ss) > 0) add('sleep_score', st, ed, num(slp.ss), '0-100');
+    }
+    if (num(slp.rhr) > 0) add('resting_heart_rate', ed, null, num(slp.rhr), 'bpm');
+  }
+  // A reading a minute, kept as ten-minute averages. 0, 254 and 255 mean no reading.
+  const hr = p.hr ? Buffer.from(p.hr, 'base64') : [];
+  for (let i = 0; i < hr.length; i += 10) {
+    const v = [...hr.subarray(i, i + 10)].filter((x) => x > 0 && x < 254);
+    if (v.length) add('heart_rate', midnight + i * 60_000, midnight + (i + 10) * 60_000, v.reduce((a, b) => a + b, 0) / v.length, 'bpm');
+  }
+  return out;
+}
+
 function workout(p) {
   const at = iso(p.start || p.startDate), end = iso(p.end || p.endDate);
   if (!at) return [];
@@ -206,7 +235,7 @@ export const NORMALISERS = {
   contact: contact('contact'), connection: contact('connection'),
   note: note('note'), meeting: note('meeting'), post: note('post'),
   commit: code('commit'), issue: code('issue'), pr: code('pr'), comment: code('comment'), star: code('star'),
-  sample: healthSample, tx: bankTx, 'coding-day': coding,
+  sample: healthSample, 'watch-day': watchDay, tx: bankTx, 'coding-day': coding,
   'calendar/event': googleEvent, 'ics/event': icsEvent, 'granola/meeting': (p) => (p.text === undefined ? granola(p) : note('meeting')(p)), // from the API, or synced as markdown
   'akahu/account': akahuAccount, 'akahu/tx': akahuTx, 'wise/account': wiseAccount, 'wise/tx': wiseTx,
 };
