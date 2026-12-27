@@ -98,3 +98,8 @@ test('Dosh statements: signs, times, and moves between your own money', () => {
   assert.deepEqual(pair.map((x) => x.payload.amount), [0.1, -0.1]);
   assert.equal(new Set(pair.map((x) => x.id)).size, 2);
 });
+
+test('flights use the local time of each airport', () => {
+  const [f] = P.flightRows(parseCsv('Date,Airline,Flight,From,To,Canceled,Gate Departure (Scheduled),Gate Departure (Actual),Gate Arrival (Scheduled),Gate Arrival (Actual),Seat\n2025-02-28,AAL,82,AKL,LAX,false,2025-02-28T15:50,2025-02-28T15:38,2025-02-28T06:55,2025-02-28T07:32,14B\n'));
+  assert.deepEqual([f.payload.at, f.payload.end], ['2025-02-28T02:38:00.000Z', '2025-02-28T15:32:00.000Z']);
+});

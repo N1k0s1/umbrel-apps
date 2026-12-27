@@ -181,6 +181,18 @@ export function emergeRows(rows, { account, own = [], tz = 'Pacific/Auckland' })
   }).filter(Boolean);
 }
 
+const AIRPORT_TZ = { AKL: 'Pacific/Auckland', WLG: 'Pacific/Auckland', CHC: 'Pacific/Auckland', ZQN: 'Pacific/Auckland', DUD: 'Pacific/Auckland', NPE: 'Pacific/Auckland', NSN: 'Pacific/Auckland', TRG: 'Pacific/Auckland', KKE: 'Pacific/Auckland', SYD: 'Australia/Sydney', MEL: 'Australia/Melbourne', BNE: 'Australia/Brisbane', OOL: 'Australia/Brisbane', PER: 'Australia/Perth', NAN: 'Pacific/Fiji', HNL: 'Pacific/Honolulu', LAX: 'America/Los_Angeles', SFO: 'America/Los_Angeles', SEA: 'America/Los_Angeles', SAN: 'America/Los_Angeles', LAS: 'America/Los_Angeles', DEN: 'America/Denver', PHX: 'America/Phoenix', AUS: 'America/Chicago', DFW: 'America/Chicago', IAH: 'America/Chicago', ORD: 'America/Chicago', JFK: 'America/New_York', LGA: 'America/New_York', EWR: 'America/New_York', BOS: 'America/New_York', BTV: 'America/New_York', IAD: 'America/New_York', DCA: 'America/New_York', PHL: 'America/New_York', ATL: 'America/New_York', MIA: 'America/New_York', CLT: 'America/New_York', DTW: 'America/New_York', YYZ: 'America/Toronto', YUL: 'America/Toronto', YVR: 'America/Vancouver', LHR: 'Europe/London', LGW: 'Europe/London', CDG: 'Europe/Paris', AMS: 'Europe/Amsterdam', FRA: 'Europe/Berlin', SIN: 'Asia/Singapore', HKG: 'Asia/Hong_Kong', SZX: 'Asia/Shanghai', PVG: 'Asia/Shanghai', NRT: 'Asia/Tokyo', HND: 'Asia/Tokyo', ICN: 'Asia/Seoul', DXB: 'Asia/Dubai', DOH: 'Asia/Qatar' };
+
+/** The Flighty app's export. Its times are local to each airport, with no zone given. */
+export function flightRows(rows) {
+  const when = (t, airport) => { const m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? zoned(+m[1], m[2] - 1, +m[3], +m[4], +m[5], AIRPORT_TZ[airport] || 'UTC') : undefined; };
+  return rows.filter((r) => r.date && r.flight).map((r) => {
+    const g = (x, y) => r[`${x} (actual)`] || r[`${x} (scheduled)`] || r[`${y} (actual)`] || r[`${y} (scheduled)`];
+    return { kind: 'note', id: `flight/${r['flight flighty id'] || hash(r.date + r.airline + r.flight)}`, payload: { title: `Flight ${r.airline} ${r.flight}, ${r.from} to ${r.to}${/true/i.test(r.canceled) ? ' (cancelled)' : ''}`, at: when(g('gate departure', 'take off'), r.from) || r.date, end: when(g('gate arrival', 'landing'), r.to), folder: 'Flights',
+      text: [`${r.date}: ${r.airline} ${r.flight} from ${r.from} to ${r.to}`, r['aircraft type name'], r.seat && `Seat ${r.seat} ${r['seat type'] || ''} ${r['cabin class'] || ''}`.trim(), r['flight reason'], r.notes].filter(Boolean).join('\n') } };
+  });
+}
+
 /** Statements from Dosh. Each wallet has its own statement, so moves between them, and top-ups from yourself, are marked. */
 export function doshRows(rows, { account, own = [], tz = 'Pacific/Auckland' }) {
   return rows.map((r) => {

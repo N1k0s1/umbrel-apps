@@ -492,7 +492,7 @@ async function pdfText(paths) {
 }
 
 async function* documents(root) {
-  const skip = [...(config.skip_folders || []), ...String(opt.skip || '').split(',')].map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const skip = [...(config.skip_folders || []), ...String(opt.skip || '').split(/\|/.test(opt.skip || '') ? '|' : ',')].map((x) => x.trim().toLowerCase()).filter(Boolean);
   const files = fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.') && !e.name.startsWith('~$')).map((e) => path.join(e.parentPath, e.name))
     .filter((p) => !/node_modules|\/\.git\//.test(p) && !skip.some((x) => p.toLowerCase().includes(x)) && /\.(docx?|rtf|odt|pdf|pptx|txt|md)$/i.test(p) && fs.statSync(p).size < 80e6);
   let empty = 0;
@@ -523,7 +523,7 @@ async function* documents(root) {
 }
 
 const IMPORTS = {
-  documents: ['a folder of Word, PDF, PowerPoint and text files (add --area, and --skip for words in paths to leave out)', documents, 'documents'],
+  documents: ['a folder of Word, PDF, PowerPoint and text files (add --area, and --skip for words in paths to leave out, separated by commas or |)', documents, 'documents'],
   'apple-health': ['the export.zip from the iPhone Health app', async function* (p) {
     const child = /\.zip$/i.test(p) ? spawn('/usr/bin/unzip', ['-p', p, '*/export.xml'], { stdio: ['ignore', 'pipe', 'inherit'] }) : null;
     yield* P.appleHealth(readline.createInterface({ input: child ? child.stdout : fs.createReadStream(p), crlfDelay: Infinity }));
@@ -573,6 +573,7 @@ const IMPORTS = {
     const t = fs.readFileSync(p, 'utf8'), o = { account: opt.account || path.basename(p).replace(/\.\w+$/, ''), currency: opt.currency || 'NZD', us: opt.us };
     yield* /<STMTTRN>/i.test(t) ? P.ofxRows(t, o) : P.bankRows(await csv(t), o);
   }, 'bank-file'],
+  flights: ['the CSV export from the Flighty app', async function* (p) { yield* P.flightRows(await csv(fs.readFileSync(p, 'utf8'))); }, 'flights'],
   dosh: ['a statement CSV from Dosh (add --own "Your Bank Name", and --account for a wallet other than Everyday)', async function* (p) {
     yield* P.doshRows(await csv(fs.readFileSync(p, 'utf8')), { account: `Dosh ${opt.account || 'Everyday'}`, own: String(opt.own || '').split(',').map((s) => s.trim()).filter(Boolean), tz: opt.tz });
   }, 'dosh'],
