@@ -111,7 +111,7 @@ test('Google Takeout: times, places, AI answers, and no ads', () => {
   const T = '28 Dec 2026, 01:49:58\u202fNZDT';
   const r = P.takeoutActivity([cell('Search', `Searched for\u00a0<a href="https://www.google.com/search?q=a">good &amp; coffee</a><br>${T}<br>`, 'At <a href="https://www.google.com/maps/@?api=1&amp;center=-36.8,174.8&amp;zoom=12">this area</a> - From <a href="x">your places</a> (Home)'),
     cell('Search', `Visited <a href="https://www.google.com/url?q=https://site.com/p?t=secret&amp;x=1">Site</a><br>${T}<br>`), cell('Search', `Visited <a href="https://www.google.com/url?q=https://accounts.google.com/x">Sign in</a><br>${T}<br>`),
-    cell('YouTube', `Watched <a href="https://www.youtube.com/watch?v=1">Boats</a><br><a href="c">Channel</a><br>${T}<br>`), cell('YouTube', `Watched <a href="y">Ad</a><br>${T}<br>`, 'Details: From Google Ads'), cell('Maps', `Used Maps<br>${T}<br>`),
+    cell('YouTube', `Watched <a href="https://www.youtube.com/watch?v=1">Boats</a><br><a href="c">Channel</a><br>${T}<br>`), cell('YouTube', `Watched <a href="y">Ad</a><br>${T}<br>`, 'Details: From Google Ads'), cell('Maps', `Used Maps<br>${T}<br>`), cell('Maps', `Viewed<br>${T}<br>`),
     cell('Gemini Apps', `Prompted what is 2+2<br>${T}<br><p>It is 4.</p>`)].join(''));
   assert.deepEqual(r.map((x) => [x.source, x.kind]), [[undefined, 'search'], [undefined, 'activity'], ['youtube', 'watched'], ['ai-chats', 'session']]);
   assert.deepEqual([r[0].payload.query, r[0].payload.lat, r[0].payload.at_place, r[0].payload.at], ['good & coffee', -36.8, 'Home', '2026-12-27T12:49:58.000Z']);

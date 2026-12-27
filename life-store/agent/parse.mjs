@@ -284,8 +284,9 @@ export function takeoutActivity(html, { product, blocked = [] } = {}) {
     const t = main.match(/(?:^|<br>)\s*(\d{1,2}\s\w+\s\d{4},\s[\d:]+\s(?:[AP]M\s)?[A-Z]{2,5})\s*(?:<br>|$)/), at = t && takeoutTime(t[1]);
     if (!at) continue;
     const head = main.slice(0, t.index), rest = plain(main.slice(t.index + t[0].length)), line = plain(head.split('<br>')[0]).replace(/\n/g, ' ');
-    if (!WORTH.test(line + ' ')) continue;
-    const verb = line.match(WORTH)[1], what = line.slice(verb.length).trim(), href = head.match(/<a href="([^"]*)"/)?.[1]?.replace(/&amp;/g, '&');
+    const verb = `${line} `.match(WORTH)?.[1];
+    if (!verb) continue;
+    const what = line.slice(verb.length).trim(), href = head.match(/<a href="([^"]*)"/)?.[1]?.replace(/&amp;/g, '&');
     if (!what || /^https?:/.test(what) && verb === 'Watched') continue;
     const area = cell.match(/center=(-?[\d.]+)(?:,|%2C)(-?[\d.]+)/i), place = area && { lat: +area[1], lon: +area[2], at_place: plain(cell.match(/your places<\/a>\s*\(([^)]*)\)/)?.[1] || '') || undefined };
     const id = `${app}/${hash([at, line, href].join('|'))}`, details = head.split('<br>').slice(1).map(plain).filter(Boolean).join('\n') || undefined;
