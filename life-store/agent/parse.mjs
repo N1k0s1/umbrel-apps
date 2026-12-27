@@ -259,3 +259,45 @@ export function slackText(text, channel, { tz = 'UTC', me } = {}) {
 
 /** Facebook and Instagram write UTF-8 text as if each byte were a character. */
 export const metaText = (s) => { const t = String(s ?? ''); return /[\u0080-\u00ff]/.test(t) && !/[^\u0000-\u00ff]/.test(t) ? Buffer.from(t, 'latin1').toString('utf8') : t; };
+
+/* ---------- Google Takeout ---------- */
+
+const ZONES = { NZDT: 13, NZST: 12, AEDT: 11, AEST: 10, ACST: 9.5, AWST: 8, SGT: 8, HKT: 8, JST: 9, IST: 5.5, CEST: 2, CET: 1, BST: 1, GMT: 0, UTC: 0, EDT: -4, EST: -5, CDT: -5, CST: -6, MDT: -6, MST: -7, PDT: -7, PST: -8 };
+/** Takeout prints every time in the zone of the day you exported, even for the other half of the year. So trust the label, not the date. */
+export function takeoutTime(s) {
+  const m = String(s).replace(/\s+/g, ' ').match(/(\d{1,2}) ([A-Z][a-z]{2})[a-z]* (\d{4}), (\d{1,2}):(\d{2}):(\d{2}) ?([AP]M)? ?([A-Z]{2,5})?/i);
+  if (!m) return null;
+  const mo = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[2].toLowerCase()) / 3, h = m[7] ? (+m[4] % 12) + (/pm/i.test(m[7]) ? 12 : 0) : +m[4];
+  if (!Number.isInteger(mo) || mo < 0 || !(m[8] in ZONES)) return null;
+  return new Date(Date.UTC(+m[3], mo, +m[1], h, +m[5], +m[6]) - ZONES[m[8]] * 3_600_000).toISOString();
+}
+
+const plain = (h) => h.replace(/<(br|\/p|\/li|\/h\d|\/tr)[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;|&emsp;/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/[^\S\n]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+const WORTH = /^(Searched for|Visited|Watched|Viewed(?! an ad)|Directions to|Said|You asked|Asked|Prompted|Liked|Subscribed to|Translated|Listened to|Defined|Played|Shared|Read|Saved|Reviewed) /;
+
+/** One "My Activity" or YouTube history page. Drops ads, app opens and other noise. */
+export function takeoutActivity(html, { product, blocked = [] } = {}) {
+  const out = [];
+  for (const cell of html.split('<div class="outer-cell').slice(1)) {
+    const app = plain(cell.match(/mdl-typography--title">([\s\S]*?)<\/p>/)?.[1] || product || ''), main = cell.match(/mdl-typography--body-1">([\s\S]*?)<\/div>\s*<div class="content-cell/)?.[1];
+    if (!main || /From Google Ads/.test(cell)) continue;
+    const t = main.match(/(?:^|<br>)\s*(\d{1,2}\s\w+\s\d{4},\s[\d:]+\s(?:[AP]M\s)?[A-Z]{2,5})\s*(?:<br>|$)/), at = t && takeoutTime(t[1]);
+    if (!at) continue;
+    const head = main.slice(0, t.index), rest = plain(main.slice(t.index + t[0].length)), line = plain(head.split('<br>')[0]).replace(/\n/g, ' ');
+    if (!WORTH.test(line + ' ')) continue;
+    const verb = line.match(WORTH)[1], what = line.slice(verb.length).trim(), href = head.match(/<a href="([^"]*)"/)?.[1]?.replace(/&amp;/g, '&');
+    if (!what || /^https?:/.test(what) && verb === 'Watched') continue;
+    const area = cell.match(/center=(-?[\d.]+)(?:,|%2C)(-?[\d.]+)/i), place = area && { lat: +area[1], lon: +area[2], at_place: plain(cell.match(/your places<\/a>\s*\(([^)]*)\)/)?.[1] || '') || undefined };
+    const id = `${app}/${hash([at, line, href].join('|'))}`, details = head.split('<br>').slice(1).map(plain).filter(Boolean).join('\n') || undefined;
+    if (verb === 'Prompted' || (app === 'AI Mode' && rest)) out.push({ source: 'ai-chats', kind: 'session', id: `google/${id}`, payload: { app: app === 'AI Mode' ? 'Google AI Mode' : 'Gemini', title: redact(what).slice(0, 120), at, messages: rest ? 2 : 1, text: redact(`Me: ${what}${rest ? `\n\nAI: ${rest.replace(/^Your prompt:[\s\S]*?Search.s response:\s*/, '')}` : ''}`).slice(0, 200_000) } });
+    else if (verb === 'Watched') out.push({ source: 'youtube', kind: 'watched', id: `${at}/${href}`, payload: { title: what, url: href, detail: details, at, type: 'YouTube' } });
+    else if (verb === 'Searched for') out.push({ kind: 'search', id, payload: { query: what, engine: app, at, ...place } });
+    else {
+      let url;
+      if (href) { let to = href; try { const u = new URL(href); if (/(^|\.)google\.[a-z.]+$/.test(u.hostname) && u.pathname === '/url') to = u.searchParams.get('q') || href; } catch { /* keep as it is */ } url = cleanVisit(to, blocked)?.url; if (!url && verb === 'Visited') continue; }
+      if (verb === 'Visited' && what === app) continue;
+      out.push({ kind: 'activity', id, payload: { title: line, app, url, detail: [details, rest].filter(Boolean).join('\n').slice(0, 4000) || undefined, at, ...place } });
+    }
+  }
+  return out;
+}

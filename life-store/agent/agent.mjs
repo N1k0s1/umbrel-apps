@@ -573,6 +573,19 @@ const IMPORTS = {
     const t = fs.readFileSync(p, 'utf8'), o = { account: opt.account || path.basename(p).replace(/\.\w+$/, ''), currency: opt.currency || 'NZD', us: opt.us };
     yield* /<STMTTRN>/i.test(t) ? P.ofxRows(t, o) : P.bankRows(await csv(t), o);
   }, 'bank-file'],
+  takeout: ['a Google Takeout zip (run it once for each file)', async function* (p) {
+    const x = await openExport(p);
+    for (const n of x.names) {
+      const product = n.match(/My Activity\/([^/]+)\/My ?Activity\.html$/)?.[1], history = /\/(watch|search)-history\.html$/.test(n);
+      if (history || (product && !/^(Ads|Google Analytics|Developers|Help|Google Help|Discover|Voice Match)$/.test(product))) {
+        const rows = P.takeoutActivity(await x.read(n), { product, blocked: config.blocked_sites });
+        // YouTube's own history files cover what was watched and searched. My Activity adds only likes and subscriptions.
+        yield* product === 'YouTube' ? rows.filter((r) => r.kind === 'activity') : rows;
+      } else if (/\/subscriptions\.csv$/.test(n)) yield { kind: 'note', id: 'youtube-subscriptions', payload: { title: 'YouTube subscriptions', text: (await csv(await x.read(n))).map((r) => r['channel title'] || r.col2).filter(Boolean).join('\n'), at: new Date().toISOString() } };
+      else if (/\(your places\)\/Reviews\.json$/.test(n)) for (const f of JSON.parse(await x.read(n)).features || []) yield { kind: 'note', id: `review/${P.hash(JSON.stringify(f.geometry) + f.properties.date)}`, payload: { title: `Google review: ${f.properties.location?.name || 'a place'}`, text: [`${f.properties.five_star_rating_published} stars`, f.properties.location?.address, f.properties.review_text_published].filter(Boolean).join('\n'), at: f.properties.date, url: f.properties.google_maps_url } };
+      else if (/\/(Labelled places|Saved places)\.json$/i.test(n)) for (const f of JSON.parse(await x.read(n)).features || []) yield { kind: 'note', id: `place/${P.hash(JSON.stringify(f.geometry))}`, payload: { title: `Saved place: ${f.properties.name || f.properties.location?.name || 'unnamed'}`, text: [f.properties.address || f.properties.location?.address, f.geometry?.coordinates?.slice().reverse().join(', ')].filter(Boolean).join('\n'), at: f.properties.date } };
+    }
+  }, 'google-activity'],
   flights: ['the CSV export from the Flighty app', async function* (p) { yield* P.flightRows(await csv(fs.readFileSync(p, 'utf8'))); }, 'flights'],
   dosh: ['a statement CSV from Dosh (add --own "Your Bank Name", and --account for a wallet other than Everyday)', async function* (p) {
     yield* P.doshRows(await csv(fs.readFileSync(p, 'utf8')), { account: `Dosh ${opt.account || 'Everyday'}`, own: String(opt.own || '').split(',').map((s) => s.trim()).filter(Boolean), tz: opt.tz });

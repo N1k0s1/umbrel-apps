@@ -109,6 +109,9 @@ const session = (p) => [item('ai-chat', { at: iso(p.at), end_at: iso(p.end), tit
 const watched = (p) => [item('watched', { at: iso(p.at), title: p.title, body: p.detail, url: p.url, meta: { minutes: num(p.minutes), type: p.type } })];
 const place = (p) => [item('place', { at: iso(p.at), title: `${p.who}: ${p.state}`, meta: { who: p.who, state: p.state } })];
 
+const search = (p) => [item('search', { at: iso(p.at), title: p.query, meta: { engine: p.engine, lat: num(p.lat), lon: num(p.lon), place: p.at_place } })];
+const activity = (p) => [item('activity', { at: iso(p.at), title: p.title, body: p.detail, url: p.url, meta: { app: p.app, lat: num(p.lat), lon: num(p.lon), place: p.at_place } })];
+
 /* ---------- numbers ---------- */
 
 const SLEEP = { asleepcore: 'sleep_core', asleepdeep: 'sleep_deep', asleeprem: 'sleep_rem', asleepunspecified: 'sleep_asleep', asleep: 'sleep_asleep', awake: 'sleep_awake', inbed: 'sleep_inbed' };
@@ -232,7 +235,7 @@ const school = (p) => [['school', { type: p.type || 'record', day: p.day || null
 
 /** Keyed by kind; a "source/kind" entry wins where two sources use the same word differently. */
 export const NORMALISERS = {
-  email, message, visit, call, photo, reminder, session, watched, place, file, usage, play, workout, school,
+  email, message, visit, call, photo, reminder, session, watched, search, activity, place, file, usage, play, workout, school,
   contact: contact('contact'), connection: contact('connection'),
   note: note('note'), meeting: note('meeting'), post: note('post'),
   commit: code('commit'), issue: code('issue'), pr: code('pr'), comment: code('comment'), star: code('star'),

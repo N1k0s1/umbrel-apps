@@ -33,7 +33,7 @@ export function makeQueries(db) {
       AND ($4::text IS NULL OR source = $4) AND ($5::text IS NULL OR area = $5) AND ($6::text IS NULL OR kind = $6)`;
     const run = (q) => r(
       `WITH q AS (SELECT ${q} AS q), hit AS (
-         SELECT id, source, account, area, kind, at, title, url, people, ts_rank_cd(tsv, q, 1) * CASE kind WHEN 'page' THEN 0.2 WHEN 'file' THEN 0.6 ELSE 1 END
+         SELECT id, source, account, area, kind, at, title, url, people, ts_rank_cd(tsv, q, 1) * CASE kind WHEN 'page' THEN 0.2 WHEN 'activity' THEN 0.2 WHEN 'search' THEN 0.4 WHEN 'file' THEN 0.6 ELSE 1 END
            * (1 + 0.5 * exp(-greatest(0, extract(epoch FROM now() - coalesce(at, '2000-01-01'))) / 31536000)) AS score
          FROM life.items, q WHERE tsv @@ q AND ${filter}),
        one AS (SELECT DISTINCT ON (CASE WHEN kind = 'page' THEN url ELSE id::text END) *, count(*) OVER (PARTITION BY CASE WHEN kind = 'page' THEN url ELSE id::text END) AS times FROM hit
@@ -73,7 +73,7 @@ export function makeQueries(db) {
     const out = [];
     for (const x of rows) {
       const last = out.at(-1);
-      const same = last && last.kind === x.kind && ['page', 'photo', 'message', 'song', 'app', 'file'].includes(x.kind) && (x.kind !== 'message' || last.title === x.title);
+      const same = last && last.kind === x.kind && ['page', 'photo', 'message', 'song', 'app', 'file', 'search', 'activity', 'watched'].includes(x.kind) && (x.kind !== 'message' || last.title === x.title);
       if (same) { last.count = (last.count || 1) + 1; last.until = x.time; if (last.kind !== 'photo' && (last.also ||= []).length < 5 && x.title !== last.title && !last.also.includes(x.title)) last.also.push(x.title); } else out.push({ ...x });
     }
     for (const x of out) if (x.also && !x.also.length) delete x.also;

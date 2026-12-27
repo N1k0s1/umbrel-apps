@@ -103,3 +103,17 @@ test('flights use the local time of each airport', () => {
   const [f] = P.flightRows(parseCsv('Date,Airline,Flight,From,To,Canceled,Gate Departure (Scheduled),Gate Departure (Actual),Gate Arrival (Scheduled),Gate Arrival (Actual),Seat\n2025-02-28,AAL,82,AKL,LAX,false,2025-02-28T15:50,2025-02-28T15:38,2025-02-28T06:55,2025-02-28T07:32,14B\n'));
   assert.deepEqual([f.payload.at, f.payload.end], ['2025-02-28T02:38:00.000Z', '2025-02-28T15:32:00.000Z']);
 });
+
+test('Google Takeout: times, places, AI answers, and no ads', () => {
+  assert.equal(P.takeoutTime('16 Aug 2026, 12:43:56\u202fNZDT'), '2026-08-15T23:43:56.000Z');
+  assert.equal(P.takeoutTime('1 Sept 2026, 09:00:00 NZST'), '2026-08-31T21:00:00.000Z');
+  const cell = (app, main, foot = '') => `<div class="outer-cell mdl"><div class="g"><div class="header-cell"><p class="mdl-typography--title">${app}<br></p></div><div class="content-cell mdl-typography--body-1">${main}</div><div class="content-cell mdl-typography--body-1 r"></div><div class="content-cell c">${foot}</div></div></div>`;
+  const T = '28 Dec 2026, 01:49:58\u202fNZDT';
+  const r = P.takeoutActivity([cell('Search', `Searched for\u00a0<a href="https://www.google.com/search?q=a">good &amp; coffee</a><br>${T}<br>`, 'At <a href="https://www.google.com/maps/@?api=1&amp;center=-36.8,174.8&amp;zoom=12">this area</a> - From <a href="x">your places</a> (Home)'),
+    cell('Search', `Visited <a href="https://www.google.com/url?q=https://site.com/p?t=secret&amp;x=1">Site</a><br>${T}<br>`), cell('Search', `Visited <a href="https://www.google.com/url?q=https://accounts.google.com/x">Sign in</a><br>${T}<br>`),
+    cell('YouTube', `Watched <a href="https://www.youtube.com/watch?v=1">Boats</a><br><a href="c">Channel</a><br>${T}<br>`), cell('YouTube', `Watched <a href="y">Ad</a><br>${T}<br>`, 'Details: From Google Ads'), cell('Maps', `Used Maps<br>${T}<br>`),
+    cell('Gemini Apps', `Prompted what is 2+2<br>${T}<br><p>It is 4.</p>`)].join(''));
+  assert.deepEqual(r.map((x) => [x.source, x.kind]), [[undefined, 'search'], [undefined, 'activity'], ['youtube', 'watched'], ['ai-chats', 'session']]);
+  assert.deepEqual([r[0].payload.query, r[0].payload.lat, r[0].payload.at_place, r[0].payload.at], ['good & coffee', -36.8, 'Home', '2026-12-27T12:49:58.000Z']);
+  assert.equal(r[1].payload.url, 'https://site.com/p'); assert.equal(r[2].payload.detail, 'Channel'); assert.equal(r[3].payload.text, 'Me: what is 2+2\n\nAI: It is 4.');
+});
