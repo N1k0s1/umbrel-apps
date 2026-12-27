@@ -77,3 +77,9 @@ test('school pages, chat exports and markdown notes', () => {
   assert.deepEqual(P.markdownNote('---\ntitle: "Call"\ndate: 2026-04-22\n---\n\n# Other\nhi', 'x.md'), { title: 'Call', text: '# Other\nhi', at: '2026-04-22', folder: undefined });
   assert.equal(P.metaText('caf\u00c3\u00a9'), 'café');
 });
+
+test('voice memo transcripts are found inside the audio file', () => {
+  const j = Buffer.from(JSON.stringify({ attributedString: { runs: ['Buy ', 0, 'milk', 1], attributeTable: [] } })), len = Buffer.alloc(4); len.writeUInt32BE(j.length + 8);
+  assert.equal(P.memoTranscript(Buffer.concat([Buffer.from('audio'), len, Buffer.from('tsrp'), j, Buffer.from('more')])), 'Buy milk');
+  assert.equal(P.memoTranscript(Buffer.from('just audio')), undefined);
+});

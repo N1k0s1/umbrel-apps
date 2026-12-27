@@ -63,6 +63,16 @@ function field(b, want) {
   return null;
 }
 
+/** Voice Memos keeps its transcript as JSON inside the audio file, after a "tsrp" marker. */
+export function memoTranscript(file) {
+  const b = Buffer.from(file), i = b.lastIndexOf('tsrp');
+  if (i < 0) return undefined;
+  const from = b.indexOf('{', i);
+  if (from < 0 || from - i > 64) return undefined;
+  const end = i - 4 + b.readUInt32BE(i - 4);
+  try { const runs = JSON.parse(b.subarray(from, end).toString('utf8')).attributedString; return (Array.isArray(runs) ? runs : runs?.runs || []).filter((x) => typeof x === 'string').join('').trim() || undefined; } catch { return undefined; }
+}
+
 /* ---------- AI chats ---------- */
 
 const SECRETS = [/\b(sk|pk|rk)[-_](live|test|ant|proj|or)?[-_]?[\w-]{16,}/g, /\bgh[pousr]_\w{20,}/g, /\bgithub_pat_\w{20,}/g, /\bxox[abeprs]-[\w-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[\w-]{30,}/g, /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*/g, /\blife_(ingest|read|admin)_[\w-]{20,}/g, /\b(app|user)_token_\w{12,}/g, /\bya29\.[\w-]{20,}/g, /\b1\/\/[\w-]{30,}/g, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, /(?<=\bBearer\s)[\w.~+/-]{16,}=*/g, /(?<=:\/\/[^\s:/@]{1,60}:)[^\s@/]{3,}(?=@)/g, /(?<=\b\w*(?:PASSWORD|SECRET|TOKEN|API_?KEY)\w*["']?\s*[=:]\s*["']?)[^\s"',;]{8,}/gi];

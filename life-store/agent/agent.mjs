@@ -268,6 +268,42 @@ function photos() {
     .map((r) => ({ kind: 'photo', id: r.id, payload: { at: P.appleTime(r.d), lat: r.lat > -90 && (r.lat || r.lon) ? r.lat : undefined, lon: r.lat > -90 && (r.lat || r.lon) ? r.lon : undefined, video: r.kind === 1, favourite: !!r.fav, name: r.name } }))));
 }
 
+/** Columns come and go between macOS versions, so ask only for the ones that are there. */
+const pick = (db, table, cols) => { const have = new Set(db.columns(table)); return Object.entries(cols).map(([as, c]) => `${[c].flat().find((x) => have.has(x)) ? `t.${[c].flat().find((x) => have.has(x))}` : 'NULL'} AS ${as}`).join(', '); };
+const sqliteIn = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.sqlite')).map((f) => path.join(dir, f));
+
+/** Books, how far through they are, and every highlight and note. The books themselves are not read. */
+function appleBooks() {
+  const root = lib('Containers/com.apple.iBooksX/Data/Documents'), titles = {};
+  let n = 0;
+  for (const f of sqliteIn(path.join(root, 'BKLibrary'))) withDb(f, (db) => {
+    const rows = db.all(`SELECT ${pick(db, 'ZBKLIBRARYASSET', { id: 'ZASSETID', title: 'ZTITLE', author: 'ZAUTHOR', genre: 'ZGENRE', progress: 'ZREADINGPROGRESS', opened: ['ZLASTENGAGEDDATE', 'ZLASTOPENDATE'], added: 'ZCREATIONDATE', done: 'ZISFINISHED', finished: 'ZDATEFINISHED', sample: 'ZISSAMPLE' })} FROM ZBKLIBRARYASSET t`).filter((r) => r.id && r.title);
+    for (const r of rows) titles[r.id] = r.title;
+    n += emit('apple-books', rows.map((r) => ({ kind: 'note', id: `book/${r.id}`, payload: { title: `Book: ${r.title}`, people: [r.author], folder: r.genre, at: P.appleTime(r.finished || r.opened || r.added), created: P.appleTime(r.added),
+      text: [r.author && `By ${r.author}`, r.done ? `Finished${r.finished ? ` ${P.appleTime(r.finished).slice(0, 10)}` : ''}` : r.progress > 0 ? `${Math.round(r.progress * 100)}% read` : 'Not started', r.opened && `Last opened ${P.appleTime(r.opened).slice(0, 10)}`, r.sample && 'Sample only'].filter(Boolean).join('\n') } })));
+  });
+  for (const f of sqliteIn(path.join(root, 'AEAnnotation'))) withDb(f, (db) => {
+    n += emit('apple-books', db.all(`SELECT ${pick(db, 'ZAEANNOTATION', { id: 'ZANNOTATIONUUID', book: 'ZANNOTATIONASSETID', text: 'ZANNOTATIONSELECTEDTEXT', note: 'ZANNOTATIONNOTE', chapter: 'ZFUTUREPROOFING5', made: 'ZANNOTATIONCREATIONDATE', gone: 'ZANNOTATIONDELETED' })} FROM ZAEANNOTATION t`).filter((r) => !r.gone && (r.text || r.note))
+      .map((r) => ({ kind: 'note', id: `highlight/${r.id}`, payload: { title: `Highlight in ${titles[r.book] || 'a book'}`, text: [r.text, r.note && `Note: ${r.note}`, r.chapter].filter(Boolean).join('\n'), at: P.appleTime(r.made) } })));
+  });
+  return n;
+}
+
+function podcasts() {
+  return withDb(lib('Group Containers/243LU875E5.groups.com.apple.podcasts/Documents/MTLibrary.sqlite'), (db) => emit('podcasts', db.all(`SELECT ${pick(db, 'ZMTEPISODE', { id: ['ZUUID', 'ZGUID'], title: ['ZTITLE', 'ZCLEANEDTITLE'], played: 'ZLASTDATEPLAYED', seconds: 'ZDURATION' })}, p.ZTITLE AS show FROM ZMTEPISODE t LEFT JOIN ZMTPODCAST p ON p.Z_PK = t.ZPODCAST WHERE t.ZLASTDATEPLAYED > 0`)
+    .map((r) => ({ kind: 'watched', id: `${r.id}/${Math.round(r.played)}`, payload: { at: P.appleTime(r.played), title: [r.show, r.title].filter(Boolean).join(': '), type: 'podcast', minutes: r.seconds ? r.seconds / 60 : undefined } }))));
+}
+
+/** Voice Memos: names, dates, and the transcript where macOS has made one. */
+function voiceMemos() {
+  const dir = lib('Group Containers/group.com.apple.VoiceMemos.shared/Recordings');
+  return withDb(path.join(dir, 'CloudRecordings.db'), (db) => emit('voice-memos', db.all(`SELECT ${pick(db, 'ZCLOUDRECORDING', { id: 'ZUNIQUEID', title: ['ZENCRYPTEDTITLE', 'ZCUSTOMLABEL'], label: 'ZCUSTOMLABEL', at: 'ZDATE', seconds: 'ZDURATION', file: 'ZPATH' })} FROM ZCLOUDRECORDING t`).map((r) => {
+    let text;
+    try { const f = path.join(dir, path.basename(r.file || '')); if (r.file && fs.statSync(f).size < 200e6) text = P.memoTranscript(fs.readFileSync(f)); } catch { /* still in iCloud */ }
+    return { kind: 'note', id: r.id, payload: { title: `Voice memo: ${r.title || r.label || 'Untitled'}`, text: [text, `${Math.round((r.seconds || 0) / 60)} min recording`].filter(Boolean).join('\n\n'), at: P.appleTime(r.at) } };
+  })));
+}
+
 /** Apple Music keeps a "last played" time per song, synced from the phone. Each new time is one play. */
 async function appleMusic() {
   const running = await exec('/usr/bin/pgrep', ['-x', 'Music']).then(() => true, () => false);
@@ -371,7 +407,7 @@ function aiChats() {
 const MIN = 60_000;
 const COLLECTORS = {
   contacts: [contacts, 360], browsing: [browsing, 30], 'screen-time': [screenTime, 60], imessage: [imessage, 30], calls: [calls, 60], whatsapp: [whatsapp, 30], 'apple-notes': [appleNotes, 60],
-  reminders: [reminders, 60], photos: [photos, 360], notes: [notes, 60], 'ai-chats': [aiChats, 60], 'apple-music': [appleMusic, 60],
+  reminders: [reminders, 60], photos: [photos, 360], 'apple-books': [appleBooks, 360], podcasts: [podcasts, 360], 'voice-memos': [voiceMemos, 360], notes: [notes, 60], 'ai-chats': [aiChats, 60], 'apple-music': [appleMusic, 60],
   files: [files, 720], // last, because macOS can hold this one up with a permission question
 };
 const enabled = () => Object.keys(COLLECTORS).filter((k) => !(config.off || []).includes(k) && (k !== 'files' || config.files?.length) && (k !== 'notes' || config.notes?.length));
