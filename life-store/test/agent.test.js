@@ -83,3 +83,8 @@ test('voice memo transcripts are found inside the audio file', () => {
   assert.equal(P.memoTranscript(Buffer.concat([Buffer.from('audio'), len, Buffer.from('tsrp'), j, Buffer.from('more')])), 'Buy milk');
   assert.equal(P.memoTranscript(Buffer.from('just audio')), undefined);
 });
+
+test('Emerge exports keep the time and set aside moves between your own accounts', () => {
+  const r = P.emergeRows(parseCsv('Custom list\nFilters \nTransaction date (DD/MM/YYYY),Transaction time,Type,Title/Payee,State,Billing currency,Billing amount (and direction),Original currency,Original amount (and direction),Bank account balance,Purchase category\n16/01/2026,11:45 PM,purchase,Cafe,completed,NZD,-24.00,NZD,-24.00,17.50,Eats\n03/08/2026,08:53 AM,transfer,From: Primary,completed,NZD,30.00,,,30.00,\n02/01/2026,11:15 AM,bank,From: Smith A B,completed,NZD,40.00,,,41.50,\n02/01/2026,11:16 AM,purchase,Declined,failed,NZD,-9.00,,,41.50,\n'), { account: 'E', own: ['smith a b'] });
+  assert.deepEqual(r.map((x) => [x.payload.at, x.payload.amount, x.payload.transfer]), [['2026-01-16T10:45:00.000Z', -24, false], ['2026-08-02T20:53:00.000Z', 30, true], ['2026-01-01T22:15:00.000Z', 40, true]]);
+});

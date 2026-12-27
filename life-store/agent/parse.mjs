@@ -169,6 +169,18 @@ export function bankRows(rows, { account, currency, us }) {
   }).filter(Boolean);
 }
 
+/** One account's CSV from Emerge. Moves between your own accounts are marked, so they are not counted as spending. */
+export function emergeRows(rows, { account, own = [], tz = 'Pacific/Auckland' }) {
+  return rows.map((r) => {
+    const col = (...n) => { for (const k of Object.keys(r)) if (n.some((x) => k.startsWith(x)) && r[k] !== '') return r[k]; };
+    const day = parseDay(col('transaction date')), amount = money(col('billing amount')), t = String(col('transaction time') || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+    if (!day || amount === null || !/completed|settled/i.test(col('state') || 'completed')) return null;
+    const [y, m, d] = day.split('-').map(Number), hour = t ? (Number(t[1]) % 12) + (/pm/i.test(t[3]) ? 12 : 0) : 12;
+    const title = col('title/payee') || '', type = col('type') || '';
+    return { kind: 'tx', id: hash([account, day, col('transaction time'), title, amount, col('bank account balance')].join('|')), payload: { account, at: zoned(y, m - 1, d, hour, t ? Number(t[2]) : 0, tz), amount, currency: col('billing currency') || 'NZD', description: [title, col('reference'), col('notes')].filter(Boolean).join(' '), merchant: title, category: col('purchase category') || type, transfer: /^(transfer|top_up)$/i.test(type) || own.some((o) => title.toLowerCase().includes(o.toLowerCase())), original: col('original currency') && `${col('original amount')} ${col('original currency')}` } };
+  }).filter(Boolean);
+}
+
 export function ofxRows(text, { account, currency }) {
   const cur = text.match(/<CURDEF>([A-Z]{3})/)?.[1] || currency;
   return text.split(/<STMTTRN>/i).slice(1).map((t) => {
