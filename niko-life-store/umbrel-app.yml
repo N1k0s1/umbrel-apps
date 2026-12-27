@@ -4,7 +4,7 @@ name: Life Store
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg
 category: ai
-version: "1.0.4"
+version: "1.0.5"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -21,7 +21,7 @@ submission: https://github.com/N1k0s1/umbrel-apps
 repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
-releaseNotes: "Bank accounts that are not yours can be left out of your spending."
+releaseNotes: "Money you move between your own banks can be left out of your spending."
 dependencies: []
 path: ""
 defaultUsername: ""

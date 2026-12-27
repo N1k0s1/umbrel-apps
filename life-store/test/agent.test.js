@@ -88,3 +88,10 @@ test('Emerge exports keep the time and set aside moves between your own accounts
   const r = P.emergeRows(parseCsv('Custom list\nFilters \nTransaction date (DD/MM/YYYY),Transaction time,Type,Title/Payee,State,Billing currency,Billing amount (and direction),Original currency,Original amount (and direction),Bank account balance,Purchase category\n16/01/2026,11:45 PM,purchase,Cafe,completed,NZD,-24.00,NZD,-24.00,17.50,Eats\n03/08/2026,08:53 AM,transfer,From: Primary,completed,NZD,30.00,,,30.00,\n02/01/2026,11:15 AM,bank,From: Smith A B,completed,NZD,40.00,,,41.50,\n02/01/2026,11:16 AM,purchase,Declined,failed,NZD,-9.00,,,41.50,\n'), { account: 'E', own: ['smith a b'] });
   assert.deepEqual(r.map((x) => [x.payload.at, x.payload.amount, x.payload.transfer]), [['2026-01-16T10:45:00.000Z', -24, false], ['2026-08-02T20:53:00.000Z', 30, true], ['2026-01-01T22:15:00.000Z', 40, true]]);
 });
+
+test('Dosh statements: signs, times, and moves between your own money', () => {
+  const h = '"Transaction ID","Date","Transaction Type","Sender/Receiver","Sender name/Receiver name","Additional Info","Note to Self","Description","Transaction status","Debit Amount","Credit Amount","Balance before","Balance after"\n';
+  const r = P.doshRows(parseCsv('\ufeff' + h + '"T1","Date:23/01/2026 : Time:18:23:21","Purchase - Card","X","Burgers","","","Main","Completed","8.50","0.00","1","0"\n"T2","Date:22/01/2026 : Time:18:36:31","Wallet to Wallet - Own","X","Me","From A To B","","Main","Completed","100.00","0.00","1","0"\n"T3","Date:01/05/2024 : Time:22:00:09","Money added - Bank","X","","Account holder name: Smith A B; Account number: 1","","Main","Completed","0.00","1.00","0","1"\n"T4","Date:01/05/2024 : Time:22:00:09","Money added - Bank","X","","Account holder name: Jones C; Account number: 1","","Main","Completed","0.00","9.00","0","1"\n'), { account: 'D', own: ['smith a b'] });
+  assert.deepEqual(r.map((x) => [x.id, x.payload.amount, x.payload.transfer]), [['T1', -8.5, false], ['T2', -100, true], ['T3', 1, true], ['T4', 9, false]]);
+  assert.equal(r[0].payload.at, '2026-01-23T05:23:00.000Z');
+});

@@ -573,6 +573,9 @@ const IMPORTS = {
     const t = fs.readFileSync(p, 'utf8'), o = { account: opt.account || path.basename(p).replace(/\.\w+$/, ''), currency: opt.currency || 'NZD', us: opt.us };
     yield* /<STMTTRN>/i.test(t) ? P.ofxRows(t, o) : P.bankRows(await csv(t), o);
   }, 'bank-file'],
+  dosh: ['a statement CSV from Dosh (add --own "Your Bank Name", and --account for a wallet other than Everyday)', async function* (p) {
+    yield* P.doshRows(await csv(fs.readFileSync(p, 'utf8')), { account: `Dosh ${opt.account || 'Everyday'}`, own: String(opt.own || '').split(',').map((s) => s.trim()).filter(Boolean), tz: opt.tz });
+  }, 'dosh'],
   emerge: ['the zip of transactions from Emerge (add --own "Your Bank Name" so top-ups from yourself are not income)', async function* (p) {
     const x = await openExport(p), out = [];
     // The file without an account name repeats all the others.

@@ -181,6 +181,17 @@ export function emergeRows(rows, { account, own = [], tz = 'Pacific/Auckland' })
   }).filter(Boolean);
 }
 
+/** Statements from Dosh. Each wallet has its own statement, so moves between them, and top-ups from yourself, are marked. */
+export function doshRows(rows, { account, own = [], tz = 'Pacific/Auckland' }) {
+  return rows.map((r) => {
+    const m = String(r.date || '').match(/(\d{2})\/(\d{2})\/(\d{4}).*?(\d{2}):(\d{2}):(\d{2})/), out = money(r['debit amount']) || 0, inn = money(r['credit amount']) || 0;
+    if (!m || (!out && !inn) || !/completed/i.test(r['transaction status'] || '')) return null;
+    const type = r['transaction type'] || '', name = r['sender name/receiver name'] || '', info = r['additional info'] || '', note = r['note to self'] || '';
+    const mine = /- own$/i.test(type) || own.some((o) => `${name} ${info}`.toLowerCase().includes(o.toLowerCase()));
+    return { kind: 'tx', id: r['transaction id'], payload: { account, at: zoned(+m[3], m[2] - 1, +m[1], +m[4], +m[5], tz), amount: Math.round((inn - out) * 100) / 100, currency: 'NZD', description: [name, info, note].filter(Boolean).join(' '), merchant: /purchase/i.test(type) ? name : undefined, category: type, transfer: mine } };
+  }).filter(Boolean);
+}
+
 export function ofxRows(text, { account, currency }) {
   const cur = text.match(/<CURDEF>([A-Z]{3})/)?.[1] || currency;
   return text.split(/<STMTTRN>/i).slice(1).map((t) => {

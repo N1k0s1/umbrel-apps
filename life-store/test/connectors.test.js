@@ -192,7 +192,7 @@ test('Discord reads channels and threads, removes secrets, and only fetches what
 });
 
 test('a business account can be left out of spending', async () => {
-  routes = [[/refresh/, () => ({ success: true })], [/v1\/accounts/, () => ({ success: true, items: [{ _id: 'a', name: 'Spend' }, { _id: 'b', name: 'Business Current' }] })], [/v1\/transactions/, () => ({ success: true, items: [{ _id: '1', _account: 'a', date: '2026-12-01T00:00:00Z', amount: -5 }, { _id: '2', _account: 'b', date: '2026-12-01T00:00:00Z', amount: -9000 }], cursor: {} })]];
-  const r = await run('akahu', { secrets: { app_token: 'a', user_token: 'u' }, config: { not_spending: 'business' } });
-  assert.deepEqual(r.records.filter((x) => x.kind === 'tx').map((x) => rows('akahu', x)[0][1].is_transfer), [false, true]);
+  routes = [[/refresh/, () => ({ success: true })], [/v1\/accounts/, () => ({ success: true, items: [{ _id: 'a', name: 'Spend' }, { _id: 'b', name: 'Business Current' }] })], [/v1\/transactions/, () => ({ success: true, items: [{ _id: '1', _account: 'a', date: '2026-12-01T00:00:00Z', amount: -5 }, { _id: '2', _account: 'b', date: '2026-12-01T00:00:00Z', amount: -9000 }, { _id: '3', _account: 'a', date: '2026-12-01T00:00:00Z', amount: -50, description: 'Bill payment SMITH A B' }], cursor: {} })]];
+  const r = await run('akahu', { secrets: { app_token: 'a', user_token: 'u' }, config: { not_spending: 'business', own_transfers: 'smith a b' } });
+  assert.deepEqual(r.records.filter((x) => x.kind === 'tx').map((x) => rows('akahu', x)[0][1].is_transfer), [false, true, true]);
 });
