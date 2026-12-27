@@ -188,7 +188,10 @@ export function doshRows(rows, { account, own = [], tz = 'Pacific/Auckland' }) {
     if (!m || (!out && !inn) || !/completed/i.test(r['transaction status'] || '')) return null;
     const type = r['transaction type'] || '', name = r['sender name/receiver name'] || '', info = r['additional info'] || '', note = r['note to self'] || '';
     const mine = /- own$/i.test(type) || own.some((o) => `${name} ${info}`.toLowerCase().includes(o.toLowerCase()));
-    return { kind: 'tx', id: r['transaction id'], payload: { account, at: zoned(+m[3], m[2] - 1, +m[1], +m[4], +m[5], tz), amount: Math.round((inn - out) * 100) / 100, currency: 'NZD', description: [name, info, note].filter(Boolean).join(' '), merchant: /purchase/i.test(type) ? name : undefined, category: type, transfer: mine } };
+    // Refunds share the ID of the purchase. "Amount" lines only explain a top-up fee and never touch the balance.
+    const line = String(r.description || 'Main transfer').toLowerCase();
+    if (line === 'amount') return null;
+    return { kind: 'tx', id: r['transaction id'] + (line === 'main transfer' ? '' : `/${line}/${m[0]}`), payload: { account, at: zoned(+m[3], m[2] - 1, +m[1], +m[4], +m[5], tz), amount: Math.round((inn - out) * 100) / 100, currency: 'NZD', description: [name, info, note].filter(Boolean).join(' '), merchant: /purchase/i.test(type) ? name : undefined, category: type, transfer: mine } };
   }).filter(Boolean);
 }
 

@@ -94,4 +94,7 @@ test('Dosh statements: signs, times, and moves between your own money', () => {
   const r = P.doshRows(parseCsv('\ufeff' + h + '"T1","Date:23/01/2026 : Time:18:23:21","Purchase - Card","X","Burgers","","","Main","Completed","8.50","0.00","1","0"\n"T2","Date:22/01/2026 : Time:18:36:31","Wallet to Wallet - Own","X","Me","From A To B","","Main","Completed","100.00","0.00","1","0"\n"T3","Date:01/05/2024 : Time:22:00:09","Money added - Bank","X","","Account holder name: Smith A B; Account number: 1","","Main","Completed","0.00","1.00","0","1"\n"T4","Date:01/05/2024 : Time:22:00:09","Money added - Bank","X","","Account holder name: Jones C; Account number: 1","","Main","Completed","0.00","9.00","0","1"\n'), { account: 'D', own: ['smith a b'] });
   assert.deepEqual(r.map((x) => [x.id, x.payload.amount, x.payload.transfer]), [['T1', -8.5, false], ['T2', -100, true], ['T3', 1, true], ['T4', 9, false]]);
   assert.equal(r[0].payload.at, '2026-01-23T05:23:00.000Z');
+  const pair = P.doshRows(parseCsv(h + '"T5","Date:29/05/2024 : Time:10:06:33","Purchase - Card","X","Bus","","","Reversed transfer","Completed","0.00","0.10","0","1"\n"T5","Date:29/05/2024 : Time:10:05:40","Purchase - Card","X","Bus","","","Main transfer","Completed","0.10","0.00","1","0"\n"T6","Date:29/05/2024 : Time:10:05:40","Money added","X","","","","Amount","Completed","-0.70","0.00","0","0"\n'), { account: 'D' });
+  assert.deepEqual(pair.map((x) => x.payload.amount), [0.1, -0.1]);
+  assert.equal(new Set(pair.map((x) => x.id)).size, 2);
 });
