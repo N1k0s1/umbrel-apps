@@ -361,15 +361,15 @@ function files() {
 function notes() {
   let n = 0;
   for (const c of config.notes || []) {
-    const out = [];
+    const out = [], skip = (c.skip || []).map((s) => s.toLowerCase());
     const walk = (dir) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name);
-        if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+        if (e.name.startsWith('.') || e.name === 'node_modules' || skip.some((s) => e.name.toLowerCase().startsWith(s))) continue;
         if (e.isDirectory()) walk(p);
         else if (/\.md$/i.test(e.name) && !/^(_index|readme)\.md$/i.test(e.name)) {
           const st = fs.statSync(p);
-          out.push({ kind: c.kind || 'note', id: p.replace(HOME, '~'), payload: { ...P.markdownNote(fs.readFileSync(p, 'utf8'), e.name), path: p.replace(HOME, '~'), modified: st.mtime.toISOString(), created: st.birthtime.toISOString() } });
+          out.push({ kind: c.kind || 'note', id: p.replace(HOME, '~'), payload: { ...P.markdownNote(P.redact(fs.readFileSync(p, 'utf8')), e.name), path: p.replace(HOME, '~'), modified: st.mtime.toISOString(), created: st.birthtime.toISOString() } });
         }
       }
     };
