@@ -201,7 +201,8 @@ const akahuAccount = (p) => [['money_accounts', {
 }]];
 const akahuTx = (p) => (num(p.amount) === null || !iso(p.date) ? [] : [['money_tx', {
   account_id: p._account, at: iso(p.date), amount: num(p.amount), currency: p.currency || 'NZD', description: p.description, merchant: p.merchant?.name,
-  category: p.category?.groups?.personal_finance?.name || p.category?.name, is_transfer: /TRANSFER/i.test(p.type || ''),
+  category: p.not_spending ? 'Not personal' : p.category?.groups?.personal_finance?.name || p.category?.name,
+  is_transfer: /TRANSFER/i.test(p.type || '') || !!p.not_spending, // left out of spending and income totals
 }]]);
 const wiseAccount = (p) => [['money_accounts', {
   account_id: String(p.id), name: p.name || `${p.currency} balance`, institution: 'Wise', type: p.type, balance: num(p.amount?.value), currency: p.currency, updated_at: iso(p.modificationTime),

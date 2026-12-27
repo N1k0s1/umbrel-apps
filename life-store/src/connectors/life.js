@@ -6,17 +6,19 @@ export const akahu = {
   id: 'akahu', name: 'Akahu (New Zealand banks and Sharesies)', every: 180,
   help: 'A personal app at my.akahu.nz, under Developers. Covers ANZ, ASB, BNZ, Westpac, Kiwibank, Sharesies and more.',
   fields: [{ key: 'app_token', label: 'App token', secret: true }, { key: 'user_token', label: 'User token', secret: true }],
+  options: [{ key: 'not_spending', label: 'Accounts to leave out of your spending, such as a business account (part of the name)' }],
   async sync(ctx) {
     const headers = { authorization: `Bearer ${ctx.secrets.user_token}`, 'x-akahu-id': ctx.secrets.app_token };
     const get = async (p, o) => { const j = await request(`https://api.akahu.io/v1${p}`, { headers, signal: ctx.signal, ...o }); if (j?.success === false) throw new AuthError(`Akahu: ${j.message}`); return j; };
     await get('/refresh', { method: 'POST', tries: 1, allow: [400, 403, 404, 429] }).catch((e) => { if (e instanceof AuthError) throw e; });
     const accounts = (await get('/accounts')).items || [];
     const currency = Object.fromEntries(accounts.map((a) => [a._id, a.balance?.currency]));
+    const out = list(ctx.config.not_spending).map((x) => x.toLowerCase()), aside = new Set(accounts.filter((a) => out.some((x) => String(a.name).toLowerCase().includes(x))).map((a) => a._id));
     await ctx.put(accounts.map((a) => ({ kind: 'account', id: a._id, payload: a })));
     const start = new Date(ctx.state.done ? Date.now() - 14 * 86_400_000 : Date.UTC(2015, 0, 1)).toISOString();
     for (let cursor = ''; ;) {
       const j = await get(`/transactions?start=${encodeURIComponent(start)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-      await ctx.put((j.items || []).map((t) => ({ kind: 'tx', id: t._id, payload: { ...t, currency: currency[t._account] } })));
+      await ctx.put((j.items || []).map((t) => ({ kind: 'tx', id: t._id, payload: { ...t, currency: currency[t._account], ...(aside.has(t._account) && { not_spending: true }) } })));
       cursor = j.cursor?.next;
       if (!cursor) break;
     }

@@ -190,3 +190,9 @@ test('Discord reads channels and threads, removes secrets, and only fetches what
   routes = [[/guilds/, () => new Response('{}', { status: 401 })]];
   await assert.rejects(run('discord', { secrets: { token: 'bad' } }), AuthError);
 });
+
+test('a business account can be left out of spending', async () => {
+  routes = [[/refresh/, () => ({ success: true })], [/v1\/accounts/, () => ({ success: true, items: [{ _id: 'a', name: 'Spend' }, { _id: 'b', name: 'Business Current' }] })], [/v1\/transactions/, () => ({ success: true, items: [{ _id: '1', _account: 'a', date: '2026-12-01T00:00:00Z', amount: -5 }, { _id: '2', _account: 'b', date: '2026-12-01T00:00:00Z', amount: -9000 }], cursor: {} })]];
+  const r = await run('akahu', { secrets: { app_token: 'a', user_token: 'u' }, config: { not_spending: 'business' } });
+  assert.deepEqual(r.records.filter((x) => x.kind === 'tx').map((x) => rows('akahu', x)[0][1].is_transfer), [false, true]);
+});
