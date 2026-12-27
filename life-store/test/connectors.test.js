@@ -172,3 +172,21 @@ test('Zepp finds the right server, and turns a watch day into sleep, steps and h
   routes = [[/band_data/, () => new Response('no', { status: 401 })]];
   await assert.rejects(run('zepp', { secrets: { token: 'old', user_id: '1' } }), AuthError);
 });
+
+test('Discord reads channels and threads, removes secrets, and only fetches what is new', async () => {
+  const m = (id, content, o) => ({ id, type: 0, content, timestamp: '2026-12-20T00:00:00Z', author: { id: 'u1', username: 'zed' }, ...o });
+  const box = { 10: [m('1000', 'hi <@u2>, see <#10>'), m('1001', 'the password: hunter2hunter2', { author: { id: 'u2', username: 'Me' } }), m('1002', '', { type: 7 })], 30: [m('1005', 'in a thread', { attachments: [{ filename: 'a.png' }] })] };
+  box[10][0].content = 'hi <@222>, see <#10>';
+  routes = [[/@me\/guilds/, () => [{ id: '1', name: 'Crew' }, { id: '2', name: 'Other' }]], [/guilds\/1\/channels/, () => [{ id: '10', type: 0, name: 'general', last_message_id: '1002' }, { id: '11', type: 0, name: 'secret', last_message_id: '9' }, { id: '12', type: 15, name: 'ideas' }]],
+    [/members/, () => [{ user: { id: '222', username: 'x' }, nick: 'Ana' }]], [/threads\/active/, () => ({ threads: [] })], [/channels\/12\/threads\/archived\/public/, () => ({ threads: [{ id: '30', parent_id: '12', name: 'Plan', last_message_id: '1005' }] })], [/archived/, () => ({ threads: [] })],
+    [/channels\/(\d+)\/messages/, (u) => { const after = BigInt(u.searchParams.get('after')); return box[u.pathname.split('/')[4]].filter((x) => BigInt(x.id) > after).reverse(); }]];
+  const r = await run('discord', { secrets: { token: 't' }, config: { servers: 'crew', skip: '#secret', me: 'me' } });
+  assert.deepEqual(r.records.map((x) => [x.payload.chat, x.payload.mine]), [['Crew #general', true], ['Crew #general', false], ['Crew #ideas > Plan', false]]);
+  assert.equal(r.records[1].payload.text, 'hi @Ana, see #general');
+  assert.ok(!r.records[0].payload.text.includes('hunter2'));
+  log = [];
+  assert.equal((await run('discord', { secrets: { token: 't' }, config: { servers: 'crew', skip: 'secret' }, state: r.state })).records.length, 0);
+  assert.ok(!log.some((l) => /channels\/(10|30)\/messages|archived/.test(l)));
+  routes = [[/guilds/, () => new Response('{}', { status: 401 })]];
+  await assert.rejects(run('discord', { secrets: { token: 'bad' } }), AuthError);
+});

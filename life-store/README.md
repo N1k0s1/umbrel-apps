@@ -9,7 +9,7 @@ One private Postgres database that collects your digital life, keeps itself up t
 | Gmail, Google Calendar, Google Drive | Browsing (Chromium browsers and Safari) | Apple Health, through Health Auto Export | Apple Health and Apple Music history |
 | Any IMAP mailbox, any ICS calendar | App use | | LinkedIn, Instagram, Facebook |
 | GitHub, coding time | iMessage, WhatsApp, call log | | Discord, Telegram, ChatGPT |
-| Slack, Teams, Granola, Notion | Apple Notes, Reminders, Contacts | | YouTube history |
+| Slack, Discord servers, Teams, Granola, Notion | Apple Notes, Reminders, Contacts | | YouTube history |
 | New Zealand banks through Akahu, Wise | Photo dates and places, Apple Music | | Bank CSV and OFX files |
 | Jellyfin, Home Assistant arrivals, Personal OS people, Zepp watches | File names, note folders, Claude Code and Codex chats | | School results, Slack text exports |
 
