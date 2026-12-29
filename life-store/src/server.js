@@ -7,7 +7,7 @@ import { makeAi } from './ai.js';
 import { makeAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { CONNECTORS, PROVIDERS } from './connectors/index.js';
-import { decrypt, encrypt } from './crypto.js';
+import { decrypt, encrypt, sha256 } from './crypto.js';
 import { openDb } from './db.js';
 import { makeEdits } from './edits.js';
 import { makeInsights } from './insights.js';
@@ -32,6 +32,8 @@ const lock = (script) => ({ 'content-security-policy': `default-src 'none'; styl
 const HOME = file('app.html', 'text/html', lock("'self'"));
 const keep = (name, type) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': type, 'cache-control': 'max-age=604800' } });
 const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/money': HOME, '/more': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), ...Object.fromEntries(fs.readdirSync(new URL('./ui/', import.meta.url)).filter((f) => /\.js$/.test(f)).map((f) => [`/${f}`, file(f, 'text/javascript')])), ...Object.fromEntries(FEATURES.flatMap((f) => [...(f.pages || []).map((p) => [p, HOME]), ...(f.css ? [[`/${f.name}.css`, file(`${f.name}.css`, 'text/css')]] : [])])), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
+
+const tight = new Map(), squeezed = (tag, body) => tight.get(tag) || tight.set(tag, zlib.gzipSync(body, { level: 9 })).get(tag);
 
 async function readJson(req, max = 64 * 1024 * 1024) {
   const parts = [];
@@ -261,10 +263,13 @@ export async function createApp(config, deps = {}) {
   for (const f of FEATURES) { const made = f.make?.({ db, edits, people, store, find, moments, money, reminders, replies, touch, home, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.raw) Object.assign(raw, made.raw); }
 
   const server = http.createServer(async (req, res) => {
+    /** Text goes out squeezed when the browser can take it. A page's files are only sent again when they changed. */
     const send = (status, body, headers = {}) => {
-      const isJson = !(body instanceof Buffer);
-      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...headers });
-      res.end(body === null ? undefined : isJson ? JSON.stringify(body) : body);
+      const isJson = !(body instanceof Buffer), all = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...headers };
+      let out = body === null ? undefined : isJson ? Buffer.from(JSON.stringify(body)) : body;
+      if (out?.length > 1000 && /text|json|javascript|svg/.test(all['content-type']) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { out = headers.etag ? squeezed(headers.etag, out) : zlib.gzipSync(out, { level: 4 }); all['content-encoding'] = 'gzip'; all.vary = 'accept-encoding'; }
+      if (out) all['content-length'] = out.length;
+      res.writeHead(status, all); res.end(out);
     };
     try {
       const url = new URL(req.url, 'http://x');
@@ -272,7 +277,7 @@ export async function createApp(config, deps = {}) {
       const key = `${req.method} ${path}`;
       if (key === 'GET /health') { await db.q('SELECT 1'); return send(200, { ok: true }); }
       const page = req.method === 'GET' && (FILES[path] || (/^\/people\/\d+$/.test(path) && HOME));
-      if (page) return send(200, page.body, page.headers);
+      if (page) { const etag = page.etag ||= `"${sha256(page.body.toString('base64')).slice(0, 20)}"`; if (req.headers['if-none-match'] === etag) { res.writeHead(304, { etag, 'cache-control': 'no-cache' }); return res.end(); } return send(200, page.body, { 'cache-control': 'no-cache', ...page.headers, etag }); }
       if (path === '/mcp') {
         if (!await auth.token(req, ['read'])) return send(401, { error: 'A read token is needed.' }, { 'www-authenticate': 'Bearer' });
         if (req.method !== 'POST') return send(405, { error: 'POST only.' }, { allow: 'POST' });

@@ -83,3 +83,9 @@ test('pages are served, setup moved to /settings, and nothing outside the page f
   assert.ok(!(await fetch(base + '/')).headers.get('content-security-policy').includes("script-src 'unsafe-inline'"));
   for (const path of ['/server.js', '/..%2fserver.js', '/ui/app.js', '/nope.js']) assert.equal((await fetch(base + path)).status, 404, path);
 });
+
+test('pages are squeezed, and only sent again when they changed', async () => {
+  const r = await fetch(base + '/app.css'); assert.equal(r.headers.get('content-encoding'), 'gzip'); assert.match(await r.text(), /@font-face/);
+  const again = await fetch(base + '/app.css', { headers: { 'if-none-match': r.headers.get('etag') } }); assert.equal(again.status, 304);
+  const plain = await fetch(base + '/app.css', { headers: { 'accept-encoding': 'identity' } }); assert.equal(plain.headers.get('content-encoding'), null);
+});
