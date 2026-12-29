@@ -35,9 +35,13 @@ iPhone, /ingest/v1/health    ─┘   (as received)                (rebuildable)
 ```
 
 - `core` is private: raw records, encrypted sign-ins, token hashes, sync state. The read-only role cannot see it.
+- `mine` is what the owner typed: people, notes, details, relationships and decisions about who is who. It cannot be rebuilt, so never clear it. Every change goes through `src/edits.js`, which records it in `mine.history` so it can be undone.
+- `life.links` says which address or number each email, message, call and meeting is with. `src/people.js` matches those to people after each sync. It only fills gaps: it never moves an address the owner placed and never merges two people by itself.
 - `life` is what questions run against. `life.items` holds everything with text. `life.days` has one row per local day. `life.timeline` is everything in order.
 
 ## Common jobs
+
+- **Ask about people:** `life.people` has one row per person with when they last talked. `life.person_items` joins people to records by `raw_id`. `life.person_notes` has what the owner wrote about them.
 
 - **A source is failing:** `GET /api/status`, then `GET /api/runs?source=...`. "Sign-in expired" means the owner has to sign in again. Google sign-ins that end after 7 days mean the Google Cloud app is still in "Testing".
 - **The Mac sources are stale:** the Mac was off, or macOS removed Full Disk Access. On the Mac, run `node agent.mjs status` from `~/Library/Application Support/LifeStore`.

@@ -4,7 +4,7 @@ name: Life Store
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg
 category: ai
-version: "1.0.6"
+version: "1.1.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -21,7 +21,8 @@ submission: https://github.com/N1k0s1/umbrel-apps
 repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
-releaseNotes: "Reads Google Takeout: searches, activity, Gemini chats and YouTube history."
+releaseNotes: >-
+  Adds a People page. Contacts, messages, calls and email are matched up, so each person has one page with everything between you. You can edit people, keep notes, merge duplicates, and undo any change. Email now follows what you have read. Setup has moved to Settings.
 dependencies: []
 path: ""
 defaultUsername: ""

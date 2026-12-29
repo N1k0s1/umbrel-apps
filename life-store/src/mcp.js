@@ -7,7 +7,7 @@ Use it before answering any question about what the owner did, said, agreed, spe
 - life_search finds things by words. Try other wordings before saying something is not there.
 - life_day shows one day: a summary and a timeline.
 - life_item reads one result in full, with the conversation around a message.
-- life_sql answers counts, trends and comparisons. Call life_schema first. life.days has one row per day.
+- life_sql answers counts, trends and comparisons. Call life_schema first. life.days has one row per day. life.people has one row per person, with when they last talked.
 - life_status shows which sources are connected and how fresh they are.
 
 If an answer carries warnings about a stale or failing source, tell the owner when it could affect the answer. An empty result can mean the source is not connected.
