@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import * as P from '../agent/parse.mjs';
+import { normalise } from '../src/normalise.js';
 import { parseCsv } from '../src/util.js';
 
 test('browsing drops sign-in and bank pages, and strips tokens from addresses', () => {
@@ -87,6 +88,15 @@ test('voice memo transcripts are found inside the audio file', () => {
 test('Emerge exports keep the time and set aside moves between your own accounts', () => {
   const r = P.emergeRows(parseCsv('Custom list\nFilters \nTransaction date (DD/MM/YYYY),Transaction time,Type,Title/Payee,State,Billing currency,Billing amount (and direction),Original currency,Original amount (and direction),Bank account balance,Purchase category\n16/01/2026,11:45 PM,purchase,Cafe,completed,NZD,-24.00,NZD,-24.00,17.50,Eats\n03/08/2026,08:53 AM,transfer,From: Primary,completed,NZD,30.00,,,30.00,\n02/01/2026,11:15 AM,bank,From: Smith A B,completed,NZD,40.00,,,41.50,\n02/01/2026,11:16 AM,purchase,Declined,failed,NZD,-9.00,,,41.50,\n'), { account: 'E', own: ['smith a b'] });
   assert.deepEqual(r.map((x) => [x.payload.at, x.payload.amount, x.payload.transfer]), [['2026-01-16T10:45:00.000Z', -24, false], ['2026-08-02T20:53:00.000Z', 30, true], ['2026-01-01T22:15:00.000Z', 40, true]]);
+});
+
+test('an Emerge export also gives the account, with the balance after its last finished payment', () => {
+  const rows = parseCsv('Transaction date (DD/MM/YYYY),Transaction time,Type,Title/Payee,State,Billing currency,Billing amount (and direction),Bank account balance\n16/01/2026,11:45 PM,purchase,Cafe,completed,NZD,-24.00,17.50\n03/08/2026,08:53 AM,transfer,From: Primary,completed,NZD,30.00,47.50\n04/08/2026,09:00 AM,purchase,Shop,declined,NZD,-90.00,null\n');
+  const [r, ...rest] = P.emergeAccount(rows, { account: 'Emerge Savings' });
+  assert.equal(rest.length, 0);
+  assert.deepEqual(normalise({ id: 7, source: 'emerge', kind: r.kind, payload: r.payload }), [['money_accounts', { raw_id: 7, account_id: 'Emerge Savings', name: 'Savings', institution: 'Emerge', type: 'SAVINGS', balance: 47.5, currency: 'NZD', updated_at: '2026-08-02T20:53:00.000Z', source: 'emerge' }]]);
+  assert.equal(P.emergeAccount(rows, { account: 'Emerge Primary' })[0].payload.type, 'CHECKING');
+  assert.deepEqual(P.emergeAccount([], { account: 'Emerge Primary' }), []);
 });
 
 test('Dosh statements: signs, times, and moves between your own money', () => {

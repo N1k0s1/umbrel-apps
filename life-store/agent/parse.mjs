@@ -169,16 +169,32 @@ export function bankRows(rows, { account, currency, us }) {
   }).filter(Boolean);
 }
 
+const emergeCol = (r) => (...n) => { for (const k of Object.keys(r)) if (n.some((x) => k.startsWith(x)) && r[k] !== '') return r[k]; };
+const emergeDone = (col) => /completed|settled/i.test(col('state') || 'completed');
+function emergeAt(col, tz) {
+  const day = parseDay(col('transaction date')), t = String(col('transaction time') || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!day) return null;
+  const [y, m, d] = day.split('-').map(Number), hour = t ? (Number(t[1]) % 12) + (/pm/i.test(t[3]) ? 12 : 0) : 12;
+  return zoned(y, m - 1, d, hour, t ? Number(t[2]) : 0, tz);
+}
+
 /** One account's CSV from Emerge. Moves between your own accounts are marked, so they are not counted as spending. */
 export function emergeRows(rows, { account, own = [], tz = 'Pacific/Auckland' }) {
   return rows.map((r) => {
-    const col = (...n) => { for (const k of Object.keys(r)) if (n.some((x) => k.startsWith(x)) && r[k] !== '') return r[k]; };
-    const day = parseDay(col('transaction date')), amount = money(col('billing amount')), t = String(col('transaction time') || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-    if (!day || amount === null || !/completed|settled/i.test(col('state') || 'completed')) return null;
-    const [y, m, d] = day.split('-').map(Number), hour = t ? (Number(t[1]) % 12) + (/pm/i.test(t[3]) ? 12 : 0) : 12;
+    const col = emergeCol(r), day = parseDay(col('transaction date')), amount = money(col('billing amount')), at = emergeAt(col, tz);
+    if (!at || amount === null || !emergeDone(col)) return null;
     const title = col('title/payee') || '', type = col('type') || '';
-    return { kind: 'tx', id: hash([account, day, col('transaction time'), title, amount, col('bank account balance')].join('|')), payload: { account, at: zoned(y, m - 1, d, hour, t ? Number(t[2]) : 0, tz), amount, currency: col('billing currency') || 'NZD', description: [title, col('reference'), col('notes')].filter(Boolean).join(' '), merchant: title, category: col('purchase category') || type, transfer: /^(transfer|top_up)$/i.test(type) || own.some((o) => title.toLowerCase().includes(o.toLowerCase())), original: col('original currency') && `${col('original amount')} ${col('original currency')}` } };
+    return { kind: 'tx', id: hash([account, day, col('transaction time'), title, amount, col('bank account balance')].join('|')), payload: { account, at, amount, currency: col('billing currency') || 'NZD', description: [title, col('reference'), col('notes')].filter(Boolean).join(' '), merchant: title, category: col('purchase category') || type, transfer: /^(transfer|top_up)$/i.test(type) || own.some((o) => title.toLowerCase().includes(o.toLowerCase())), original: col('original currency') && `${col('original amount')} ${col('original currency')}` } };
   }).filter(Boolean);
+}
+
+/** The account itself, with its balance after the last payment in the file. It has the shape and kind of an Akahu account, so Money reads it the same way. */
+export function emergeAccount(rows, { account, tz = 'Pacific/Auckland' }) {
+  for (const r of [...rows].reverse()) {
+    const col = emergeCol(r), at = emergeAt(col, tz), balance = money(col('bank account balance'));
+    if (at && balance !== null && emergeDone(col)) return [{ kind: 'akahu/account', id: account, payload: { _id: account, name: account.replace(/^Emerge /, ''), connection: { name: 'Emerge' }, type: /saving/i.test(account) ? 'SAVINGS' : 'CHECKING', balance: { current: balance, currency: col('billing currency') || 'NZD' }, refreshed: { balance: at } } }];
+  }
+  return [];
 }
 
 const AIRPORT_TZ = { AKL: 'Pacific/Auckland', WLG: 'Pacific/Auckland', CHC: 'Pacific/Auckland', ZQN: 'Pacific/Auckland', DUD: 'Pacific/Auckland', NPE: 'Pacific/Auckland', NSN: 'Pacific/Auckland', TRG: 'Pacific/Auckland', KKE: 'Pacific/Auckland', SYD: 'Australia/Sydney', MEL: 'Australia/Melbourne', BNE: 'Australia/Brisbane', OOL: 'Australia/Brisbane', PER: 'Australia/Perth', NAN: 'Pacific/Fiji', HNL: 'Pacific/Honolulu', LAX: 'America/Los_Angeles', SFO: 'America/Los_Angeles', SEA: 'America/Los_Angeles', SAN: 'America/Los_Angeles', LAS: 'America/Los_Angeles', DEN: 'America/Denver', PHX: 'America/Phoenix', AUS: 'America/Chicago', DFW: 'America/Chicago', IAH: 'America/Chicago', ORD: 'America/Chicago', JFK: 'America/New_York', LGA: 'America/New_York', EWR: 'America/New_York', BOS: 'America/New_York', BTV: 'America/New_York', IAD: 'America/New_York', DCA: 'America/New_York', PHL: 'America/New_York', ATL: 'America/New_York', MIA: 'America/New_York', CLT: 'America/New_York', DTW: 'America/New_York', YYZ: 'America/Toronto', YUL: 'America/Toronto', YVR: 'America/Vancouver', LHR: 'Europe/London', LGW: 'Europe/London', CDG: 'Europe/Paris', AMS: 'Europe/Amsterdam', FRA: 'Europe/Berlin', SIN: 'Asia/Singapore', HKG: 'Asia/Hong_Kong', SZX: 'Asia/Shanghai', PVG: 'Asia/Shanghai', NRT: 'Asia/Tokyo', HND: 'Asia/Tokyo', ICN: 'Asia/Seoul', DXB: 'Asia/Dubai', DOH: 'Asia/Qatar' };

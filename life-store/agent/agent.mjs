@@ -593,7 +593,7 @@ const IMPORTS = {
   emerge: ['the zip of transactions from Emerge (add --own "Your Bank Name" so top-ups from yourself are not income)', async function* (p) {
     const x = await openExport(p), out = [];
     // The file without an account name repeats all the others.
-    await each(x, / - [^/]*\.csv$/i, async (t, n) => { out.push(...P.emergeRows(await csv(t), { account: `Emerge ${path.basename(n).split(' - ')[0].trim()}`, own: String(opt.own || '').split(',').map((s) => s.trim()).filter(Boolean), tz: opt.tz })); });
+    await each(x, / - [^/]*\.csv$/i, async (t, n) => { const rows = await csv(t), account = `Emerge ${path.basename(n).split(' - ')[0].trim()}`; out.push(...P.emergeRows(rows, { account, own: String(opt.own || '').split(',').map((s) => s.trim()).filter(Boolean), tz: opt.tz }), ...P.emergeAccount(rows, { account, tz: opt.tz })); });
     yield* out;
   }, 'emerge'],
   school: ['a CSV, or a saved results page from the school portal (add --type results, attendance, exams or timetable)', async function* (p) {
