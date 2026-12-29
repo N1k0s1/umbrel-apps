@@ -43,7 +43,8 @@ struct Welcome: View {
       }.frame(maxWidth: 420).padding(24)
     }.tint(.orange).preferredColorScheme(.dark).onAppear { typing = true }
   }
-  private func open() { if let u = Address.tidy(typed) { done(u) } else { wrong = true } }
+  /// After a wrong address the keyboard stays, ready to put it right.
+  private func open() { if let u = Address.tidy(typed) { done(u) } else { wrong = true; Task { typing = true } } }
 }
 
 // MARK: The pages

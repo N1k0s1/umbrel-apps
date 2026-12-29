@@ -8,6 +8,8 @@ xcrun simctl boot "$phone" || true
 "$here/../generate.sh"; echo "$(date +%T) building"
 xcodebuild -quiet -project "$here/../LifeStore.xcodeproj" -target LifeStore -sdk iphonesimulator ARCHS=arm64 SYMROOT="$work/build" OBJROOT="$work/objects" CODE_SIGNING_ALLOWED=NO build
 xcrun simctl bootstatus "$phone" >/dev/null
+# A new phone covers its keyboard with a tip about sliding, the first time.
+xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 echo "$(date +%T) the phone is on"; xcrun simctl install "$phone" "$work/build/Release-iphonesimulator/LifeStore.app"
 code=0; xcodebuild test -project "$here/Taps.xcodeproj" -scheme Taps -destination "id=$phone" -derivedDataPath "$work/taps" -resultBundlePath "$work/taps.xcresult" | grep --line-buffered -E "Waiting|Taps.swift:[0-9]+: error|Test Case|\*\* TEST|error:" || code=1
 xcrun xcresulttool export attachments --path "$work/taps.xcresult" --output-path "$work/pictures" >/dev/null
