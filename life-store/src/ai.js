@@ -15,7 +15,7 @@ const RULES = {
 - facts: lasting things about THEM a good friend would remember: family, work, school, where they live, likes, dislikes, allergies, birthday, firm plans, shared stories. Each is one short sentence that makes sense alone and names who it is about. Only what the chat clearly says. No guesses, jokes, gossip, health problems, sex, religion, politics, passwords, codes, or bank details. Usually 0 to 8. An empty list is a good answer.
 - line is the number at the start of the message it came from. day is YYYY-MM-DD when the fact has a date, otherwise "".
 - loops: things still open at the END of this chat: something I promised, they promised, or we said we would do and did not. Skip anything already done, small talk, and anything stale. title starts with a verb, such as "Send Ann the photos". who is who has to act. due is YYYY-MM-DD or "".
-- reply: needed is true only if their last message really expects an answer from me. title says what they want, in under 12 words.
+- reply: needed is true only if their last message really expects an answer from me. title says what they want, in under 12 words. Do not put the same thing in loops as well.
 - summary: who they are to me and what we mostly talk about, in 1 to 3 sentences, building on the summary so far.`,
   people: `You check a contact list built from someone's email and messages. For each entry say what it is. ${SAFE}
 - person: a real individual. business: a company, shop, team inbox or service, even with a human tone. bot: automated senders, codes, trackers, AI assistants. group: a chat or list of several people. unsure: only when the evidence really does not say.

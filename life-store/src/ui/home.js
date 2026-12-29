@@ -1,24 +1,16 @@
-import { counts, known, route } from './app.js';
-import { $, ago, api, appName, card, dateOf, dayText, drawing, el, face, fmt, guard, hm, page, plural, say, shortDate, shortDay, timeText } from './core.js';
+import { go, route } from './app.js';
+import { $, ago, api, appName, card, dateOf, dayText, drawing, el, face, fmt, guard, hm, icon, page, plural, say, shortDate, shortDay, timeText } from './core.js';
 import { eventDialog } from './events.js';
 import { withWho } from './people.js';
 import { tick } from './reminders.js';
+import { worthList } from './worth.js';
+
+const askBox = () => { const q = el('input', { type: 'search', placeholder: 'Ask anything about your life', 'aria-label': 'Ask your assistant', autocomplete: 'off' }); return el('form', { className: 'askbox', onsubmit: (ev) => { ev.preventDefault(); go(`/ask${q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ''}`); } }, q, el('button', { className: 'main', 'aria-label': 'Ask' }, icon('send'))); };
 
 export async function homePage() {
-  const [h, mail] = await Promise.all([api('home'), api('replies')]); document.title = 'Life Store';
+  const [h, worth] = await Promise.all([api('home'), api('insights')]); document.title = 'Life Store';
   const now = new Date(h.now), next = (n) => { const d = dateOf(h.today); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const called = (day) => (day === h.today ? 'Today' : day === next(-1) ? 'Yesterday' : shortDay(day)), quietSince = (day) => el('p', { className: 'soft', textContent: `Nothing has come in since ${shortDay(day)}.` });
-
-  // Needs reply. Ones already read come first, because those are the ones that get forgotten.
-  const waiting = el('ul'), all = el('a', { className: 'end', href: '/replies' });
-  const drawMail = ({ threads }) => {
-    all.textContent = threads.length > 5 ? `See all ${threads.length}` : 'Open list';
-    const act = (label, cls, body, message, w) => el('button', { className: cls, textContent: label, onclick: guard(async () => { const { id } = await api('replies/mark', { ref: w.ref, ...body() }), again = async () => { drawMail(await api('replies')); counts(); }; await again(); say(message, guard(async () => { await api('undo', { id }); await again(); say('Undone.'); })); }) });
-    const eight = () => { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(8, 0, 0, 0); return t.toISOString(); };
-    waiting.replaceChildren(...(threads.length ? [...threads].sort((a, b) => a.unread - b.unread).slice(0, 5).map((w) => el('li', { className: 'li' }, face(w.name), el('a', { className: 'g', href: w.person ? `/people/${w.person}` : '/replies' }, el('span', { className: 'cut' }, el('b', { textContent: w.name }), el('span', { className: 'small soft', textContent: `  ${ago(w.at)}${w.unread ? ', unread' : ''}` })), el('span', { className: 'cut', textContent: w.title || 'No subject' })),
-      act('Tomorrow', 'hide-small', () => ({ what: 'snooze', until: eight() }), 'Back tomorrow at 8am.', w), act('Done', '', () => ({ what: 'done' }), 'Done. It comes back if they write again.', w))) : [el('li', { className: 'empty', textContent: 'All caught up. New ones appear here by themselves.' })]));
-  };
-  drawMail(mail);
 
   // The last seven days and the next seven. A phone starts three days back, and scrolls on. Pick one to see it.
   const strip = el('div', { className: 'week', role: 'group', 'aria-label': 'Day' }), plan = el('ul', { className: 'plan' }); let more = false;
@@ -67,10 +59,10 @@ export async function homePage() {
 
   requestAnimationFrame(() => requestAnimationFrame(() => { for (const x of page.querySelectorAll('[data-to]')) x.style.strokeDashoffset = x.dataset.to; const y = page.querySelector('.heat'); if (y) y.scrollLeft = 1e4; }));
   const hour = now.getHours(), scenes = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'Background' }), drawScenes = () => scenes.replaceChildren(...[['auto', 'Auto'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']].map(([v, t]) => el('button', { textContent: t, 'aria-pressed': String(look.chosen() === v), onclick: () => { look.choose(v); drawScenes(); } }))); drawScenes();
-  return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: hour < 5 || hour >= 17 ? 'Good evening.' : hour < 12 ? 'Good morning.' : 'Good afternoon.' }), el('p', { textContent: `${fmt({ weekday: 'long', day: 'numeric', month: 'long' }).format(now)}, ${timeText(now)}` })), scenes),
-    el('div', { className: 'grid' }, card(0, 'c5', 'reply', 'Needs reply', all, waiting), card(1, 'c4', 'cal', 'Your week', null, strip, plan), card(2, 'c3', 'ring', 'Against a usual day', null, rings),
-      card(3, 'c3', 'moon', 'Sleep', s && !s.old ? (s.day === h.today ? 'Last night' : called(s.day)) : null, sleep), card(4, 'c5', 'card', 'Spending', el('a', { className: 'end', href: '/money', textContent: c && c.upto < next(-1) ? `Bank is in up to ${dayText(dateOf(c.upto))}` : 'Open' }), spending), card(5, 'c4', 'wave', 'Keep in touch', el('a', { className: 'end', href: '/touch', textContent: h.touch_due ? `${h.touch_due} due` : 'Open' }), quiet, born.length ? el('div', { className: 'foot' }, born) : ''),
-      card(6, 'c8', 'year', 'Your last 12 months', null, year), card(7, 'c4 full', 'screen', 'Screen time', m && !m.old ? `${hm(m.minutes)} ${called(m.day).toLowerCase()}` : null, use), card(8, 'c12', 'sum', 'The last 12 months in numbers', null, el('dl', { className: 'nums' }, numbers.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))))))];
+  return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: hour < 5 || hour >= 17 ? 'Good evening.' : hour < 12 ? 'Good morning.' : 'Good afternoon.' }), el('p', { textContent: `${fmt({ weekday: 'long', day: 'numeric', month: 'long' }).format(now)}, ${timeText(now)}` })), el('div', { className: 'homeside' }, askBox(), scenes)),
+    el('div', { className: 'grid' }, card(0, 'c8', 'spark', 'Worth doing', el('a', { className: 'end', href: '/replies', textContent: 'All email' }), worthList(worth)), card(1, 'c4', 'cal', 'Your week', null, strip, plan), card(2, 'c3', 'ring', 'Against a usual day', null, rings),
+      card(3, 'c3', 'moon', 'Sleep', s && !s.old ? (s.day === h.today ? 'Last night' : called(s.day)) : null, sleep), card(4, 'c6', 'card', 'Spending', el('a', { className: 'end', href: '/money', textContent: c && c.upto < next(-1) ? `Bank is in up to ${dayText(dateOf(c.upto))}` : 'Open' }), spending), card(5, 'c4 full', 'wave', 'Keep in touch', el('a', { className: 'end', href: '/touch', textContent: h.touch_due ? `${h.touch_due} due` : 'Open' }), quiet, born.length ? el('div', { className: 'foot' }, born) : ''),
+      card(6, 'c8', 'year', 'Your last 12 months', null, year), card(7, 'c4 full', 'screen', 'Screen time', m && !m.old ? `${hm(m.minutes)} ${called(m.day).toLowerCase()}` : null, use), card(8, 'c8', 'sum', 'The last 12 months in numbers', null, el('dl', { className: 'nums' }, numbers.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))))))];
 }
 
 // Coming back to a tab left open since this morning should not show this morning.
