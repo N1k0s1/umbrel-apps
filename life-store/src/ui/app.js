@@ -11,6 +11,7 @@ import { matchesPage, peoplePage, view } from './people.js';
 import { personPage } from './person.js';
 import { remindersPage } from './reminders.js';
 import { touchPage } from './touch.js';
+import { daysPage } from './days.js';
 
 export const go = (path, replace) => { history[replace ? 'replaceState' : 'pushState'](null, '', path); return route(); };
 
@@ -27,9 +28,9 @@ export async function route() {
   const mine = ++turn, path = location.pathname, person = path.match(/^\/people\/(\d+)$/);
   if ($('dialog').open) $('dialog').close();
   $('nav').hidden = false;
-  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', path.startsWith('/' + a.dataset.nav) || (path === '/' && a.dataset.nav === 'home') || (a.dataset.nav === 'more' && ['/money', '/search', '/journal', '/knowledge'].includes(path)) || (a.dataset.nav === 'reminders' && path === '/replies') || (a.dataset.nav === 'people' && ['/touch', '/matches', '/events'].includes(path)));
+  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', path.startsWith('/' + a.dataset.nav) || (['/', '/days'].includes(path) && a.dataset.nav === 'home') || (a.dataset.nav === 'more' && ['/money', '/search', '/journal', '/knowledge'].includes(path)) || (a.dataset.nav === 'reminders' && path === '/replies') || (a.dataset.nav === 'people' && ['/touch', '/matches', '/events'].includes(path)));
   const bar = setTimeout(() => { if (mine === turn) document.body.classList.add('busy'); }, 90);
-  try { const show = await (person ? personPage(person[1]) : path === '/matches' ? matchesPage() : path === '/replies' ? repliesPage() : path === '/search' ? searchPage() : path === '/reminders' ? remindersPage() : path === '/touch' ? touchPage() : path === '/events' ? eventsPage() : path === '/money' ? moneyPage() : path === '/more' ? morePage() : path === '/journal' ? journalPage() : path.startsWith('/knowledge') ? knowledgePage() : path === '/ask' ? askPage() : path === '/people' ? peoplePage() : homePage()); if (mine === turn) { page.replaceChildren(...show); page.focus({ preventScroll: true }); if (path !== '/people') scrollTo(0, 0); counts(); } } catch (e) { if (mine === turn && !$('nav').hidden) page.replaceChildren(el('div', { className: 'panel empty' }, el('p', { textContent: e.message }), el('a', { className: 'button', href: '/', textContent: 'Back to Home' }))); }
+  try { const show = await (person ? personPage(person[1]) : path === '/matches' ? matchesPage() : path === '/replies' ? repliesPage() : path === '/search' ? searchPage() : path === '/reminders' ? remindersPage() : path === '/touch' ? touchPage() : path === '/events' ? eventsPage() : path === '/money' ? moneyPage() : path === '/more' ? morePage() : path === '/journal' ? journalPage() : path.startsWith('/knowledge') ? knowledgePage() : path === '/ask' ? askPage() : path === '/days' ? daysPage() : path === '/people' ? peoplePage() : homePage()); if (mine === turn) { page.replaceChildren(...show); page.focus({ preventScroll: true }); if (path !== '/people') scrollTo(0, 0); counts(); } } catch (e) { if (mine === turn && !$('nav').hidden) page.replaceChildren(el('div', { className: 'panel empty' }, el('p', { textContent: e.message }), el('a', { className: 'button', href: '/', textContent: 'Back to Home' }))); }
   finally { clearTimeout(bar); if (mine === turn) document.body.classList.remove('busy'); }
 }
 

@@ -30,7 +30,7 @@ export function momentDialog(m, again) {
 }
 
 export async function eventsPage() {
-  const at = { when: 'past', person: null, all: false, q: '' }, box = el('div'), whenBox = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'When' }), q = el('input', { type: 'search', placeholder: 'Search events', 'aria-label': 'Search events' }), whoBox = el('span'), all = el('input', { type: 'checkbox' }); let wait, asked = 0;
+  const at = { when: new URLSearchParams(location.search).get('when') === 'coming' ? 'coming' : 'past', person: null, all: false, q: '' }, box = el('div'), whenBox = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'When' }), q = el('input', { type: 'search', placeholder: 'Search events', 'aria-label': 'Search events' }), whoBox = el('span'), all = el('input', { type: 'checkbox' }); let wait, asked = 0;
   const load = async () => {
     const n = ++asked; whenBox.replaceChildren(...[['past', 'Past'], ['coming', 'Coming up']].map(([k, t]) => el('button', { textContent: t, 'aria-pressed': String(k === at.when), onclick: guard(async () => { at.when = k; await load(); }) })));
     whoBox.replaceChildren(el('button', { className: 'button', textContent: at.person ? `With ${at.person.name} \u00d7` : 'With anyone', onclick: guard(async () => { if (at.person) { at.person = null; await load(); } else choosePerson('Events with', null, async (p) => { $('dialog').close(); at.person = p; await load(); }); }) }));

@@ -1,4 +1,5 @@
 import ask from './ask.js';
+import days from './days.js';
 import journal from './journal.js';
 import knowledge from './knowledge.js';
 import ledger from './ledger.js';
@@ -9,4 +10,4 @@ import ledger from './ledger.js';
  *   make(ctx) -> { api: {'GET /api/x': async (body, url) => ...}, raw: {'POST /api/file': async (req, res, url) => ...}, ingest, daily: async () => ... }
  * Migrations run in this order after the ones in schema.js. A released list only ever grows at the end.
  */
-export const FEATURES = [ledger, journal, knowledge, ask];
+export const FEATURES = [ledger, journal, knowledge, ask, days];

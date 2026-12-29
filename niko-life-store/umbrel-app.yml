@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Life Store is now called Sauron. Your data, password and address stay the same. On Money, tap a name to open that person, or an amount to change it.
+  Life Store is now called Sauron. Your data, password and address stay the same. Every card on Home opens: sleep, steps, screen time, coding, messages and more now have pages for the week, the month and the year. On Money, tap a name to open that person, or an amount to change it.
 dependencies: []
 path: ""
 defaultUsername: ""

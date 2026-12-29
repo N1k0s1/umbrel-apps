@@ -1,3 +1,5 @@
+import { APPS, cutShort } from './features/days.js';
+
 /**
  * What the Home page shows. Everything here is collected already, so it is useful with nothing typed in.
  * Sources stop and start, so every figure says which day it is from instead of standing in for today.
@@ -5,9 +7,6 @@
 
 /** Shared calendars are full of when other people are free. Those are not things the owner is doing. */
 const AVAILABILITY = /^(free|busy|ooo|out of office|(un|not )?available)\s*([-:(\u2013\u2014]|$)|[-:\u2013\u2014]\s*(free|busy|ooo|out of office|(un|not )?available)\s*$/i;
-
-/** App names as macOS reports them, where that is not what anyone calls them. */
-const APPS = { MobileSMS: 'Messages', Claudefordesktop: 'Claude', Dockerdesktop: 'Docker', CanvaDesktop: 'Canva', ScreenContinuity: 'iPhone Mirroring', 'T3 Code (Beta)': 'T3 Code', Browser: 'Arc', VSCode: 'VS Code' };
 
 const add = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
@@ -17,12 +16,11 @@ export function makeHome(db, { reminders, touch, moments }) {
   async function get(now = new Date()) {
     const at = now.toISOString();
     const [{ tz, today, hour }] = await db.q("SELECT tz, to_char($1::timestamptz AT TIME ZONE tz, 'YYYY-MM-DD') AS today, extract(hour FROM $1::timestamptz AT TIME ZONE tz)::int AS hour FROM (SELECT life.tz_at($1::timestamptz) AS tz) z", [at]);
-    const [events, todo, days, [seen], keep, dated, [met], [money]] = await Promise.all([
+    const [events, todo, days, keep, dated, [met], [money]] = await Promise.all([
       db.q(`SELECT raw_id AS ref, at, end_at, title, url, area, coalesce((meta->>'all_day')::boolean, false) AS all_day, meta->>'rsvp' AS rsvp, life.local_day(at)::text AS "from", life.local_day(greatest(at, coalesce(end_at, at) - interval '1 second'))::text AS "to"
         FROM life.items WHERE kind = 'event' AND at > $1::timestamptz - interval '32 days' AND at < $1::timestamptz + interval '8 days' AND coalesce(end_at, at) > $1::timestamptz - interval '9 days' ORDER BY at, end_at DESC NULLS LAST, raw_id`, [at]),
       reminders.list({ now }),
       db.q(`SELECT day, messages, steps, sleep_hours, sleep_start, sleep_end, screen_minutes, top_apps, coding_minutes, spent, emails_sent, commits FROM life.days WHERE day > $1::date - 365 AND day <= $1::date ORDER BY day`, [today]),
-      db.q("SELECT max(at) AS steps FROM life.health_samples WHERE metric = 'step_count' AND at <= $1", [at]),
       touch.list({ now }),
       db.q("SELECT id, name, birthday FROM life.people WHERE birthday ~ '-[0-9]{2}-[0-9]{2}$'"),
       db.q("SELECT count(DISTINCT person_id) AS n FROM life.person_items WHERE at > $1::timestamptz - interval '365 days' AND at <= $1 AND kind <> 'event'", [at]),
@@ -37,9 +35,7 @@ export function makeHome(db, { reminders, touch, moments }) {
       if (!had) one.set(key, e); else if (e.rsvp && e.rsvp !== 'needsAction') had.rsvp = e.rsvp;
     }
 
-    // The day of the newest step count is only part of a day, unless it is today or the evening was reached.
-    const local = (d) => d && Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' }).formatToParts(d).map((x) => [x.type, x.value]));
-    const s = local(seen.steps), part = s && +s.hour < 20 && `${s.year}-${s.month}-${s.day}` !== today ? `${s.year}-${s.month}-${s.day}` : null;
+    const part = await cutShort(db, at, today);
     if (part) for (const d of days) if (d.day >= part && d.day !== today) d.steps = null;
 
     const early = hour < 5, last = add(today, -LATELY); // just after midnight, today has nothing in it yet
