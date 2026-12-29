@@ -74,7 +74,7 @@ export function makeHome(db) {
       now: at, tz, today, hour,
       events: [...one.values()].filter((e) => e.rsvp !== 'declined').map(({ rsvp, ...e }) => e),
       reminders: reminders.filter((r) => r.day <= week).sort((a, b) => a.due - b.due),
-      metrics, days: days.filter((d) => d.messages || d.steps !== null || d.sleep_hours !== null).map((d) => [d.day, d.messages || 0, d.steps === null ? null : Math.round(d.steps), d.sleep_hours === null ? null : Math.round(d.sleep_hours * 100) / 100]),
+      metrics, days: days.filter((d) => d.messages || d.commits || d.spent || d.steps !== null || d.sleep_hours !== null).map((d) => [d.day, d.messages || 0, d.steps === null ? null : Math.round(d.steps), d.sleep_hours === null ? null : Math.round(d.sleep_hours * 100) / 100, d.spent || 0, d.commits || 0]),
       sleep: slept ? { day: slept.day, old: slept.day < last, hours: slept.sleep_hours, start: slept.sleep_start, end: slept.sleep_end, usual: metrics.find((m) => m.key === 'sleep')?.usual ?? null } : null,
       spending: paid ? { currency: money?.value || 'NZD', days: spend, week: sum(spend.slice(7)), before: sum(spend.slice(0, 7)), upto: paid.day } : null,
       screen: screen ? { day: screen.day, old: screen.day < last, minutes: screen.screen_minutes, apps: Object.entries(apps).filter(([, m]) => m >= 1).sort((a, b) => b[1] - a[1]).slice(0, 5) } : null,

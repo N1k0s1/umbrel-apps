@@ -54,7 +54,7 @@ test('each measure is compared with a usual day, and says which day it is from',
   assert.equal(h.sleep.hours, 6);
   assert.deepEqual(h.screen.apps, [['Messages', 35], ['Claude', 30]]);
   assert.deepEqual([h.spending.week, h.spending.before], [60, 130], 'today counts, so six of the cheap days are in this week');
-  assert.equal(h.days.at(-1)[0], back(0)); assert.equal(h.totals.messages, 203);
+  assert.deepEqual(h.days.at(-1), [back(0), 3, 5000, null, 0, 0]); assert.equal(h.days.at(-2)[4], 10); assert.equal(h.totals.messages, 203);
 });
 
 test('a day the phone stopped halfway through is not shown as a real count', async () => {
