@@ -85,3 +85,19 @@ test('removing a connection can keep or delete its data', async () => {
   assert.equal((await admin('connections/remove', { id, delete_data: true })).removed, 1);
   assert.equal((await t.db.q("SELECT count(*) n FROM life.items WHERE source = 'good'"))[0].n, 0);
 });
+
+test('a reminder goes from the page to the Mac and back, and undo works through the same address', async () => {
+  const device = (body, token = tokens.ingest) => post('/ingest/v1/reminders', { device: 'mac', ...body }, { authorization: `Bearer ${token}` });
+  const list = () => fetch(base + '/api/reminders', { headers: { cookie } }).then((r) => r.json());
+  assert.equal((await device({}, tokens.read)).status, 401);
+  assert.equal((await fetch(base + '/api/reminders')).status, 401);
+  const { key, id } = await admin('reminders/add', { title: 'Post the parcel' });
+  assert.deepEqual((await list()).reminders.map((r) => [r.key, r.waiting]), [[key, true]]);
+  assert.equal((await admin('undo', { id })).ok, true);
+  assert.deepEqual((await list()).reminders, []);
+  await admin('reminders/add', { title: 'Post the letter' });
+  const { changes: [c] } = await (await device({ reminders: [] })).json();
+  await device({ reminders: [{ id: 'x1', title: c.fields.title, list: 'Life Store', done: false }], results: [{ id: c.id, status: 'done', reminder: 'x1' }] });
+  await admin('reminders/change', { key: 'x1', patch: { done: true } });
+  assert.deepEqual((await list()).reminders, []);
+});

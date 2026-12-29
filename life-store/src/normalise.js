@@ -111,9 +111,10 @@ const contact = (kind) => (p) => [item(kind, {
   people: people(p.name, p.company), url: p.url, meta: { company: p.company, role: p.role, emails: p.emails, phones: p.phones, birthday: p.birthday },
 })];
 
-const reminder = (p) => [item('reminder', {
-  at: iso(p.done_at || p.due || p.created), title: p.title, body: p.note, meta: { list: p.list, due: p.due, done: !!p.done, done_at: p.done_at },
-})];
+/** One deleted before it was ticked is gone. One that was ticked first still happened, so it stays. */
+const reminder = (p) => (p.deleted && !p.done ? [] : [item('reminder', {
+  at: iso(p.done_at || p.due || p.created), title: p.title, body: p.note, meta: { list: p.list, due: p.due, done: !!p.done, done_at: p.done_at, repeats: p.repeats },
+})]);
 
 const photo = (p) => [item('photo', {
   at: iso(p.at), title: p.video ? 'Video' : 'Photo', body: p.place || null,

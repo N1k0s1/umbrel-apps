@@ -182,4 +182,16 @@ CREATE TABLE mine.senders (
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
 CREATE UNIQUE INDEX ON mine.senders (key) WHERE deleted_at IS NULL;
 `,
+  `
+CREATE TABLE mine.reminders (
+  id bigserial PRIMARY KEY, ext_id text, person_id bigint REFERENCES mine.people, page text,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.reminders (ext_id);
+CREATE TABLE mine.outbox (
+  id bigserial PRIMARY KEY, reminder_id bigint NOT NULL REFERENCES mine.reminders, op text NOT NULL, fields jsonb NOT NULL, was jsonb NOT NULL DEFAULT '{}',
+  status text NOT NULL DEFAULT 'waiting', error text, device text, taken_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE INDEX ON mine.outbox (reminder_id);
+CREATE INDEX ON mine.outbox (status, updated_at);
+`,
 ];

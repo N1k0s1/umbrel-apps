@@ -36,16 +36,19 @@ iPhone, /ingest/v1/health    ─┘   (as received)                (rebuildable)
 
 - `core` is private: raw records, encrypted sign-ins, token hashes, sync state. The read-only role cannot see it.
 - `mine` is what the owner typed: people, notes, details, relationships and decisions about who is who. It cannot be rebuilt, so never clear it. Every change goes through `src/edits.js`, which records it in `mine.history` so it can be undone.
+- **Apple Reminders is the real list, and works both ways.** `agent/reminders` is a small Mac app that sends every reminder it can see to `POST /ingest/v1/reminders` and gets back the changes to make. What the owner does here waits in `mine.outbox` (one change per reminder at a time) and shows as if it were made. `src/reminders.js` has the rules. It is separate from the agent because macOS ties permissions to an exact build, so changing the agent's app would lose its Full Disk Access.
 - `life.links` says which address or number each email, message, call and meeting is with. `src/people.js` matches those to people after each sync. It only fills gaps: it never moves an address the owner placed and never merges two people by itself.
 - `life` is what questions run against. `life.items` holds everything with text. `life.days` has one row per local day. `life.timeline` is everything in order.
 
 ## Common jobs
 
 - **Write someone out for an assistant:** `GET /api/write?person=<id>&days=90`, with days=0 for everything. `GET /api/find?q=` searches, and takes `person` and `kind`. `GET /api/replies` lists email waiting for an answer.
+- **Reminders:** `GET /api/reminders` takes `show=done` and `person`, and says when the Mac was last heard from and what went wrong. `POST /api/reminders/add` `{title, note?, due?, person?, page?}` and `/change` `{key, patch: {title?, note?, due?, done?}}`. A due date is a day, or a time with its time zone. `POST /api/undo` works on both.
 - **Ask about people:** `life.people` has one row per person with when they last talked. `life.person_items` joins people to records by `raw_id`. `life.person_notes` has what the owner wrote about them.
 
 - **A source is failing:** `GET /api/status`, then `GET /api/runs?source=...`. "Sign-in expired" means the owner has to sign in again. Google sign-ins that end after 7 days mean the Google Cloud app is still in "Testing".
 - **The Mac sources are stale:** the Mac was off, or macOS removed Full Disk Access. On the Mac, run `node agent.mjs status` from `~/Library/Application Support/LifeStore`.
+- **Reminders are not moving:** on the Mac, read `~/Library/Logs/life-store-reminders.log`. No access means Privacy and Security, Reminders. `agent/reminders/install.sh` installs or updates it, and macOS asks again when the app changed.
 - **Change how something is stored:** edit `src/normalise.js`, add a test, ship it, then `POST /api/rebuild`. Nothing needs fetching again.
 - **Add a source:** write `{id, name, fields, every, async sync(ctx)}` in `src/connectors`, using `ctx.put(records)`, `ctx.saveState(state)` and `ctx.signal`. A record is `{kind, id, payload}`. Reuse an existing kind from `normalise.js` if one fits. Connectors must only read.
 

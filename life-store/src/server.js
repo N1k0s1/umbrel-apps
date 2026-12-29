@@ -14,6 +14,7 @@ import { makeFind } from './find.js';
 import { makeHome } from './home.js';
 import { makePeople } from './people.js';
 import { makeQueries } from './query.js';
+import { makeReminders } from './reminders.js';
 import { makeReplies } from './replies.js';
 import { makeScheduler } from './scheduler.js';
 import { makeStore } from './store.js';
@@ -41,7 +42,7 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), find = makeFind(db, people), home = makeHome(db);
+  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), find = makeFind(db, people), home = makeHome(db);
   const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
@@ -92,6 +93,9 @@ export async function createApp(config, deps = {}) {
     'GET /api/replies': async (_, url) => { const p = ask(url); return replies.list({ person: p('person') && need(p('person'), 'person'), area: p('area') }); },
     'POST /api/replies/mark': async (b) => done(await replies.mark(need(b.ref, 'ref'), b.what, b.until)),
     'POST /api/replies/never': async (b) => done(await replies.never(need(b.ref, 'ref'))),
+    'GET /api/reminders': async (_, url) => { const p = ask(url); return reminders.list({ show: p('show'), person: p('person') && need(p('person'), 'person') }); },
+    'POST /api/reminders/add': async (b) => reminders.add({ ...b, person: b.person ? need(b.person, 'person') : null }),
+    'POST /api/reminders/change': async (b) => done(await reminders.change(String(b.key ?? ''), b.patch)),
     'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
     'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length }),
@@ -104,7 +108,7 @@ export async function createApp(config, deps = {}) {
     'POST /api/people/relate': async (b) => (b.remove ? done(await people.unrelate(need(b.remove))) : { relationship: await people.relate(need(b.person, 'person'), need(b.other, 'other'), b.type) }),
     'POST /api/people/address': async (b) => done(b.move ? await people.moveIdentity(need(b.move), b.to === 'new' ? 'new' : b.to ? need(b.to, 'to') : null) : await people.addIdentity(need(b.person, 'person'), b.value)),
     'POST /api/people/merge': async (b) => done(await people.merge(need(b.keep, 'keep'), need(b.other, 'other'))),
-    'POST /api/undo': async (b) => people.undo(need(b.id)),
+    'POST /api/undo': async (b) => await reminders.undo(need(b.id)) || people.undo(need(b.id)),
     'GET /api/status': async () => ({
       sources: await queries.status(), running: scheduler.running(),
       connections: await db.q('SELECT id, source, label, area, config, enabled, created_at FROM core.connections ORDER BY source, label'),
@@ -205,6 +209,8 @@ export async function createApp(config, deps = {}) {
       await store.feedResult(b.source, b.account, { ok: b.ok !== false, error: b.error, notice: b.notice, everyMin: b.every_min || 60, live: b.live !== false });
       return { ok: true };
     },
+    // What a device with access to Apple Reminders sends, and the changes it gets back to make.
+    'POST /ingest/v1/reminders': async (b) => { const r = await reminders.sync(b); if (r.changed) scheduler.markDirty(); return r; },
     // The format of the Health Auto Export iPhone app.
     'POST /ingest/v1/health': async (b) => {
       const root = b.data || b;
