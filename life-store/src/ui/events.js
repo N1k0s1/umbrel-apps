@@ -1,3 +1,4 @@
+import { go } from './app.js';
 import { $, api, appName, ask, cancel, dateOf, el, fmt, fullDay, guard, icon, isoDay, say, timeText, undoing } from './core.js';
 import { choosePerson, peopleTabs, whoPicker, withWho } from './people.js';
 import { remind } from './reminders.js';
@@ -6,9 +7,9 @@ export const eventDay = (e) => e.day ? dateOf(e.day) : new Date(e.at);
 
 /** One thing that happened. me is whose page it is on, so they are not listed again. */
 export function momentRow(e, again, { dated } = {}) {
-  const own = e.kind === 'moment' || e.moment, d = eventDay(e), often = e.repeats ? `${e.repeats}${e.count > 1 ? `, ${e.count} so far` : ''}` : e.count > 1 ? `${e.count} times this month` : '';
-  return el('li', { className: 'moment' }, dated && el('span', { className: 'mdate' }, el('b', { textContent: fmt({ day: 'numeric', month: 'short' }).format(d) }), el('span', { className: 'small soft', textContent: fmt({ weekday: 'short' }).format(d) })), el('span', { className: 'dot' + (own ? ' own' : '') }, icon(own ? 'spark' : e.kind === 'meeting' ? 'doc' : 'cal')),
-    el('div', { className: 'g' }, el('button', { className: 'mtitle', textContent: e.title || 'No title', onclick: guard(() => (own ? momentDialog({ ...e, id: e.moment || e.id }, again) : eventDialog(e.ref, again))) }), el('span', { className: 'small soft' }, [!dated && fmt({ weekday: 'short', day: 'numeric', month: 'short' }).format(d), !own && !e.all_day && timeText(e.at), often, own && e.place].filter(Boolean).join(' \u00b7 ')), withWho(e.people)));
+  const page = e.kind === 'journal', own = page || e.kind === 'moment' || e.moment, d = eventDay(e), often = e.repeats ? `${e.repeats}${e.count > 1 ? `, ${e.count} so far` : ''}` : e.count > 1 ? `${e.count} times this month` : '';
+  return el('li', { className: 'moment' }, dated && el('span', { className: 'mdate' }, el('b', { textContent: fmt({ day: 'numeric', month: 'short' }).format(d) }), el('span', { className: 'small soft', textContent: fmt({ weekday: 'short' }).format(d) })), el('span', { className: 'dot' + (own ? ' own' : '') }, icon(page ? 'book' : own ? 'spark' : e.kind === 'meeting' ? 'doc' : 'cal')),
+    el('div', { className: 'g' }, el('button', { className: 'mtitle', textContent: e.title || 'No title', onclick: guard(() => (page ? go(`/journal?day=${e.day}`) : own ? momentDialog({ ...e, id: e.moment || e.id }, again) : eventDialog(e.ref, again))) }), el('span', { className: 'small soft' }, [!dated && fmt({ weekday: 'short', day: 'numeric', month: 'short' }).format(d), !own && !e.all_day && timeText(e.at), often, own && e.place].filter(Boolean).join(' \u00b7 ')), withWho(e.people)));
 }
 
 export async function eventDialog(ref, again = async () => {}) {

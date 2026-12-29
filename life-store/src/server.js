@@ -14,6 +14,8 @@ import { makeInsights } from './insights.js';
 import { makeMcp } from './mcp.js';
 import { makeFind } from './find.js';
 import { FEATURES } from './features/index.js';
+import { forPerson as journalOf, search as searchJournal } from './features/journal.js';
+import { search as searchKnowledge } from './features/knowledge.js';
 import { makeHome } from './home.js';
 import { makePeople } from './people.js';
 import { makeMoney } from './money.js';
@@ -109,7 +111,7 @@ export async function createApp(config, deps = {}) {
     'POST /api/touch/snooze': async (b) => done(await touch.snooze(need(b.person, 'person'), b.until)),
     'GET /api/events': async (_, url) => { const p = ask(url); return moments.list({ when: p('when'), person: p('person') && need(p('person'), 'person'), q: p('q'), all: p('all') === '1', offset: p('offset') }); },
     'GET /api/areas': async () => people.areaNames(),
-    'GET /api/story': async (_, url) => moments.story(need(ask(url)('id'))),
+    'GET /api/story': async (_, url) => { const id = need(ask(url)('id')), [story, journal] = await Promise.all([moments.story(id), journalOf(db, id)]); return { ...story, journal }; },
     'GET /api/event': async (_, url) => moments.event(need(ask(url)('ref'), 'ref')),
     'POST /api/event/people': async (b) => done(b.remove ? await moments.leave(need(b.remove, 'remove')) : await moments.join({ ref: need(b.ref, 'ref'), person: need(b.person, 'person') })),
     'POST /api/moment': async (b) => (b.remove ? done(await moments.remove(need(b.remove, 'remove'))) : moments.save({ ...b, id: b.id ? need(b.id) : undefined, people: b.people?.map((p) => need(p, 'people')) })),
@@ -125,7 +127,7 @@ export async function createApp(config, deps = {}) {
     'POST /api/money/leave-out': async (b) => done(await money.leaveOut({ ref: need(b.ref, 'ref'), on: b.on !== false })),
     'POST /api/money/budget': async (b) => done(await money.budget({ category: b.category, amount: b.amount ?? null })),
     'POST /api/money/account': async (b) => done(await money.account({ account: b.account, on: b.on, kind: b.kind })),
-    'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
+    'GET /api/find': async (_, url) => { const p = ask(url), q = p('q'), whole = q && !p('kind') && !p('person'), [days, pages] = whole ? await Promise.all([searchJournal(db, q), searchKnowledge(db, q)]) : [[], []]; return { days, pages, ...await find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }) }; },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
     'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => (x.needs === null ? !x.unread : x.needs)).length, matches: (await people.matches()).length, reminders: await reminders.due() }),
     'GET /api/matches': async () => people.matches(),
