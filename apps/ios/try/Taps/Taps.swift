@@ -15,8 +15,10 @@ final class Taps: XCTestCase {
     XCTAssert(address.waitForExistence(timeout: 60), "asks for the address"); shot("1 first open")
     address.tap(); address.typeText("not an address\n")
     XCTAssert(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'does not look like'")).firstMatch.waitForExistence(timeout: 10), "says a wrong address is wrong"); shot("2 wrong address")
-    address.tap(); address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "127.0.0.1:9\n")
-    XCTAssert(app.staticTexts["Is Tailscale on?"].waitForExistence(timeout: 60), "says when nothing answers"); shot("3 out of reach")
+    address.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap() // after the last letter, so deleting takes all of it
+    address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "127.0.0.1:9")
+    XCTAssertEqual(address.value as? String, "127.0.0.1:9"); address.typeText("\n")
+    XCTAssert(app.staticTexts["Is Tailscale on?"].waitForExistence(timeout: 30), "says when nothing answers"); shot("3 out of reach")
     app.buttons["Change address"].tap()
     XCTAssert(address.waitForExistence(timeout: 10)); address.tap(); address.typeText("127.0.0.1:18099\n")
 

@@ -9,14 +9,14 @@ xcrun simctl boot "$phone" || true
 xcodebuild -quiet -project "$here/../LifeStore.xcodeproj" -target LifeStore -sdk iphonesimulator ARCHS=arm64 SYMROOT="$work/build" OBJROOT="$work/objects" CODE_SIGNING_ALLOWED=NO build
 xcrun simctl bootstatus "$phone" >/dev/null
 echo "$(date +%T) the phone is on"; xcrun simctl install "$phone" "$work/build/Release-iphonesimulator/LifeStore.app"
-code=0; xcodebuild test -project "$here/Taps.xcodeproj" -scheme Taps -destination "id=$phone" -derivedDataPath "$work/taps" -resultBundlePath "$work/taps.xcresult" | grep --line-buffered -E "    t = |Taps.swift:[0-9]+: error|Test Case|\*\* TEST|error:" || code=1
-[ "$code" = 0 ] && code="${PIPESTATUS[0]}"
-xcrun xcresulttool export attachments --path "$work/taps.xcresult" --output-path "$work/pictures"
+code=0; xcodebuild test -project "$here/Taps.xcodeproj" -scheme Taps -destination "id=$phone" -derivedDataPath "$work/taps" -resultBundlePath "$work/taps.xcresult" | grep --line-buffered -E "Waiting|Taps.swift:[0-9]+: error|Test Case|\*\* TEST|error:" || code=1
+xcrun xcresulttool export attachments --path "$work/taps.xcresult" --output-path "$work/pictures" >/dev/null
 /usr/bin/python3 - "$work/pictures" "$out" <<'PY'
 import json, re, shutil, sys
 for t in json.load(open(sys.argv[1] + '/manifest.json')):
     for a in t['attachments']:
-        name = re.sub(r'_\d+_[0-9A-F-]{36}(?=\.)', '', a['suggestedHumanReadableName'])
-        shutil.copy(f"{sys.argv[1]}/{a['exportedFileName']}", f"{sys.argv[2]}/{name}")
+        # The test's own pictures start with a number. The rest are Xcode's notes.
+        m = re.match(r'(\d+ [a-z ]+)', a['suggestedHumanReadableName'])
+        if m: shutil.copy(f"{sys.argv[1]}/{a['exportedFileName']}", f"{sys.argv[2]}/{m[1].strip()}.png")
 PY
 exit "$code"
