@@ -194,4 +194,10 @@ CREATE TABLE mine.outbox (
 CREATE INDEX ON mine.outbox (reminder_id);
 CREATE INDEX ON mine.outbox (status, updated_at);
 `,
+  `
+CREATE TABLE mine.rhythms (
+  id bigserial PRIMARY KEY, person_id bigint NOT NULL REFERENCES mine.people, every_days int NOT NULL, snoozed_until timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.rhythms (person_id) WHERE deleted_at IS NULL;
+`,
 ];

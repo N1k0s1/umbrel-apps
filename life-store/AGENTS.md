@@ -44,6 +44,7 @@ iPhone, /ingest/v1/health    ─┘   (as received)                (rebuildable)
 
 - **Write someone out for an assistant:** `GET /api/write?person=<id>&days=90`, with days=0 for everything. `GET /api/find?q=` searches, and takes `person` and `kind`. `GET /api/replies` lists email waiting for an answer.
 - **Reminders:** `GET /api/reminders` takes `show=done` and `person`, and says when the Mac was last heard from and what went wrong. `POST /api/reminders/add` `{title, note?, due?, person?, page?}` and `/change` `{key, patch: {title?, note?, due?, done?}}`. A due date is a day, or a time with its time zone. `POST /api/undo` works on both.
+- **Keep in touch:** `GET /api/touch` gives everyone with a rhythm, who is due, and suggestions. `POST /api/touch/set` `{person, every}` takes 7, 14, 30, 90, 180 or 365 days, `"never"` to stop suggesting someone, or null to clear it. `/snooze` takes `{person, until}`.
 - **Ask about people:** `life.people` has one row per person with when they last talked. `life.person_items` joins people to records by `raw_id`. `life.person_notes` has what the owner wrote about them.
 
 - **A source is failing:** `GET /api/status`, then `GET /api/runs?source=...`. "Sign-in expired" means the owner has to sign in again. Google sign-ins that end after 7 days mean the Google Cloud app is still in "Testing".

@@ -18,6 +18,7 @@ import { makeReminders } from './reminders.js';
 import { makeReplies } from './replies.js';
 import { makeScheduler } from './scheduler.js';
 import { makeStore } from './store.js';
+import { makeTouch } from './touch.js';
 import { setZones } from './util.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -42,7 +43,7 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), find = makeFind(db, people), home = makeHome(db);
+  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), home = makeHome(db);
   const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
@@ -96,6 +97,9 @@ export async function createApp(config, deps = {}) {
     'GET /api/reminders': async (_, url) => { const p = ask(url); return reminders.list({ show: p('show'), person: p('person') && need(p('person'), 'person') }); },
     'POST /api/reminders/add': async (b) => reminders.add({ ...b, person: b.person ? need(b.person, 'person') : null }),
     'POST /api/reminders/change': async (b) => done(await reminders.change(String(b.key ?? ''), b.patch)),
+    'GET /api/touch': async (_, url) => { const p = ask(url)('person'); return touch.list({ person: p && need(p, 'person') }); },
+    'POST /api/touch/set': async (b) => done(await touch.set(need(b.person, 'person'), b.every ?? null)),
+    'POST /api/touch/snooze': async (b) => done(await touch.snooze(need(b.person, 'person'), b.until)),
     'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
     'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length }),

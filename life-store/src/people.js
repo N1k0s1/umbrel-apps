@@ -259,6 +259,8 @@ export function makePeople(db, edits) {
     const a = await load(keep), b = await load(other);
     w.about(keep, other);
     for (const t of ['identities', 'notes', 'fields']) for (const r of await w.q(`SELECT id FROM mine.${t} WHERE person_id = $1 AND deleted_at IS NULL`, [other])) await w.update(t, r.id, { person_id: keep });
+    const rhythms = await w.q('SELECT id, person_id FROM mine.rhythms WHERE person_id IN ($1, $2) AND deleted_at IS NULL', [keep, other]), theirs = rhythms.find((r) => r.person_id === Number(other));
+    if (theirs) await (rhythms.length > 1 ? w.remove('rhythms', theirs.id) : w.update('rhythms', theirs.id, { person_id: keep }));
     for (const r of await w.q('SELECT id, person_id, other_id FROM mine.relationships WHERE $1 IN (person_id, other_id) AND deleted_at IS NULL', [other])) {
       const [x, y] = [r.person_id, r.other_id].map((p) => (p === Number(other) ? Number(keep) : p));
       await (x === y ? w.remove('relationships', r.id) : w.update('relationships', r.id, { person_id: x, other_id: y }));

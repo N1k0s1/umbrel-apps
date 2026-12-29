@@ -2,7 +2,7 @@
  * Every change the owner makes goes through edit(), which keeps the rows as they were before and after.
  * That is what makes undo possible. Nothing here deletes a row: removing sets deleted_at.
  */
-const TABLES = new Set(['people', 'identities', 'notes', 'fields', 'relationships', 'matches', 'threads', 'senders', 'outbox']);
+const TABLES = new Set(['people', 'identities', 'notes', 'fields', 'relationships', 'matches', 'threads', 'senders', 'outbox', 'rhythms']);
 const table = (t) => { if (!TABLES.has(t)) throw new Error(`Unknown table ${t}.`); return `mine.${t}`; };
 const column = (c) => { if (!/^[a-z_]+$/.test(c)) throw new Error(`Unknown field ${c}.`); return c; };
 const pickKeys = (row, keys) => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]));
