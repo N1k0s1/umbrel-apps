@@ -36,6 +36,7 @@ struct Welcome: View {
         TextField("umbrel.local:9900", text: $typed)
           .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
           .focused($typing).padding(.horizontal, 16).frame(minHeight: 52).background(.white.opacity(0.1), in: .rect(cornerRadius: 14))
+          .contentShape(.rect).onTapGesture { typing = true } // all of the box, and not only its line of text
           .accessibilityLabel("Address").onSubmit(open)
         if wrong { Text("That does not look like an address. It should be like http://umbrel.local:9900").font(.callout).foregroundStyle(.orange) }
         Button(action: open) { Text("Open").fontWeight(.semibold).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 52).background(.orange, in: .rect(cornerRadius: 14)) }
