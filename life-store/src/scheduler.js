@@ -7,6 +7,7 @@ const DAY = 86_400_000;
 /** Runs each connection when it is due. One failing or slow source never holds up the others. */
 export function makeScheduler({ db, store, people, money, config, connectors = CONNECTORS }) {
   const running = new Map();
+  const dailies = [];
   let dirty = true, lastDays = 0, daysBusy = false, timer, stopped = false;
   const markDirty = () => { dirty = true; };
 
@@ -77,7 +78,7 @@ export function makeScheduler({ db, store, people, money, config, connectors = C
     daysBusy = true;
     const was = dirty;
     dirty = false;
-    try { await store.refreshDays(); await people?.match(); await money?.keep(); lastDays = Date.now(); } catch (e) { dirty = was; console.error('days:', e.message); } finally { daysBusy = false; }
+    try { await store.refreshDays(); await people?.match(); await money?.keep(); for (const f of dailies) await f(); lastDays = Date.now(); } catch (e) { dirty = was; console.error('days:', e.message); } finally { daysBusy = false; }
   }
 
   async function tick() {
@@ -90,7 +91,7 @@ export function makeScheduler({ db, store, people, money, config, connectors = C
   }
 
   return {
-    run, due, refreshDays, markDirty, running: () => [...running.keys()],
+    run, due, refreshDays, markDirty, daily: (f) => dailies.push(f), running: () => [...running.keys()],
     start: async () => { await db.q("UPDATE core.runs SET finished_at = now(), ok = false, detail = 'The app restarted' WHERE finished_at IS NULL"); store.fillLinks().then(markDirty, (e) => console.error('links:', e.message)); tick(); },
     stop: () => { stopped = true; clearTimeout(timer); for (const p of running.values()) p.abort.abort(new Error('Stopping')); return Promise.allSettled([...running.values()]); },
   };

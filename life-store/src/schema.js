@@ -1,9 +1,11 @@
+import { FEATURES } from './features/index.js';
+
 /**
  * core: private. Raw records, logins, tokens, sync state. The reader role cannot see it.
  * life: readable. Everything here can be rebuilt from core.raw.
  * mine: what the owner typed. Nothing collects or rebuilds it, so it only ever changes through edits.js or, for the auto_ columns, people.js.
  */
-export const MIGRATIONS = [
+const CORE = [
   `
 CREATE SCHEMA core;
 CREATE SCHEMA life;
@@ -272,4 +274,23 @@ CREATE VIEW life.budgets AS
   SELECT m.month, b.category, b.amount AS budget, coalesce((SELECT -sum(s.amount) FROM life.spending s WHERE s.month = m.month AND s.category = b.category AND s.counts AND s.currency = coalesce((SELECT value #>> '{}' FROM core.settings WHERE key = 'currency'), 'NZD')), 0) AS spent
   FROM mine.budgets b, (SELECT DISTINCT month FROM life.spending) m WHERE b.deleted_at IS NULL;
 `,
+  `
+-- What a small model made of the owner's messages. Kept apart from what they typed, with where it came from.
+CREATE TABLE mine.learned (
+  id bigserial PRIMARY KEY, person_id bigint NOT NULL REFERENCES mine.people, kind text NOT NULL, text text NOT NULL, day date, raw_id bigint, kept boolean NOT NULL DEFAULT false, hash text NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE INDEX ON mine.learned (person_id);
+CREATE TABLE mine.about (
+  person_id bigint PRIMARY KEY REFERENCES mine.people, summary text, verdict text, reason text, by_me boolean NOT NULL DEFAULT false, read_to timestamptz, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE mine.insights (
+  id bigserial PRIMARY KEY, key text NOT NULL UNIQUE, kind text NOT NULL, title text NOT NULL, detail text, person_id bigint REFERENCES mine.people, raw_id bigint, due date, weight int NOT NULL DEFAULT 2, status text NOT NULL DEFAULT 'new', until timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE INDEX ON mine.insights (status);
+CREATE TABLE mine.mail_notes (raw_id bigint PRIMARY KEY, needs boolean NOT NULL, ask text, weight int NOT NULL DEFAULT 1, by date, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE mine.ai_done (key text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
+CREATE VIEW life.learned AS SELECT l.person_id, p.name, l.kind, l.text, l.day, l.raw_id, l.kept, l.created_at FROM mine.learned l JOIN life.people p ON p.id = l.person_id WHERE l.deleted_at IS NULL;
+CREATE VIEW life.about AS SELECT a.person_id, p.name, a.summary, a.verdict FROM mine.about a JOIN life.people p ON p.id = a.person_id;
+`,
 ];
+/** Each feature brings its own tables. They run after these, in the order of the list in features/index.js, so only ever add to the end. */
+export const MIGRATIONS = [...CORE, ...FEATURES.flatMap((f) => f.migrations || [])];

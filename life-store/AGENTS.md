@@ -56,6 +56,10 @@ iPhone, /ingest/v1/health    ─┘   (as received)                (rebuildable)
 - **Change how something is stored:** edit `src/normalise.js`, add a test, ship it, then `POST /api/rebuild`. Nothing needs fetching again.
 - **Add a source:** write `{id, name, fields, every, async sync(ctx)}` in `src/connectors`, using `ctx.put(records)`, `ctx.saveState(state)` and `ctx.signal`. A record is `{kind, id, payload}`. Reuse an existing kind from `normalise.js` if one fits. Connectors must only read.
 
+## Adding a feature
+
+A new part of the app is one file in `src/features/<name>.js`, listed in `src/features/index.js`, with its page in `src/ui/<name>.js`, its styles in `src/ui/<name>.css` and its tests in `test/<name>.test.js`. The comment in `index.js` says what the file exports. `src/ui/core.js` holds what every page uses: `el`, `api`, `guard`, `say`, `ask`, `undoing`, `card`, `icon` and the date words. A page is an async function that sets `document.title` and returns an array of elements. Every change by the owner goes through `edits.edit(label, async (w) => ...)`, so it can be undone, and its tables need `id`, `updated_at` and `deleted_at`. Offer the undo with `say('Saved.', undoing(id, again))`.
+
 ## Working on it
 
 Run `npm test` with `TEST_DATABASE_URL` pointing at a Postgres where databases can be created. To release: raise the version in `package.json`, `niko-life-store/umbrel-app.yml` and the image tag in `niko-life-store/docker-compose.yml`, then push to `main`. GitHub Actions tests the package, proves a dump restores, and publishes the image. Then update the app in umbrelOS.

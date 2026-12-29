@@ -6,11 +6,12 @@ import zlib from 'node:zlib';
 import { makeAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { CONNECTORS, PROVIDERS } from './connectors/index.js';
-import { encrypt } from './crypto.js';
+import { decrypt, encrypt } from './crypto.js';
 import { openDb } from './db.js';
 import { makeEdits } from './edits.js';
 import { makeMcp } from './mcp.js';
 import { makeFind } from './find.js';
+import { FEATURES } from './features/index.js';
 import { makeHome } from './home.js';
 import { makePeople } from './people.js';
 import { makeMoney } from './money.js';
@@ -28,7 +29,7 @@ const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./u
 const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
 const HOME = file('app.html', 'text/html', lock("'self'"));
 const keep = (name, type) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': type, 'cache-control': 'max-age=604800' } });
-const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/money': HOME, '/more': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), '/look.js': file('look.js', 'text/javascript'), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/money': HOME, '/more': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), ...Object.fromEntries(fs.readdirSync(new URL('./ui/', import.meta.url)).filter((f) => /\.js$/.test(f)).map((f) => [`/${f}`, file(f, 'text/javascript')])), ...Object.fromEntries(FEATURES.flatMap((f) => [...(f.pages || []).map((p) => [p, HOME]), ...(f.css ? [[`/${f.name}.css`, file(`${f.name}.css`, 'text/css')]] : [])])), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
 
 async function readJson(req, max = 64 * 1024 * 1024) {
   const parts = [];
@@ -218,6 +219,8 @@ export async function createApp(config, deps = {}) {
     'POST /api/data/remove': async (b) => { if (!b.source) throw bad('source is needed.'); const removed = await store.removeAll(b.source, b.account); scheduler.markDirty(); return { removed }; },
   };
 
+  /** Handlers that read or write the connection themselves, for files and streams: (req, res, url). */
+  const raw = {};
   const ingest = {
     'POST /ingest/v1/records': async (b) => {
       if (!Array.isArray(b.records)) throw bad('Send {"records": [...]}.');
@@ -245,6 +248,8 @@ export async function createApp(config, deps = {}) {
       return r;
     },
   };
+
+  for (const f of FEATURES) { const made = f.make?.({ db, edits, people, store, find, moments, money, reminders, replies, touch, home, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.raw) Object.assign(raw, made.raw); }
 
   const server = http.createServer(async (req, res) => {
     const send = (status, body, headers = {}) => {
@@ -275,6 +280,7 @@ export async function createApp(config, deps = {}) {
         if (req.method === 'POST' && !/^application\/json/.test(req.headers['content-type'] || '')) throw bad('Send JSON.', 415);
         if (key === 'POST /api/login') { const b = await readJson(req, 10_000); return send(200, { ok: true }, { 'set-cookie': auth.login(b.password) }); }
         if (!auth.hasCookie(req) && !await auth.token(req, ['admin'])) throw bad('Sign in first.', 401);
+        if (raw[key]) return await raw[key](req, res, url);
         if (!api[key]) throw bad('Not found.', 404);
         return send(200, await api[key](req.method === 'POST' ? await readJson(req, 1024 * 1024) : {}, url));
       }

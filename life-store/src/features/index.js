@@ -1,0 +1,12 @@
+import ask from './ask.js';
+import journal from './journal.js';
+import knowledge from './knowledge.js';
+import ledger from './ledger.js';
+
+/**
+ * Parts of the app that stand on their own. Each is one file here, with its page in ui/<name>.js and its styles in ui/<name>.css:
+ *   name, pages: ['/journal'], css: true, tables: ['journal'] (its tables in mine, for undo), migrations: [sql],
+ *   make(ctx) -> { api: {'GET /api/x': async (body, url) => ...}, raw: {'POST /api/file': async (req, res, url) => ...}, ingest, daily: async () => ... }
+ * Migrations run in this order after the ones in schema.js. A released list only ever grows at the end.
+ */
+export const FEATURES = [ledger, journal, knowledge, ask];
