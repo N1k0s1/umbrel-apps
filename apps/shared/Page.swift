@@ -1,6 +1,7 @@
 // The Sauron pages in a web view: links, files, questions and what to do when the server cannot be reached.
 // Used by the Mac and iPhone apps, which add the window around it.
 import Foundation
+import os
 import WebKit
 
 @MainActor final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
@@ -10,6 +11,9 @@ import WebKit
   let web: WKWebView
   private(set) var state = State.loading { didSet { if state != oldValue { changed(state) } } }
   private var wanted: URL
+  /// Whether any page has really come. Until then there is nothing behind the first screen, so an end to loading can only mean out of reach.
+  private var arrived = false
+  private let notes = Logger(subsystem: "store.life", category: "page")
   private var files: [ObjectIdentifier: URL] = [:]
 
   var changed: (State) -> Void = { _ in }
@@ -51,15 +55,20 @@ import WebKit
   func reload() { load(state == .unreachable ? wanted : web.url ?? wanted) }
   func retry() { if state == .unreachable { load(wanted) } }
 
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { state = .showing; if let u = web.url { wanted = u } }
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { state = .showing }
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    guard let u = web.url, ["http", "https"].contains(u.scheme?.lowercased()) else { notes.error("an empty page came"); settle(); return }
+    arrived = true; wanted = u; state = .showing
+  }
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { settle() }
+  /// Loading is over, one way or the other.
+  private func settle() { state = arrived ? .showing : .unreachable }
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
   private func failed(_ error: Error) {
-    let e = error as NSError
+    let e = error as NSError; notes.error("\(e.domain, privacy: .public) \(e.code), arrived \(self.arrived)")
     if e.domain == NSURLErrorDomain, e.code == NSURLErrorCancelled { return }
     // The web view reports this when a page turned out to be a download, or a link that was opened elsewhere.
-    if e.domain == "WebKitErrorDomain", e.code == 102 { if state == .loading { state = .showing }; return }
+    if e.domain == "WebKitErrorDomain", e.code == 102 { if state == .loading { settle() }; return }
     if let u = e.userInfo[NSURLErrorFailingURLErrorKey] as? URL { wanted = u }
     state = .unreachable
   }
@@ -73,7 +82,7 @@ import WebKit
     guard let frame = action.targetFrame, frame.isMainFrame else { return .allow } // a new window is settled below
     if place == .here { return .allow }
     if place == .outside { openOutside(url) }
-    if state == .loading { state = web.url == nil ? .unreachable : .showing } // nothing else will say that this load is over
+    if state == .loading { settle() } // nothing else will say that this load is over
     return .cancel
   }
   func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {

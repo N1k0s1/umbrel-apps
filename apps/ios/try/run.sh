@@ -28,8 +28,10 @@ xcrun xcresulttool export attachments --path "$work/taps.xcresult" --output-path
 import json, re, shutil, sys
 for t in json.load(open(sys.argv[1] + '/manifest.json')):
     for a in t['attachments']:
-        # The test's own pictures start with a number. The rest are Xcode's notes.
+        # The test's own pictures start with a number. The rest are Xcode's notes, and the one worth keeping says what was on the screen.
+        if a['suggestedHumanReadableName'].startswith('App UI hierarchy'): shutil.copy(f"{sys.argv[1]}/{a['exportedFileName']}", f"{sys.argv[2]}/0 what was there.txt")
         m = re.match(r'(\d+ [a-z ]+)', a['suggestedHumanReadableName'])
         if m: shutil.copy(f"{sys.argv[1]}/{a['exportedFileName']}", f"{sys.argv[2]}/{m[1].strip()}.png")
 PY
+[ "$code" = 0 ] || xcrun simctl spawn "$phone" log show --last 10m --style compact --predicate 'subsystem == "store.life"' | tail -40
 exit "$code"

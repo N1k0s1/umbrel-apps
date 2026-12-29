@@ -34,8 +34,12 @@ final class Taps: XCTestCase {
     XCTAssert(address.waitForExistence(timeout: 120), "asks for the address"); shot("1 first open")
     fill(address, "not an address")
     XCTAssert(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'does not look like'")).firstMatch.waitForExistence(timeout: 30), "says a wrong address is wrong"); shot("2 wrong address")
-    fill(address, "127.0.0.1:9")
+    fill(address, "127.0.0.1:18098")
     XCTAssert(app.staticTexts["Is Tailscale on?"].waitForExistence(timeout: 120), "says when nothing answers"); shot("3 out of reach")
+    app.buttons["Change address"].tap()
+    // Port 9 is one the web view refuses to open at all, which once left an empty screen.
+    XCTAssert(address.waitForExistence(timeout: 30)); fill(address, "127.0.0.1:9")
+    XCTAssert(app.staticTexts["Is Tailscale on?"].waitForExistence(timeout: 120), "says so for an address it will not open")
     app.buttons["Change address"].tap()
     XCTAssert(address.waitForExistence(timeout: 30)); fill(address, "127.0.0.1:18099")
 
