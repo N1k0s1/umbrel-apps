@@ -17,7 +17,7 @@ export function makeHome(db) {
   async function get(now = new Date()) {
     const at = now.toISOString();
     const [{ tz, today, hour }] = await db.q("SELECT tz, to_char($1::timestamptz AT TIME ZONE tz, 'YYYY-MM-DD') AS today, extract(hour FROM $1::timestamptz AT TIME ZONE tz)::int AS hour FROM (SELECT life.tz_at($1::timestamptz) AS tz) z", [at]);
-    const [events, reminders, days, [seen], quiet, dated, [met]] = await Promise.all([
+    const [events, reminders, days, [seen], quiet, dated, [met], [money]] = await Promise.all([
       db.q(`SELECT raw_id AS ref, at, end_at, title, url, area, coalesce((meta->>'all_day')::boolean, false) AS all_day, meta->>'rsvp' AS rsvp, life.local_day(at)::text AS "from", life.local_day(greatest(at, coalesce(end_at, at) - interval '1 second'))::text AS "to"
         FROM life.items WHERE kind = 'event' AND at > $1::timestamptz - interval '32 days' AND at < $1::timestamptz + interval '8 days' AND coalesce(end_at, at) > $1::timestamptz - interval '2 days' ORDER BY at, end_at DESC NULLS LAST, raw_id`, [at]),
       db.q(`SELECT DISTINCT ON (lower(title), due) title, due, life.local_day(due)::text AS day FROM (SELECT title, (meta->>'due')::timestamptz AS due FROM life.items WHERE kind = 'reminder' AND meta->>'due' IS NOT NULL AND NOT coalesce((meta->>'done')::boolean, false)) r
@@ -30,6 +30,7 @@ export function makeHome(db) {
         ORDER BY p.favourite DESC, s.messages DESC LIMIT 12`, [at]),
       db.q("SELECT id, name, birthday FROM life.people WHERE birthday ~ '-[0-9]{2}-[0-9]{2}$'"),
       db.q("SELECT count(DISTINCT person_id) AS n FROM life.person_items WHERE at > $1::timestamptz - interval '365 days' AND at <= $1 AND kind <> 'event'", [at]),
+      db.q("SELECT value FROM core.settings WHERE key = 'currency'"),
     ]);
 
     // The same event arrives from every calendar it is on. An answer on any copy counts.
@@ -52,7 +53,8 @@ export function makeHome(db) {
       return usual ? { key, value: d[col], usual, day: d.day } : null;
     }).filter(Boolean);
 
-    const slept = latest('sleep_hours'), screen = latest('screen_minutes'), apps = {};
+    // These two stay on the page when their source stops, saying so, or a gap would look like nothing happened.
+    const newest = (key) => latest(key) || days.findLast((d) => d[key] !== null), slept = newest('sleep_hours'), screen = newest('screen_minutes'), apps = {};
     for (const [app, m] of Object.entries(screen?.top_apps || {})) apps[APPS[app] || app] = (apps[APPS[app] || app] || 0) + m;
     const paid = days.findLast((d) => d.spent !== null), spend = Array.from({ length: 14 }, (_, i) => { const d = add(today, i - 13); return [d, Math.round((days.find((x) => x.day === d)?.spent || 0) * 100) / 100]; }), sum = (a) => Math.round(a.reduce((n, x) => n + x[1], 0) * 100) / 100;
     const total = (col) => days.reduce((n, d) => n + (d[col] || 0), 0), nights = days.filter((d) => d.sleep_hours !== null);
@@ -73,9 +75,9 @@ export function makeHome(db) {
       events: [...one.values()].filter((e) => e.rsvp !== 'declined').map(({ rsvp, ...e }) => e),
       reminders: reminders.filter((r) => r.day <= week).sort((a, b) => a.due - b.due),
       metrics, days: days.filter((d) => d.messages || d.steps !== null || d.sleep_hours !== null).map((d) => [d.day, d.messages || 0, d.steps === null ? null : Math.round(d.steps), d.sleep_hours === null ? null : Math.round(d.sleep_hours * 100) / 100]),
-      sleep: slept ? { day: slept.day, hours: slept.sleep_hours, start: slept.sleep_start, end: slept.sleep_end, usual: metrics.find((m) => m.key === 'sleep')?.usual ?? null } : null,
-      spending: paid ? { days: spend, week: sum(spend.slice(7)), before: sum(spend.slice(0, 7)), upto: paid.day } : null,
-      screen: screen ? { day: screen.day, minutes: screen.screen_minutes, apps: Object.entries(apps).filter(([, m]) => m >= 1).sort((a, b) => b[1] - a[1]).slice(0, 5) } : null,
+      sleep: slept ? { day: slept.day, old: slept.day < last, hours: slept.sleep_hours, start: slept.sleep_start, end: slept.sleep_end, usual: metrics.find((m) => m.key === 'sleep')?.usual ?? null } : null,
+      spending: paid ? { currency: money?.value || 'NZD', days: spend, week: sum(spend.slice(7)), before: sum(spend.slice(0, 7)), upto: paid.day } : null,
+      screen: screen ? { day: screen.day, old: screen.day < last, minutes: screen.screen_minutes, apps: Object.entries(apps).filter(([, m]) => m >= 1).sort((a, b) => b[1] - a[1]).slice(0, 5) } : null,
       quiet: Array.from({ length: Math.min(3, quiet.length) }, (_, i) => quiet[(turn + i) % quiet.length]), birthdays: birthdays.sort((a, b) => (a.day < b.day ? -1 : 1)),
       totals: { messages: total('messages'), people: met.n, sent: total('emails_sent'), steps: Math.round(total('steps')), commits: total('commits'), sleep: nights.length ? nights.reduce((n, d) => n + d.sleep_hours, 0) / nights.length : null },
     };

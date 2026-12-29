@@ -4,7 +4,7 @@ name: Life Store
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg
 category: ai
-version: "1.2.0"
+version: "1.3.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Needs reply shows email from people you know that you have not answered, with done and snooze. Search covers everything at once, or one person. Copy for AI writes out what is between you and someone, ready to paste into an assistant.
+  A new look, with a scene behind it that follows the time of day, and a Home page showing who needs a reply, your week, sleep, spending, screen time and who has gone quiet. People now shows the list, the conversation and the person side by side.
 dependencies: []
 path: ""
 defaultUsername: ""

@@ -2,65 +2,53 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#170d1c">
 <title>Settings, Life Store</title>
 <link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script src="/look.js"></script>
 <style>
-:root { --bg:#f3f5f0; --card:#fff; --ink:#17231e; --soft:#5a6a62; --line:#d9e0d8; --accent:#1f5c48; --accent-ink:#fff; --ok:#2c7a57; --warn:#946200; --bad:#b03a2e; color-scheme:light dark; }
-@media (prefers-color-scheme:dark) { :root { --bg:#101714; --card:#18211d; --ink:#e8eee9; --soft:#9dada4; --line:#2b3832; --accent:#8fd0b2; --accent-ink:#0e1a15; --ok:#7fcba4; --warn:#e6b450; --bad:#f0907f; } }
-* { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif; }
-main { max-width:900px; margin:0 auto; padding:32px 16px 80px; }
-header { display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap; }
-h1 { font-size:1.6rem; margin:0; letter-spacing:-.02em; }
-h2 { font-size:1.1rem; margin:40px 0 12px; }
-h3 { font-size:1rem; margin:0 0 4px; }
-p { margin:0 0 12px; max-width:65ch; }
-.soft { color:var(--soft); font-size:.92rem; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:10px; }
-.pad { padding:16px; }
-.row { display:grid; grid-template-columns:1fr auto; gap:4px 16px; padding:12px 16px; border-top:1px solid var(--line); align-items:center; }
-.row:first-child { border-top:0; }
-.row .err { grid-column:1/-1; color:var(--bad); font-size:.9rem; overflow-wrap:anywhere; }
-.state { font-weight:600; font-size:.9rem; }
-.ok { color:var(--ok); } .stale,.waiting { color:var(--warn); } .failing { color:var(--bad); } .snapshot { color:var(--soft); }
-.actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; align-items:center; }
-button { font:inherit; font-size:.92rem; padding:7px 13px; border-radius:7px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; }
-button.main { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
-button:disabled { opacity:.5; cursor:default; }
-:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
-label { display:block; margin:0 0 12px; font-size:.92rem; }
-label.check { display:inline-flex; gap:8px; align-items:center; margin-right:16px; }
-input:not([type=checkbox]),select { display:block; width:100%; margin-top:4px; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--ink); }
-code,.mono { font:13px/1.5 ui-monospace,monospace; overflow-wrap:anywhere; }
-.copy { background:var(--bg); padding:10px 12px; border-radius:7px; margin:8px 0 12px; }
-#msg { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:8px; max-width:90vw; }
-[hidden] { display:none !important; }
-@media (max-width:560px) { .row { grid-template-columns:1fr; } .actions { justify-content:flex-start; } }
+main { max-width: 900px; width: 100%; } header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 6px 0 10px; }
+main > section > h2, #app > h2 { margin: 34px 0 10px; } #app > p.soft { color: var(--ink); max-width: 65ch; }
+.card { display: block; padding: 0; } .card.pad { padding: 18px 20px; } .row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; } .row strong { display: inline; white-space: normal; } .row .err { grid-column: 1 / -1; color: var(--bad); font-size: 14px; overflow-wrap: anywhere; }
+.state { font-weight: 650; font-size: 14px; } .ok { color: var(--ok); } .stale, .waiting { color: var(--hot); } .failing { color: var(--bad); } .snapshot { color: var(--soft); }
+label.check { display: inline-flex; gap: 8px; align-items: center; margin-right: 16px; font-weight: 400; } input[type=checkbox] { width: 18px; min-height: 18px; margin: 0; accent-color: var(--hot); }
+code, .mono { font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; } .copy { background: var(--field); padding: 10px 12px; border-radius: 12px; margin: 8px 0 12px; }
+#msg { position: fixed; z-index: 8; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--flip); padding: 12px 20px; border-radius: 26px; width: max-content; max-width: calc(100vw - 24px); }
+@media (max-width: 760px) { .row { grid-template-columns: minmax(0, 1fr); } .row .actions { justify-content: flex-start; } #msg { bottom: 96px; } }
 </style>
 </head>
 <body>
-<main>
-  <header><h1><a href="/" style="color:inherit">Life Store</a> settings</h1><span class="soft" id="totals"></span></header>
+<nav id="nav" class="glass" aria-label="Main">
+  <a href="/" data-nav="home"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</a>
+  <a href="/people" data-nav="people"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 010 6.300M18 14.500c2 .8 3.200 2.700 3.500 5.500"/></svg>People</a>
+  <a href="/replies" data-nav="replies"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8V4l-7 7 7 7v-4c5 0 8 1.500 11 5-1-7-5-11-11-11z"/></svg><span class="long">Needs reply</span><span class="short">Reply</span></a>
+  <a href="/search" data-nav="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 100-14 7 7 0 000 14zM16 16l5 5"/></svg>Search</a>
+  <a href="/matches" data-nav="matches"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17a5 5 0 110-10 5 5 0 010 10zM15 17a5 5 0 100-10 5 5 0 000 10z"/></svg><span class="long">Same person?</span><span class="short">Same?</span></a>
+  <a href="/settings" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 9.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5zM8 19.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z"/></svg>Settings</a>
+</nav>
+<main id="page">
+  <header><h1>Settings</h1><span class="soft" id="totals"></span></header>
   <section id="login" hidden>
     <h2>Sign in</h2>
-    <form class="card pad" id="loginForm" style="max-width:380px"><label>App password (shown on the app's page in umbrelOS)<input type="password" id="password" autocomplete="current-password" required></label><button class="main">Sign in</button></form>
+    <form class="panel card pad" id="loginForm" style="max-width:380px"><label>App password (shown on the app's page in umbrelOS)<input type="password" id="password" autocomplete="current-password" required></label><button class="main">Sign in</button></form>
   </section>
   <div id="app" hidden>
     <h2>Sources</h2>
-    <div class="card" id="sources"></div>
+    <div class="panel card" id="sources"></div>
     <h2>Connect something</h2>
-    <div class="card pad"><label style="max-width:420px">Source<select id="which"></select></label><form id="connect"></form></div>
+    <div class="panel card pad"><label style="max-width:420px">Source<select id="which"></select></label><form id="connect"></form></div>
     <h2>Devices and assistants</h2>
     <p class="soft">Each one gets its own token, so you can cut one off without touching the rest. A token is shown once.</p>
-    <div class="card" id="tokens"></div>
-    <form class="card pad" id="tokenForm" style="margin-top:12px"><label>Name<input id="tokenName" placeholder="Such as: iPhone health" required></label>
+    <div class="panel card" id="tokens"></div>
+    <form class="panel card pad" id="tokenForm" style="margin-top:12px"><label>Name<input id="tokenName" placeholder="Such as: iPhone health" required></label>
       <label>What it may do<select id="tokenKind"><option value="ingest">Send data in (Mac agent, iPhone)</option><option value="read">Ask questions (Claude, over MCP)</option><option value="admin">Manage this app (an agent that looks after it)</option></select></label><button class="main">Create token</button><div id="tokenOut"></div></form>
     <h2>Where you live</h2>
     <p class="soft">Days are cut at local midnight. Add a line when you move.</p>
-    <form class="card pad" id="zones"></form>
+    <form class="panel card pad" id="zones"></form>
     <h2>Try a search</h2>
-    <form id="searchForm" class="card pad"><label>Words<input id="q" type="search" required></label><button class="main">Search</button><div id="results"></div></form>
+    <form id="searchForm" class="panel card pad"><label>Words<input id="q" type="search" required></label><button class="main">Search</button><div id="results"></div></form>
   </div>
 </main>
 <div id="msg" role="status" hidden></div>
@@ -129,7 +117,7 @@ function drawConnect() {
     const s = await api('logins/start', { provider: id, ...x, services, fields: values('secret'), configs: Object.fromEntries(opts.map((o) => [o.id, values(`cfg-${o.id}`)])) });
     const paste = el('input', { id: 'pasted', autocomplete: 'off' });
     $('finish').replaceChildren(el('div', { style: 'margin-top:16px' },
-      el('p', {}, '1. ', el('a', { href: s.url, target: '_blank', rel: 'noopener', textContent: `Open the ${c.name} sign-in page`, style: 'color:var(--accent)' }), s.show ? ` and enter the code ${s.show}.` : ' and allow access.'),
+      el('p', {}, '1. ', el('a', { href: s.url, target: '_blank', rel: 'noopener', textContent: `Open the ${c.name} sign-in page`, style: 'text-decoration:underline' }), s.show ? ` and enter the code ${s.show}.` : ' and allow access.'),
       s.show ? el('p', { textContent: '2. When it says you are done, press Finish.' }) : el('div', {}, el('p', { textContent: `2. The browser then lands on a page that will not load, starting with ${s.redirect}. That is expected. Copy its whole address and paste it here.` }), el('label', {}, 'Address', paste)),
       el('button', { type: 'button', className: 'main', textContent: 'Finish', onclick: guard(async () => {
         const r = await api('logins/finish', { state: s.state, pasted: paste.value });

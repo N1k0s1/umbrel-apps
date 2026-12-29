@@ -62,6 +62,9 @@ test('a day the phone stopped halfway through is not shown as a real count', asy
   await t.db.q('UPDATE life.days SET steps = NULL WHERE day > $1', [back(2)]); await day(back(2), { steps: 127 });
   const m = (await home.get(NOW)).metrics.find((x) => x.key === 'steps');
   assert.deepEqual([m.value, m.day], [8000, back(3)]);
+  await t.db.q('UPDATE life.days SET sleep_hours = NULL WHERE day > $1', [back(12)]);
+  const h = await home.get(NOW);
+  assert.deepEqual([h.sleep.day, h.sleep.old, h.metrics.some((x) => x.key === 'sleep')], [back(12), true, false], 'a source that stopped says so, and is not compared');
 });
 
 test('people gone quiet are ones there was a real back and forth with', async () => {
