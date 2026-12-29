@@ -65,6 +65,11 @@ test('replies, search and writing out work over the API', async () => {
   await send('replies/mark', { ref: w.ref, what: 'explode' }, 400);
 });
 
+test('Home answers in one call, and only when signed in', async () => {
+  assert.equal((await fetch(base + '/api/home')).status, 401);
+  const h = await get('home'); assert.match(h.today, /^\d{4}-\d\d-\d\d$/); assert.ok(h.totals.people >= 1);
+});
+
 test('bad ids and unknown fields are refused with a reason', async () => {
   assert.equal((await fetch(`${base}/api/person?id=999999`, { headers: { cookie } })).status, 404);
   assert.equal((await fetch(`${base}/api/person?id=abc`, { headers: { cookie } })).status, 400);
@@ -73,7 +78,7 @@ test('bad ids and unknown fields are refused with a reason', async () => {
 });
 
 test('pages are served, setup moved to /settings, and nothing outside the page folder is', async () => {
-  for (const [path, type] of [['/', 'text/html'], ['/people/3', 'text/html'], ['/replies', 'text/html'], ['/search', 'text/html'], ['/settings', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']]) { const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.ok(r.headers.get('content-type').startsWith(type), path); }
+  for (const [path, type] of [['/', 'text/html'], ['/people/3', 'text/html'], ['/replies', 'text/html'], ['/search', 'text/html'], ['/settings', 'text/html'], ['/people', 'text/html'], ['/app.js', 'text/javascript'], ['/look.js', 'text/javascript'], ['/app.css', 'text/css'], ['/text.woff2', 'font/woff2'], ['/dots.woff2', 'font/woff2']]) { const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.ok(r.headers.get('content-type').startsWith(type), path); }
   assert.match(await (await fetch(base + '/settings')).text(), /Connect something/);
   assert.ok(!(await fetch(base + '/')).headers.get('content-security-policy').includes("script-src 'unsafe-inline'"));
   for (const path of ['/server.js', '/..%2fserver.js', '/ui/app.js', '/nope.js']) assert.equal((await fetch(base + path)).status, 404, path);

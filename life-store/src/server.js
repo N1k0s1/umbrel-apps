@@ -11,6 +11,7 @@ import { openDb } from './db.js';
 import { makeEdits } from './edits.js';
 import { makeMcp } from './mcp.js';
 import { makeFind } from './find.js';
+import { makeHome } from './home.js';
 import { makePeople } from './people.js';
 import { makeQueries } from './query.js';
 import { makeReplies } from './replies.js';
@@ -20,9 +21,10 @@ import { setZones } from './util.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': `${type}; charset=utf-8`, ...headers } });
-const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
+const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
 const HOME = file('app.html', 'text/html', lock("'self'"));
-const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'unsafe-inline'")), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': { body: fs.readFileSync(new URL('./ui/icon.svg', import.meta.url)), headers: { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400' } } };
+const keep = (name, type) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': type, 'cache-control': 'max-age=604800' } });
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), '/look.js': file('look.js', 'text/javascript'), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
 
 async function readJson(req, max = 64 * 1024 * 1024) {
   const parts = [];
@@ -39,7 +41,7 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), find = makeFind(db, people);
+  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), find = makeFind(db, people), home = makeHome(db);
   const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
@@ -81,6 +83,7 @@ export async function createApp(config, deps = {}) {
   const ask = (url) => (k) => url.searchParams.get(k) || undefined;
   const done = ({ id }) => ({ id }); // the id of the change, for undo
   const api = {
+    'GET /api/home': async () => home.get(),
     'GET /api/people': async (_, url) => { const p = ask(url); return people.list({ q: p('q'), sort: p('sort'), tag: p('tag'), show: p('show') }); },
     'GET /api/person': async (_, url) => people.get(need(ask(url)('id'))),
     'GET /api/timeline': async (_, url) => { const p = ask(url); return people.timeline(need(p('id')), { kind: p('kind'), offset: p('offset'), limit: p('limit') }); },
