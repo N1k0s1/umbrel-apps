@@ -1,6 +1,6 @@
 import { counts } from './app.js';
 import { $, api, appName, ask, cancel, dayText, el, face, fullDay, guard, icon, marked, plural, say, shortDate, shortDay, timeText, toClipboard } from './core.js';
-import { areaName, areas, personRow, setAreas } from './people.js';
+import { areaName, areas, personRow, setAreas, todoTabs } from './people.js';
 import { remindEmail } from './reminders.js';
 
 export function entry(e) {
@@ -74,5 +74,5 @@ export async function repliesPage() {
     box.replaceChildren(areas.length > 1 ? el('div', { className: 'tabs', role: 'tablist' }, ['', ...areas].map((a) => el('button', { role: 'tab', 'aria-selected': String(a === area), textContent: a ? areaName(a) : 'All', onclick: guard(async () => { area = localStorage.area = a; await draw(); }) }))) : '', ...group('Wants something from you', show.filter((x) => x.needs).sort((a, b) => b.weight - a.weight || new Date(b.at) - new Date(a.at))), ...group('Read, not answered', show.filter((x) => x.needs === null && !x.unread)), ...group('Not read yet', show.filter((x) => x.needs === null && x.unread)), ...folded('Probably nothing to do', show.filter((x) => x.needs === false)), show.length ? '' : el('div', { className: 'panel empty', textContent: 'Nobody is waiting on you.' }));
   };
   await draw(); document.title = 'Needs reply, Life Store';
-  return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Needs reply' }), el('p', { className: 'soft', textContent: 'The last 60 days of email from people you know, where they wrote last.' }))), box];
+  return [todoTabs('/replies'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Needs reply' }), el('p', { className: 'soft', textContent: 'The last 60 days of email from people you know, where they wrote last.' }))), box];
 }

@@ -1,7 +1,10 @@
 import { counts, go, known, route } from './app.js';
 import { $, addressText, ago, api, appName, ask, cancel, el, face, guard, options, say, starred, undoing } from './core.js';
 
-export const peopleTabs = (on) => el('div', { className: 'glass pick sub', role: 'navigation', 'aria-label': 'People' }, [['/people', 'Everyone', 'Everyone'], ['/touch', 'Keep in touch', 'In touch'], ['/events', 'Events', 'Events'], ['/matches', 'Same person?', 'Same?', 'matches']].map(([href, t, short, count]) => el('a', { href, 'aria-current': href === on ? 'page' : null }, el('span', { className: 'long', textContent: t }), el('span', { className: 'short', textContent: short }), count && el('span', { className: 'count', 'data-count': count, hidden: !known[count], textContent: known[count] || '' }))));
+/** The pages inside one part of the app. The last word in each is the count it shows. */
+const subTabs = (label, pages) => (on) => el('div', { className: 'glass pick sub', role: 'navigation', 'aria-label': label }, pages.map(([href, t, short, count]) => el('a', { href, 'aria-current': href === on ? 'page' : null }, el('span', { className: 'long', textContent: t }), el('span', { className: 'short', textContent: short }), count && el('span', { className: 'count', 'data-count': count, hidden: !known[count], textContent: known[count] || '' }))));
+export const peopleTabs = subTabs('People', [['/people', 'Everyone', 'Everyone'], ['/touch', 'Keep in touch', 'In touch'], ['/events', 'Events', 'Events'], ['/matches', 'Same person?', 'Same?', 'matches']]);
+export const todoTabs = subTabs('Reminders', [['/reminders', 'Reminders', 'Reminders', 'reminders'], ['/replies', 'Needs reply', 'Needs reply', 'replies']]);
 
 export const personRow = (p, props = {}) => el('a', { className: 'row', href: `/people/${p.id}`, ...props }, face(p.name),
   el('span', { className: 'what' }, el('strong', {}, p.name, starred(p)), el('span', { className: 'small soft' }, [p.company, ...(p.tags || [])].filter(Boolean).join(', '))),

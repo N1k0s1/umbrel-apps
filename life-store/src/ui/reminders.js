@@ -1,3 +1,4 @@
+import { todoTabs } from './people.js';
 import { counts } from './app.js';
 import { $, ago, api, appName, ask, cancel, dateOf, dayFrom, el, guard, isoDay, page, plural, say, shortDay, timeText, undoing } from './core.js';
 
@@ -46,5 +47,5 @@ export async function remindersPage() {
       rows.length ? '' : el('div', { className: 'panel empty', textContent: show === 'done' ? 'Nothing ticked off yet.' : 'Nothing to do.' }));
   };
   await draw(); document.title = 'Reminders, Life Store';
-  return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Reminders' }), el('p', { textContent: 'The same list as Apple Reminders on your phone.' })), pick, el('button', { className: 'main', textContent: 'New reminder', onclick: () => remind({}, draw) })), box];
+  return [todoTabs('/reminders'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Reminders' }), el('p', { textContent: 'The same list as Apple Reminders on your phone.' })), pick, el('button', { className: 'main', textContent: 'New reminder', onclick: () => remind({}, draw) })), box];
 }
