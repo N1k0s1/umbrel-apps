@@ -53,6 +53,18 @@ test('mail stored before this version is linked once, on start', async () => {
   assert.equal((await t.db.q('SELECT count(*) n FROM life.links'))[0].n, 2);
 });
 
+test('replies, search and writing out work over the API', async () => {
+  const at = (d) => new Date(Date.now() - d * 864e5).toISOString();
+  await t.store.putRecords([{ source: 'gmail', account: 'a', kind: 'email', id: 'w1', payload: { from: 'Eve <eve@example.com>', to: 'me@example.com', subject: 'Lunch?', text: 'Free on Friday?', thread: 'w', labels: ['INBOX'], date: at(2) } }]);
+  const waiting = async (q = '') => (await get('replies' + q)).threads.filter((x) => x.title === 'Lunch?'), before = (await get('counts')).replies, [w] = await waiting();
+  assert.equal((await get('find?q=friday')).hits[0].ref, w.ref);
+  assert.match((await get(`write?person=${w.person}`)).text, /Free on Friday/);
+  const { id } = await send('replies/mark', { ref: w.ref, what: 'done' });
+  assert.equal((await waiting()).length, 0); assert.equal((await get('counts')).replies, before - 1);
+  await send('undo', { id }); assert.equal((await waiting(`?person=${w.person}`)).length, 1);
+  await send('replies/mark', { ref: w.ref, what: 'explode' }, 400);
+});
+
 test('bad ids and unknown fields are refused with a reason', async () => {
   assert.equal((await fetch(`${base}/api/person?id=999999`, { headers: { cookie } })).status, 404);
   assert.equal((await fetch(`${base}/api/person?id=abc`, { headers: { cookie } })).status, 400);
@@ -61,7 +73,7 @@ test('bad ids and unknown fields are refused with a reason', async () => {
 });
 
 test('pages are served, setup moved to /settings, and nothing outside the page folder is', async () => {
-  for (const [path, type] of [['/', 'text/html'], ['/people/3', 'text/html'], ['/settings', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']]) { const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.ok(r.headers.get('content-type').startsWith(type), path); }
+  for (const [path, type] of [['/', 'text/html'], ['/people/3', 'text/html'], ['/replies', 'text/html'], ['/search', 'text/html'], ['/settings', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']]) { const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.ok(r.headers.get('content-type').startsWith(type), path); }
   assert.match(await (await fetch(base + '/settings')).text(), /Connect something/);
   assert.ok(!(await fetch(base + '/')).headers.get('content-security-policy').includes("script-src 'unsafe-inline'"));
   for (const path of ['/server.js', '/..%2fserver.js', '/ui/app.js', '/nope.js']) assert.equal((await fetch(base + path)).status, 404, path);

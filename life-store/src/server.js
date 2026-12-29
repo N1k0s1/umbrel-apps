@@ -10,8 +10,10 @@ import { encrypt } from './crypto.js';
 import { openDb } from './db.js';
 import { makeEdits } from './edits.js';
 import { makeMcp } from './mcp.js';
+import { makeFind } from './find.js';
 import { makePeople } from './people.js';
 import { makeQueries } from './query.js';
+import { makeReplies } from './replies.js';
 import { makeScheduler } from './scheduler.js';
 import { makeStore } from './store.js';
 import { setZones } from './util.js';
@@ -20,7 +22,7 @@ const bad = (message, status = 400) => Object.assign(new Error(message), { statu
 const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': `${type}; charset=utf-8`, ...headers } });
 const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
 const HOME = file('app.html', 'text/html', lock("'self'"));
-const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/settings': file('settings.html', 'text/html', lock("'unsafe-inline'")), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': { body: fs.readFileSync(new URL('./ui/icon.svg', import.meta.url)), headers: { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400' } } };
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'unsafe-inline'")), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': { body: fs.readFileSync(new URL('./ui/icon.svg', import.meta.url)), headers: { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400' } } };
 
 async function readJson(req, max = 64 * 1024 * 1024) {
   const parts = [];
@@ -37,7 +39,7 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const people = makePeople(db, makeEdits(db));
+  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), find = makeFind(db, people);
   const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
@@ -84,6 +86,12 @@ export async function createApp(config, deps = {}) {
     'GET /api/timeline': async (_, url) => { const p = ask(url); return people.timeline(need(p('id')), { kind: p('kind'), offset: p('offset'), limit: p('limit') }); },
     'GET /api/thread': async (_, url) => people.thread(need(ask(url)('ref'), 'ref')),
     'GET /api/chat': async (_, url) => { const p = ask(url), before = p('before'); if (before && Number.isNaN(Date.parse(before))) throw bad('before must be a time.'); return people.chat(need(p('ref'), 'ref'), { before }); },
+    'GET /api/replies': async (_, url) => { const p = ask(url); return replies.list({ person: p('person') && need(p('person'), 'person'), area: p('area') }); },
+    'POST /api/replies/mark': async (b) => done(await replies.mark(need(b.ref, 'ref'), b.what, b.until)),
+    'POST /api/replies/never': async (b) => done(await replies.never(need(b.ref, 'ref'))),
+    'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
+    'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
+    'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length }),
     'GET /api/matches': async () => people.matches(),
     'POST /api/matches/decide': async (b) => done(await people.decide(need(b.id), b.same === true)),
     'POST /api/people/add': async (b) => ({ id: await people.add(b.name) }),

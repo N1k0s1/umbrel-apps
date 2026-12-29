@@ -41,6 +41,7 @@ iPhone, /ingest/v1/health    ─┘   (as received)                (rebuildable)
 
 ## Common jobs
 
+- **Write someone out for an assistant:** `GET /api/write?person=<id>&days=90`, with days=0 for everything. `GET /api/find?q=` searches, and takes `person` and `kind`. `GET /api/replies` lists email waiting for an answer.
 - **Ask about people:** `life.people` has one row per person with when they last talked. `life.person_items` joins people to records by `raw_id`. `life.person_notes` has what the owner wrote about them.
 
 - **A source is failing:** `GET /api/status`, then `GET /api/runs?source=...`. "Sign-in expired" means the owner has to sign in again. Google sign-ins that end after 7 days mean the Google Cloud app is still in "Testing".

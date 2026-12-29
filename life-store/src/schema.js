@@ -172,4 +172,14 @@ CREATE VIEW life.person_notes AS
   UNION ALL SELECT person_id, label, value, created_at FROM mine.fields WHERE deleted_at IS NULL
   UNION ALL SELECT r.person_id, r.type, o.name, r.created_at FROM mine.relationships r JOIN life.people o ON o.id = r.other_id WHERE r.deleted_at IS NULL;
 `,
+  `
+CREATE TABLE mine.threads (
+  id bigserial PRIMARY KEY, key text NOT NULL, status text NOT NULL, until timestamptz, seen_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.threads (key) WHERE deleted_at IS NULL;
+CREATE TABLE mine.senders (
+  id bigserial PRIMARY KEY, key text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.senders (key) WHERE deleted_at IS NULL;
+`,
 ];
