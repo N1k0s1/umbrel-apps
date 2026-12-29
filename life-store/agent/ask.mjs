@@ -109,6 +109,8 @@ export function makeBridge(settings, log = () => {}) {
   }
 
   const web = http.createServer(async (req, res) => {
+    // A connection kept open is closed after a few idle seconds, sometimes just as the next question goes out on it. So each one gets its own.
+    res.setHeader('connection', 'close');
     const reply = (status, o) => { if (!res.headersSent) res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
     try {
       const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '')?.[1];

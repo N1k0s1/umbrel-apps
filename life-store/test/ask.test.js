@@ -58,6 +58,7 @@ test('the bridge opens only with its token', async () => {
   assert.equal((await fetch(url + '/health')).status, 401);
   assert.equal((await to({ prompt: 'hi' }, { authorization: 'Bearer wrong' })).status, 401);
   assert.equal((await to({ prompt: 'hi' }, { authorization: '' })).status, 401);
+  assert.equal((await to({ prompt: '' })).headers.get('connection'), 'close', 'a connection is never left idle for the next question to trip over');
   const r = await fetch(url + '/health', { headers: { authorization: `Bearer ${TOKEN}` } });
   assert.equal((await r.json()).ok, true);
 });
