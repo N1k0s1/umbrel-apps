@@ -37,6 +37,14 @@ test('one person across contacts, texts, WhatsApp and email', async () => {
   assert.deepEqual([p.messages, p.emails], [2, 1]);
 });
 
+test('a birthday without a year, which Apple writes as 1604, has no year', async () => {
+  await load(card('Ann Doe', { phones: ['021 555 0101'], birthday: '1604-09-22' }));
+  const p = await byName('Ann Doe');
+  assert.equal(p.birthday, '--09-22');
+  assert.equal((await people.get(p.id)).birthday, '--09-22');
+  assert.equal((await t.db.q('SELECT birthday FROM life.people'))[0].birthday, '--09-22');
+});
+
 test('matching again changes nothing', async () => {
   await load(card('Ann Doe', { phones: ['021 555 0101'] }), card('Ann Doe', { emails: ['ann@example.com'] }, 'personal-os'), text('imessage', '+64215550101', 'Ann Doe', true));
   const count = async () => (await t.db.q('SELECT (SELECT count(*) FROM mine.people) p, (SELECT count(*) FROM mine.identities) i, (SELECT count(*) FROM mine.matches) m'))[0];

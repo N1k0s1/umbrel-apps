@@ -229,11 +229,13 @@ CREATE OR REPLACE VIEW life.person_items AS
 CREATE VIEW life.moments AS
   SELECT m.id, m.day, m.title, m.place, m.body, (SELECT string_agg(DISTINCT p.name, ', ') FROM mine.guests g JOIN life.people p ON p.id = g.person_id WHERE g.moment_id = m.id AND g.deleted_at IS NULL) AS people
   FROM mine.moments m WHERE m.deleted_at IS NULL;
+-- Apple writes 1604 when the year is not known.
+CREATE FUNCTION life.birthday(d date) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT regexp_replace(d::text, '^1604-', '--') $$;
 -- Which part of life someone is from. null means not chosen, and the guess in person_stats shows instead.
 ALTER TABLE mine.people ADD COLUMN areas text[];
 ALTER TABLE life.person_stats ADD COLUMN areas text[] NOT NULL DEFAULT '{}';
 CREATE OR REPLACE VIEW life.people AS
-  SELECT p.id, coalesce(p.name, p.auto_name) AS name, coalesce(p.birthday, p.auto_birthday::text) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite,
+  SELECT p.id, coalesce(p.name, p.auto_name) AS name, coalesce(p.birthday, life.birthday(p.auto_birthday)) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite,
     s.last_at, s.last_source, coalesce(s.messages, 0) AS messages, coalesce(s.emails, 0) AS emails, coalesce(s.calls, 0) AS calls, coalesce(s.meetings, 0) AS meetings, coalesce(s.recent, 0) AS last_90_days, coalesce(p.areas, s.areas, '{}') AS areas
   FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.deleted_at IS NULL AND p.merged_into IS NULL AND NOT p.is_me AND NOT p.hidden;
 `,

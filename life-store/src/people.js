@@ -126,7 +126,7 @@ export function makePeople(db, edits) {
   }
 
   async function list({ q, sort = 'last', tag, area, company, show = 'talked' } = {}) {
-    const rows = await db.q(`SELECT * FROM (SELECT p.id, ${NAME} AS name, coalesce(p.company, p.auto_company) AS company, coalesce(p.birthday, p.auto_birthday::text) AS birthday, p.tags, p.favourite, p.created_at, p.areas AS chosen,
+    const rows = await db.q(`SELECT * FROM (SELECT p.id, ${NAME} AS name, coalesce(p.company, p.auto_company) AS company, coalesce(p.birthday, life.birthday(p.auto_birthday)) AS birthday, p.tags, p.favourite, p.created_at, p.areas AS chosen,
           (SELECT substr(min(key), 7) FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND key LIKE 'email:%') AS email, (SELECT substr(min(key), 7) FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND key LIKE 'phone:%') AS phone FROM mine.people p
         WHERE ${LIVE} AND (p.hidden OR p.is_me) = ($3 = 'hidden')) p LEFT JOIN life.person_stats s ON s.person_id = p.id
       WHERE ($1::text IS NULL OR strpos(lower(p.name), lower($1)) > 0 OR strpos(lower(coalesce(p.company, '')), lower($1)) > 0 OR EXISTS (SELECT 1 FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND i.key ~ '^(email|phone):' AND strpos(i.key, lower($1)) > 0))
@@ -139,7 +139,7 @@ export function makePeople(db, edits) {
   }
 
   async function get(id) {
-    const [p] = await db.q(`SELECT p.id, ${NAME} AS name, p.auto_name, coalesce(p.birthday, p.auto_birthday::text) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite, p.hidden, p.is_me, p.merged_into, coalesce(p.areas, s.areas, '{}') AS areas, p.areas IS NULL AS guessed, s.last_at, s.last_source,
+    const [p] = await db.q(`SELECT p.id, ${NAME} AS name, p.auto_name, coalesce(p.birthday, life.birthday(p.auto_birthday)) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite, p.hidden, p.is_me, p.merged_into, coalesce(p.areas, s.areas, '{}') AS areas, p.areas IS NULL AS guessed, s.last_at, s.last_source,
         coalesce(s.messages, 0) AS messages, coalesce(s.emails, 0) AS emails, coalesce(s.calls, 0) AS calls, coalesce(s.meetings, 0) AS meetings, coalesce(s.recent, 0) AS recent
       FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
     if (!p) throw bad('Nobody with that id.', 404);
