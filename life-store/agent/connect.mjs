@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Connect accounts to Life Store from the command line. Run with no arguments to list what can be connected.
+ * Connect accounts to Sauron from the command line. Run with no arguments to list what can be connected.
  *
  *   connect.mjs google --label Personal --client ~/Downloads/client_secret.json [--area personal] [--services gmail,calendar,drive]
  *   connect.mjs github --label Me              asks for each secret without showing it
@@ -58,7 +58,7 @@ if (what === 'status') {
   let pasted;
   if (start.show) { console.log(`Open ${start.url} and enter ${start.show}`); await ask('Press Enter when it says you are done'); } else {
     pasted = await new Promise((res, rej) => {
-      const s = http.createServer((q, r) => { const u = new URL(q.url, start.redirect); if (!u.searchParams.has('state')) { r.writeHead(404).end(); return; } r.writeHead(200, { 'content-type': 'text/html' }).end('<title>Life Store connected</title><p>Done. You can close this tab.'); s.close(); s.closeAllConnections(); res(u.href); });
+      const s = http.createServer((q, r) => { const u = new URL(q.url, start.redirect); if (!u.searchParams.has('state')) { r.writeHead(404).end(); return; } r.writeHead(200, { 'content-type': 'text/html' }).end('<title>Sauron connected</title><p>Done. You can close this tab.'); s.close(); s.closeAllConnections(); res(u.href); });
       s.on('error', rej).listen(Number(new URL(start.redirect).port), '127.0.0.1', () => { if (opt['print-url']) console.log(start.url); else { console.log('Finish signing in in your browser.'); execFile('open', [start.url]); } });
       setTimeout(() => rej(new Error('No sign-in within 15 minutes.')), 15 * 60_000).unref();
     });

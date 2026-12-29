@@ -9,7 +9,7 @@ import { HOW, makeSaves, withoutOffers } from './ask-save.js';
 const MODELS = { quick: 'sonnet', deeper: 'opus' };
 const HISTORY = 40_000, LONGEST = 15_000;
 const WHY = {
-  limit: 'Claude has reached its limit for now.', signin: 'Claude Code is signed out on its machine. Sign in there, then ask again.', store: 'Your assistant could not get into Life Store. Its read token may have been removed.',
+  limit: 'Claude has reached its limit for now.', signin: 'Claude Code is signed out on its machine. Sign in there, then ask again.', store: 'Your assistant could not get into Sauron. Its read token may have been removed.',
   time: 'That took too long, so it was stopped. Try a smaller question.', failed: 'Something went wrong while answering. Try again.', cut: 'The connection to your assistant was lost. Try again.',
 };
 const OFF = 'Your assistant is not answering. Its machine may be off.';

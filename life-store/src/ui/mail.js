@@ -38,7 +38,7 @@ export async function searchPage() {
   const kind = el('select', { 'aria-label': 'Kind' }, [['', 'Everything'], ['message', 'Messages'], ['email', 'Emails'], ['meeting', 'Meetings'], ['event', 'Calendar'], ['note', 'Notes'], ['ai-chat', 'AI chats'], ['file', 'Files'], ['page', 'Browsing']].map(([v, t]) => el('option', { value: v, textContent: t, selected: v === (at.get('kind') || '') })));
   const copy = el('button', { textContent: 'Copy for AI', hidden: true, onclick: guard(async () => { const r = await api(`write?q=${encodeURIComponent(q.value.trim())}`); await toClipboard(r.text); say(`Copied ${plural(r.records, 'result')}.`); }) }); let n = 0, wait;
   const load = async () => { const text = q.value.trim(), mine = ++n; history.replaceState(null, '', '/search' + (text ? `?${new URLSearchParams({ q: text, ...(kind.value && { kind: kind.value }) })}` : '')); copy.hidden = !text; if (!text) return out.replaceChildren(el('div', { className: 'panel empty', textContent: 'Messages, emails, meetings, notes, files, browsing and AI chats, all at once. Put "quotes" around an exact phrase.' })); const r = await api(`find?q=${encodeURIComponent(text)}${kind.value ? `&kind=${kind.value}` : ''}`); if (mine === n) out.replaceChildren(...results(r)); };
-  q.oninput = () => { clearTimeout(wait); wait = setTimeout(guard(load), 350); }; kind.onchange = guard(load); await load(); document.title = 'Search, Life Store'; setTimeout(() => q.focus());
+  q.oninput = () => { clearTimeout(wait); wait = setTimeout(guard(load), 350); }; kind.onchange = guard(load); await load(); document.title = 'Search, Sauron'; setTimeout(() => q.focus());
   return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Search' })), copy), el('div', { className: 'tools' }, q, kind), out];
 }
 
@@ -73,6 +73,6 @@ export async function repliesPage() {
     if (area && !areas.includes(area)) area = '';
     box.replaceChildren(areas.length > 1 ? el('div', { className: 'tabs', role: 'tablist' }, ['', ...areas].map((a) => el('button', { role: 'tab', 'aria-selected': String(a === area), textContent: a ? areaName(a) : 'All', onclick: guard(async () => { area = localStorage.area = a; await draw(); }) }))) : '', ...group('Wants something from you', show.filter((x) => x.needs).sort((a, b) => b.weight - a.weight || new Date(b.at) - new Date(a.at))), ...group('Read, not answered', show.filter((x) => x.needs === null && !x.unread)), ...group('Not read yet', show.filter((x) => x.needs === null && x.unread)), ...folded('Probably nothing to do', show.filter((x) => x.needs === false)), show.length ? '' : el('div', { className: 'panel empty', textContent: 'Nobody is waiting on you.' }));
   };
-  await draw(); document.title = 'Needs reply, Life Store';
+  await draw(); document.title = 'Needs reply, Sauron';
   return [todoTabs('/replies'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Needs reply' }), el('p', { className: 'soft', textContent: 'The last 60 days of email from people you know, where they wrote last.' }))), box];
 }

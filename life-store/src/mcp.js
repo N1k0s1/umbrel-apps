@@ -36,7 +36,7 @@ export function makeMcp(queries) {
     if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(-32600, 'Invalid request');
     if (msg.id === undefined) return null;
     switch (msg.method) {
-      case 'initialize': return reply({ protocolVersion: PROTOCOLS.includes(msg.params?.protocolVersion) ? msg.params.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: 'life-store', title: 'Life Store', version: VERSION }, instructions: INSTRUCTIONS });
+      case 'initialize': return reply({ protocolVersion: PROTOCOLS.includes(msg.params?.protocolVersion) ? msg.params.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: 'life-store', title: 'Sauron', version: VERSION }, instructions: INSTRUCTIONS });
       case 'ping': return reply({});
       case 'tools/list': return reply({ tools: list });
       case 'tools/call': {

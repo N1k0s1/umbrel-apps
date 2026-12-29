@@ -1,4 +1,6 @@
-# Life Store
+# Sauron
+
+It was called Life Store until 1.8.1. The app id, the image, the Mac helpers and the folders keep that name, because changing them would lose data or permissions.
 
 One private Postgres database that collects your digital life, keeps itself up to date, and lets an assistant such as Claude search it. It runs on your own umbrelOS box.
 
@@ -25,7 +27,7 @@ It asks for that token once, then creates the other tokens, installs the Mac age
 
 **By hand:**
 
-1. Install **Life Store** from this app store and open it. The password is on the app's page in umbrelOS.
+1. Install **Sauron** from this app store and open it. The password is on the app's page in umbrelOS.
 2. **Accounts:** pick a source under "Connect something".
 3. **Mac:** create a "Send data in" token, then run `agent/install.sh http://<your umbrel>:38591 <token>`. Turn on **Life Store Agent** under Full Disk Access. Options such as folders to index and sites to leave out are in `~/Library/Application Support/LifeStore/config.json`.
 4. **iPhone:** in Health Auto Export, add a REST API automation with the address and header the token page shows, in JSON format.

@@ -47,11 +47,11 @@ test('a new one shows at once, is made once, and keeps who it is about', async (
   await mac([]);
   const { id } = await reminders.add({ title: ' Call Ann ', due: '2027-01-02T17:00:00+13:00', person: ann, page: 'http://box.example:38591/people/1?x=1' });
   let r = await only();
-  assert.deepEqual([r.title, r.waiting, r.due, r.list, r.person.name, r.page], ['Call Ann', true, '2027-01-02T04:00:00.000Z', 'Life Store', 'Ann Doe', '/people/1?x=1']);
+  assert.deepEqual([r.title, r.waiting, r.due, r.list, r.person.name, r.page], ['Call Ann', true, '2027-01-02T04:00:00.000Z', 'Sauron', 'Ann Doe', '/people/1?x=1']);
   const { changes: [c] } = await mac([]);
   assert.equal(c.op, 'create');
   assert.equal(c.fields.note, 'http://box.example:38591/people/1?x=1');
-  const { changes } = await mac([on('new', { title: 'Call Ann', list: 'Life Store' })], [{ id: c.id, status: 'done', reminder: 'new' }]);
+  const { changes } = await mac([on('new', { title: 'Call Ann', list: 'Sauron' })], [{ id: c.id, status: 'done', reminder: 'new' }]);
   assert.deepEqual(changes, []);
   r = await only({ person: ann });
   assert.deepEqual([r.key, r.waiting, r.person.id, r.page], ['new', false, ann, '/people/1?x=1']);

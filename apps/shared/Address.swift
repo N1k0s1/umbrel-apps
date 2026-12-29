@@ -1,4 +1,4 @@
-// Where Life Store is, and which links belong to it. Used by the Mac and iPhone apps.
+// Where Sauron is, and which links belong to it. Used by the Mac and iPhone apps.
 import Foundation
 
 enum Address {

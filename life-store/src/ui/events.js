@@ -41,6 +41,6 @@ export async function eventsPage() {
     await next(); if (n === asked) box.replaceChildren(list, more);
   };
   q.oninput = () => { clearTimeout(wait); wait = setTimeout(guard(async () => { at.q = q.value.trim(); await load(); }), 220); }; all.onchange = guard(async () => { at.all = all.checked; await load(); });
-  await load(); document.title = 'Events, Life Store';
+  await load(); document.title = 'Events, Sauron';
   return [peopleTabs('/events'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Events' }), el('p', { textContent: 'What you have done, and who with. Your calendar fills this in.' })), whenBox, el('button', { className: 'main', textContent: 'Add an event', onclick: () => momentDialog({}, load) })), el('div', { className: 'filters three' }, q, whoBox, el('label', { className: 'tickline' }, all, 'Include events with nobody in them')), box];
 }

@@ -84,7 +84,7 @@ const OFFER = /^[ \t]{0,3}```save[ \t]*\n[\s\S]*?(^[ \t]{0,3}```[ \t]*$|$(?![\s\
 const spoken = (text, writing) => { const t = text.replace(OFFER, ''); return (writing ? t.replace(STARTING, '') : t).trimEnd(); };
 const LOOKS = { owed: 'coin', split: 'coin', paid: 'check', category: 'card', reminder: 'bell', note: 'note', detail: 'user', event: 'cal', journal: 'doc', page: 'book' };
 
-/** A card for what one answer offers. The words on it come from Life Store, which has checked who and what they are about. */
+/** A card for what one answer offers. The words on it come from Sauron, which has checked who and what they are about. */
 function offerCard(box, turn) {
   const show = ({ offers }) => {
     const act = (n, undo) => async () => { try { show(await api('ask/save', { turn, n, undo })); } catch (e) { await look(); throw e; } counts(); };
@@ -145,7 +145,7 @@ export async function askPage() {
   const go = el('button', { className: 'main asksend', 'aria-label': 'Send', title: 'Send' }, pic('up'));
   const pick = el('div', { className: 'askmode', role: 'group', 'aria-label': 'How hard to think' }), find = el('input', { type: 'search', placeholder: 'Search chats', 'aria-label': 'Search chats' });
   const fresh = () => el('button', { type: 'button', className: 'asknew', onclick: () => { begin(); shut(); } }, pic('plus'), 'New chat');
-  const side = el('aside', { className: 'panel askside', id: 'askside', 'aria-label': 'Past chats' }, fresh(), find, chatlist, el('button', { type: 'button', className: 'plain askconn', onclick: () => { ask('Your assistant', el('p', { className: 'soft', textContent: 'Claude Code, on a machine of yours that is always on. It can read Life Store and nothing else.' }), connection(now, (r) => { $('dialog').close(); status(r); })); } }, pic('link'), 'Connection'));
+  const side = el('aside', { className: 'panel askside', id: 'askside', 'aria-label': 'Past chats' }, fresh(), find, chatlist, el('button', { type: 'button', className: 'plain askconn', onclick: () => { ask('Your assistant', el('p', { className: 'soft', textContent: 'Claude Code, on a machine of yours that is always on. It can read Sauron and nothing else.' }), connection(now, (r) => { $('dialog').close(); status(r); })); } }, pic('link'), 'Connection'));
   const drawer = el('button', { type: 'button', className: 'askdrawer', 'aria-label': 'Past chats', title: 'Past chats', 'aria-controls': 'askside', 'aria-expanded': 'false', onclick: () => (side.classList.contains('shown') ? shut() : show()) }, pic('menu')), shade = el('div', { className: 'askshade', onclick: () => shut() });
   const form = el('form', { className: 'askform', onsubmit: (ev) => { ev.preventDefault(); if (job) stop(); else send(box.value); } }, box, el('div', { className: 'askunder' }, pick, go));
   const root = el('div', { className: 'askpage' }, side, shade, el('section', { className: 'panel askmain', 'aria-label': 'Chat' }, el('div', { className: 'askhead' }, drawer, title), el('div', { className: 'askmid' }, log, latest), notice, form));
@@ -182,7 +182,7 @@ export async function askPage() {
   const relist = async () => { if (!here()) return; const q = find.value.trim(), r = await api(q ? `ask/search?q=${encodeURIComponent(q)}` : 'ask?only=chats').catch(() => null); if (!r || !here() || q !== find.value.trim()) return; if (!q) chats = r.chats; rows(r.chats, !!q); };
 
   function heading() {
-    document.title = `${current?.title || 'Ask'}, Life Store`;
+    document.title = `${current?.title || 'Ask'}, Sauron`;
     title.replaceChildren(...(current?.id ? [el('h1', { className: 'cut', textContent: current.title }), el('button', { type: 'button', 'aria-label': 'Rename', title: 'Rename', onclick: rename }, pic('pen')), el('button', { type: 'button', 'aria-label': 'Delete', title: 'Delete', onclick: guard(remove) }, pic('bin'))] : [el('h1', { textContent: 'Ask' })]), ...(small.matches && (current || job) ? [el('button', { type: 'button', 'aria-label': 'New chat', title: 'New chat', onclick: () => begin() }, pic('plus'))] : []));
   }
   function rename() {
@@ -263,7 +263,7 @@ export async function askPage() {
 
   async function post(body, a) {
     try { await watch(a, () => fetch('/api/ask/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })); return true; } catch (e) {
-      job = null; busy(false); const s = e.status ? e.message : 'Life Store is not answering. Check your connection.'; if (e.status === 401) { location.reload(); return false; }
+      job = null; busy(false); const s = e.status ? e.message : 'Sauron is not answering. Check your connection.'; if (e.status === 401) { location.reload(); return false; }
       if (e.status === 502) status({ connected: false, problem: e.message }); else say(s); return false;
     }
   }

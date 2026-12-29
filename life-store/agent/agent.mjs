@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Life Store agent for macOS. Reads local databases, never changes them, and sends new records to the store.
+ * Sauron agent for macOS. Reads local databases, never changes them, and sends new records to the store.
  * Unsent records wait in a local queue, so nothing is lost while the store is unreachable.
  *
  *   agent.mjs run                       keep collecting (what launchd runs)

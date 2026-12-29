@@ -102,7 +102,7 @@ export function makeSaves({ db, edits, api, need }) {
     },
     async page(x) { const title = text(x.title), body = text(x.text, 50_000) || ''; if (!title) throw bad('The note has no title.'); return { title: `New note: ${title}`, detail: body, to: '/knowledge', go: async (undo) => undo.push((await route('knowledge/save', { title, body, uid: `ask-${crypto.randomUUID()}` })).id) }; },
   };
-  const plan = async (x) => { if (!x) throw bad('This could not be read. Ask again.'); if (!Object.hasOwn(KINDS, x.do)) throw bad('Life Store cannot save that kind of thing.'); return KINDS[x.do](x); };
+  const plan = async (x) => { if (!x) throw bad('This could not be read. Ask again.'); if (!Object.hasOwn(KINDS, x.do)) throw bad('Sauron cannot save that kind of thing.'); return KINDS[x.do](x); };
   const turn = async (id) => { const [t] = await db.q("SELECT id, chat_id, text, saved FROM mine.ask_turns WHERE id = $1 AND role = 'it' AND state <> 'writing' AND deleted_at IS NULL", [id]); if (!t) throw bad('That answer is no longer there.', 404); return t; };
 
   /** What one answer offers, checked against what is here now. */

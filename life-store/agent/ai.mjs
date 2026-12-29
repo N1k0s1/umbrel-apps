@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Gives Life Store's reading jobs to a small Claude model, through Claude Code signed in on this machine.
- * Life Store writes each job and checks each answer. This only carries them, and the model gets no tools, files or web.
+ * Gives Sauron's reading jobs to a small Claude model, through Claude Code signed in on this machine.
+ * Sauron writes each job and checks each answer. This only carries them, and the model gets no tools, files or web.
  *
  *   ai.mjs                 do everything that is waiting, then stop
  *   ai.mjs --max 20        at most 20 jobs

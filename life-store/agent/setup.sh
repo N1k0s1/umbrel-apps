@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets up a Mac for Life Store from nothing. Safe to run again: it skips what is already done.
+# Sets up a Mac for Sauron from nothing. Safe to run again: it skips what is already done.
 #   ./setup.sh http://<your umbrel>:38591 [folder where Claude Code should have access]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -29,9 +29,9 @@ launchctl kickstart -k "gui/$(id -u)/store.life.agent"
 project="${2:-}"
 if [ -n "$project" ] && command -v claude >/dev/null; then
   cd "$project"
-  if claude mcp get life >/dev/null 2>&1; then echo "Claude Code already has Life Store in $project."; else
+  if claude mcp get life >/dev/null 2>&1; then echo "Claude Code already has Sauron in $project."; else
     claude mcp add --transport http --scope local life "$url/mcp" --header "Authorization: Bearer $(token read "Claude Code on $name")" >/dev/null
-    echo "Claude Code can now search Life Store in $project."
+    echo "Claude Code can now search Sauron in $project."
   fi
 fi
 echo

@@ -2,7 +2,7 @@ import { iso } from './util.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const text = (v, max) => String(v ?? '').trim().slice(0, max) || null;
-const LIST = 'Life Store';
+const LIST = 'Sauron';
 const CAN_CHANGE = ['title', 'note', 'due', 'done'];
 const same = (a, b) => (a ?? null) === (b ?? null);
 

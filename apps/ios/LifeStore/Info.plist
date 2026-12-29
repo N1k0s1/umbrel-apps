@@ -2,15 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-  <key>CFBundleName</key><string>Life Store</string>
-  <key>CFBundleDisplayName</key><string>Life Store</string>
+  <key>CFBundleName</key><string>Sauron</string>
+  <key>CFBundleDisplayName</key><string>Sauron</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-  <key>NSCameraUsageDescription</key><string>Takes pictures of receipts to add to Life Store.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Records sound if you add a video to Life Store.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>Connects to your Life Store at home.</string>
+  <key>NSCameraUsageDescription</key><string>Takes pictures of receipts to add to Sauron.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Records sound if you add a video to Sauron.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Connects to Sauron at home.</string>
   <!-- The name has to be here even while Phone.swift is switched off, or iOS may stop the app as it opens. -->
   <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>store.life.reminders</string></array>
   <key>LSRequiresIPhoneOS</key><true/>

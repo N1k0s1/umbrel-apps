@@ -29,6 +29,6 @@ export async function touchPage() {
     box.replaceChildren(...(due.length ? [el('h2', { textContent: `Due (${due.length})` }), el('ul', { className: 'panel', style: 'margin-bottom:22px' }, due.map((p) => row(p, `${named(p.every)}. ${last(p)}`, el('button', { textContent: 'Next week', onclick: guard(() => act('touch/snooze', { person: p.id, until: later() }, `${p.name} comes back in a week.`)) }), el('button', { textContent: 'Remind me', onclick: () => remind({ title: `Message ${p.name}`, person: p, path: `/people/${p.id}` }) }))))] : []), drawBoard());
     box.querySelector('.board').scrollLeft = boardAt;
   };
-  await draw(); document.title = 'Keep in touch, Life Store';
+  await draw(); document.title = 'Keep in touch, Sauron';
   return [peopleTabs('/touch'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Keep in touch' }), el('p', { textContent: 'Drag people into a column to say how often. Real messages, calls and emails count by themselves.' })), el('div', { className: 'boardfilter' }, filter)), box];
 }

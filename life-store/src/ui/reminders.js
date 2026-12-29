@@ -46,6 +46,6 @@ export async function remindersPage() {
       ...(show === 'done' ? group('Done', rows) : [...group('Late', rows.filter((r) => r.day && r.day < l.today)), ...group('Today', rows.filter((r) => r.day === l.today)), ...group('Next 7 days', rows.filter((r) => r.day > l.today && r.day <= week)), ...group('Later', rows.filter((r) => r.day > week)), ...group('No date', rows.filter((r) => !r.day))]),
       rows.length ? '' : el('div', { className: 'panel empty', textContent: show === 'done' ? 'Nothing ticked off yet.' : 'Nothing to do.' }));
   };
-  await draw(); document.title = 'Reminders, Life Store';
+  await draw(); document.title = 'Reminders, Sauron';
   return [todoTabs('/reminders'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Reminders' }), el('p', { textContent: 'The same list as Apple Reminders on your phone.' })), pick, el('button', { className: 'main', textContent: 'New reminder', onclick: () => remind({}, draw) })), box];
 }

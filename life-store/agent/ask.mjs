@@ -1,8 +1,8 @@
-// The Ask bridge: lets Life Store put questions to Claude Code on another machine that is always on.
+// The Ask bridge: lets Sauron put questions to Claude Code on another machine that is always on.
 //   node ask.mjs <settings.json>       ask-install.sh writes the settings and keeps this running.
 // POST /ask {prompt, session?, model?, context?} answers with one JSON object a line:
 //   start {session}, tool {id, name, input?}, text {text}, ping, then done {session, seconds} or error {code}.
-//   Codes: time, limit, signin, store (Life Store did not let it in), gone (that session is not here any more), failed.
+//   Codes: time, limit, signin, store (Sauron did not let it in), gone (that session is not here any more), failed.
 // Settings: {listen: "address:port", token, claude, folder, persona?, life: {url, token}, extra?: {name, url, token}, allow: [tool names], models?, runs?, minutes?}
 //
 // What Claude reads here includes email and messages written by strangers, so it gets nothing it could act with: no shell, no files,
@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 const PROMPT = 20_000, BODY = 512 * 1024, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEEP = ['HOME', 'PATH', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'XDG_RUNTIME_DIR', 'NODE_EXTRA_CA_CERTS', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN'];
 
-const ABOUT = `You answer questions for one person, about their own life. The life tools search their private Life Store: email, messages, calendar, meetings, notes, files, money, health, screen time and more. Your answer appears on a chat page inside Life Store.
+const ABOUT = `You answer questions for one person, about their own life. The life tools search Sauron, their private store: email, messages, calendar, meetings, notes, files, money, health, screen time and more. Your answer appears on a chat page inside Sauron.
 
 - Look things up before you answer. Never guess about their life. Try other words before you say something is not there.
 - Give the answer first, in plain words, then only the detail that helps. Say which day things are from. Keep it short unless they ask for more.

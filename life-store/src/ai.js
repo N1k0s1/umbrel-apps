@@ -40,7 +40,7 @@ const SHAPES = {
 const FENCE = () => `=====${crypto.randomBytes(6).toString('hex')}=====`;
 
 /**
- * Work for a small model. Life Store decides what it sees, hands out one job at a time and checks what comes back,
+ * Work for a small model. Sauron decides what it sees, hands out one job at a time and checks what comes back,
  * so whatever runs the model (agent/ai.mjs) needs no access of its own and no tools.
  * What it learns is kept apart from what the owner typed, says where it came from, and waits to be kept or binned.
  */

@@ -1,4 +1,4 @@
-name: Life Store apps
+name: Sauron apps
 on:
   push:
     # The phone app is built from the Reminders helper's code too.
@@ -20,8 +20,8 @@ jobs:
       - name: Mac app
         run: |
           bash apps/mac/build.sh "$RUNNER_TEMP/mac"
-          codesign --verify --strict "$RUNNER_TEMP/mac/Life Store.app"
-          mkdir out && ditto -c -k --keepParent "$RUNNER_TEMP/mac/Life Store.app" out/LifeStore-mac.zip
+          codesign --verify --strict "$RUNNER_TEMP/mac/Sauron.app"
+          mkdir out && ditto -c -k --keepParent "$RUNNER_TEMP/mac/Sauron.app" out/LifeStore-mac.zip
       - name: iPhone app
         run: bash apps/ios/build.sh out
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -30,14 +30,14 @@ jobs:
           path: out/
           if-no-files-found: error
   try:
-    # A simulated iPhone opens the app on a Life Store with made-up people in it.
+    # A simulated iPhone opens the app on a server with made-up people in it.
     runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Start a Life Store
+      - name: Start a server
         run: |
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 LC_ALL=en_US.UTF-8
           command -v node >/dev/null && node -v
@@ -78,10 +78,10 @@ jobs:
           tag="apps-$(cat apps/VERSION)"
           if gh release view "$tag" >/dev/null 2>&1; then echo "::notice::$tag is already out. Raise apps/VERSION to release this."; exit 0; fi
           bash apps/ios/source.sh out/LifeStore.ipa "$GITHUB_REPOSITORY"
-          gh release create "$tag" out/LifeStore.ipa out/LifeStore-mac.zip --target "$GITHUB_SHA" --latest=false --title "Life Store apps ${tag#apps-}" --notes "For the iPhone and the Mac. How to install them: apps/README.md"
+          gh release create "$tag" out/LifeStore.ipa out/LifeStore-mac.zip --target "$GITHUB_SHA" --latest=false --title "Sauron apps ${tag#apps-}" --notes "For the iPhone and the Mac. How to install them: apps/README.md"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add apps/ios/source.json
-          git commit -m "Life Store apps: ${tag#apps-} for SideStore"
+          git commit -m "Sauron apps: ${tag#apps-} for SideStore"
           git pull --rebase origin main
           git push origin HEAD:main

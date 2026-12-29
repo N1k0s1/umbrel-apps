@@ -35,7 +35,7 @@ export async function route() {
 
 export function signIn() {
   turn++; $('nav').hidden = true; const pw = el('input', { type: 'password', autocomplete: 'current-password', required: true });
-  page.replaceChildren(el('form', { className: 'glass pad', onsubmit: guard(async () => { await api('login', { password: pw.value }); await route(); }) }, el('h1', { textContent: 'Life Store' }), el('p', { className: 'soft', style: 'margin-top:10px', textContent: "The password is on the app's page in umbrelOS." }), el('label', {}, 'Password', pw), el('button', { className: 'main', textContent: 'Sign in' })));
+  page.replaceChildren(el('form', { className: 'glass pad', onsubmit: guard(async () => { await api('login', { password: pw.value }); await route(); }) }, el('h1', { textContent: 'Sauron' }), el('p', { className: 'soft', style: 'margin-top:10px', textContent: "The password is on the app's page in umbrelOS." }), el('label', {}, 'Password', pw), el('button', { className: 'main', textContent: 'Sign in' })));
   pw.focus();
 }
 
@@ -47,7 +47,7 @@ addEventListener('scroll', () => { if (location.pathname === '/people' && page.q
 
 /** The pages that do not fit in the bar on a phone. */
 export function morePage() {
-  document.title = 'More, Life Store';
+  document.title = 'More, Sauron';
   return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'More' })), el('button', { className: 'main', textContent: 'Go to anything', onclick: openPalette })), el('div', { className: 'panel' }, [['/money', 'card', 'Money', 'Spending, budgets, receipts and who owes you'], ['/journal', 'book', 'Journal', 'Your days, written and filled in'], ['/knowledge', 'note', 'Notes', 'Things worth keeping, and lists'], ['/search', 'find', 'Search', 'Everything, at once'], ['/settings', 'set', 'Settings', 'Sources, sign-ins and devices']].map(([href, i, t, about]) => el('a', { className: 'row', href, ...(href === '/settings' && { 'data-full': '' }) }, el('span', { className: 'dot' }, icon(i)), el('span', { className: 'what' }, el('strong', { textContent: t }), el('span', { className: 'small soft', textContent: about })), '')))];
 }
 

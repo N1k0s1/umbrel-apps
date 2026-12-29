@@ -1,6 +1,6 @@
-# Life Store: guide for an agent looking after it
+# Sauron: guide for an agent looking after it
 
-Life Store is one Postgres database that collects its owner's digital life, plus a read-only MCP server. This file is for an assistant asked to run, fix or extend it.
+Sauron is one Postgres database that collects its owner's digital life, plus a read-only MCP server. This file is for an assistant asked to run, fix or extend it.
 
 ## Two ways in
 

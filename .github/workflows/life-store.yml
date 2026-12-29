@@ -1,4 +1,4 @@
-name: Life Store
+name: Sauron
 on:
   push:
     paths: ["life-store/**", "niko-life-store/**", ".github/workflows/life-store.yml"]

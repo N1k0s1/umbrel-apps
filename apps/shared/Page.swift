@@ -1,4 +1,4 @@
-// The Life Store pages in a web view: links, files, questions and what to do when the server cannot be reached.
+// The Sauron pages in a web view: links, files, questions and what to do when the server cannot be reached.
 // Used by the Mac and iPhone apps, which add the window around it.
 import Foundation
 import WebKit

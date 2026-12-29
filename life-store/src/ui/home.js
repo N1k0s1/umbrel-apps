@@ -8,7 +8,7 @@ import { worthList } from './worth.js';
 const askBox = () => { const q = el('input', { type: 'search', placeholder: 'Ask anything about your life', 'aria-label': 'Ask your assistant', autocomplete: 'off' }); return el('form', { className: 'askbox', onsubmit: (ev) => { ev.preventDefault(); go(`/ask${q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ''}`); } }, q, el('button', { className: 'main', 'aria-label': 'Ask' }, icon('send'))); };
 
 export async function homePage() {
-  const [h, worth] = await Promise.all([api('home'), api('insights')]); document.title = 'Life Store';
+  const [h, worth] = await Promise.all([api('home'), api('insights')]); document.title = 'Sauron';
   const now = new Date(h.now), next = (n) => { const d = dateOf(h.today); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const called = (day) => (day === h.today ? 'Today' : day === next(-1) ? 'Yesterday' : shortDay(day)), quietSince = (day) => el('p', { className: 'soft', textContent: `Nothing has come in since ${shortDay(day)}.` });
 

@@ -97,7 +97,7 @@ test('a reminder goes from the page to the Mac and back, and undo works through 
   assert.deepEqual((await list()).reminders, []);
   await admin('reminders/add', { title: 'Post the letter' });
   const { changes: [c] } = await (await device({ reminders: [] })).json();
-  await device({ reminders: [{ id: 'x1', title: c.fields.title, list: 'Life Store', done: false }], results: [{ id: c.id, status: 'done', reminder: 'x1' }] });
+  await device({ reminders: [{ id: 'x1', title: c.fields.title, list: 'Sauron', done: false }], results: [{ id: c.id, status: 'done', reminder: 'x1' }] });
   await admin('reminders/change', { key: 'x1', patch: { done: true } });
   assert.deepEqual((await list()).reminders, []);
 });

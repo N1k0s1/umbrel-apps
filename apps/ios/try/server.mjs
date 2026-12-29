@@ -1,4 +1,4 @@
-// A Life Store with made-up people in it, for the simulated iPhone to open. Needs TEST_DATABASE_URL, like the tests.
+// A server with made-up people in it, for the simulated iPhone to open. Needs TEST_DATABASE_URL, like the tests.
 import { createApp } from '../../../life-store/src/server.js';
 import { setup } from '../../../life-store/test/helper.js';
 

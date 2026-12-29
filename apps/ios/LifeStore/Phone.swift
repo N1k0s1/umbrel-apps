@@ -1,6 +1,6 @@
 // Apple Reminders from the phone, without the Mac. SWITCHED OFF, and it has to stay off until the server changes.
 //
-// Life Store knows a reminder by calendarItemIdentifier, which Apple describes as a local identifier that a full sync
+// Sauron knows a reminder by calendarItemIdentifier, which Apple describes as a local identifier that a full sync
 // loses. The phone and the Mac each have their own for the same reminder, so with both sending, every reminder would
 // appear twice, and a change waiting for one would fail on the other. calendarItemExternalIdentifier is the one Apple
 // says works across devices. To turn this on: have the server and the Mac helper match on that one (the helper's

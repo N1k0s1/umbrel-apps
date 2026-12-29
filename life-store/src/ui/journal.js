@@ -124,7 +124,7 @@ export async function journalPage() {
   const show = el('button', { type: 'button', className: 'calbtn glass', 'aria-expanded': 'false', 'aria-controls': 'jcal', 'aria-label': 'Calendar and search', onclick: () => { const on = cal.classList.toggle('shown'); show.setAttribute('aria-expanded', String(on)); } }, icon('cal'));
 
   function heading() {
-    const d = dateOf(day), far = day.slice(0, 4) !== today.slice(0, 4); h1.textContent = fmt({ weekday: 'long', day: 'numeric', month: 'long', ...(far && { year: 'numeric' }) }).format(d); document.title = `${day === today ? 'Journal' : shortDay(day)}, Life Store`;
+    const d = dateOf(day), far = day.slice(0, 4) !== today.slice(0, 4); h1.textContent = fmt({ weekday: 'long', day: 'numeric', month: 'long', ...(far && { year: 'numeric' }) }).format(d); document.title = `${day === today ? 'Journal' : shortDay(day)}, Sauron`;
     sub.textContent = ago(d); next.disabled = day >= today; now.disabled = day === today; box.placeholder = `${day === today ? 'What happened today?' : 'What happened?'} Type @ to tag somebody.`;
   }
   async function open(d) {
@@ -135,7 +135,7 @@ export async function journalPage() {
     const at = day; k = keeper({ key: () => `journal:${at}`, rev: e.rev, read, write, send: (v, rev, pen) => api('journal', { day: at, ...v, rev, pen }), fresh: () => api(`journal?day=${at}`) });
     tags.length = 0; write(e); const draft = draftOf(`journal:${day}`); if (draft?.value && draft.value.body !== e.body) k.resume(draft);
     foot.replaceChildren(chips, k.node); pad.replaceChildren(el('div', { className: 'jbox' }, box, names.list), k.strip, foot); pad.removeAttribute('aria-busy'); box.readOnly = false; fit();
-    if (off) { facts.replaceChildren(el('p', { className: 'soft small', textContent: 'Life Store cannot be reached. You can still write, and it will be saved once it is back.' })); return; }
+    if (off) { facts.replaceChildren(el('p', { className: 'soft small', textContent: 'Sauron cannot be reached. You can still write, and it will be saved once it is back.' })); return; }
     if (!d || shown !== day.slice(0, 7)) calendar(day.slice(0, 7)); fill(mine);
   }
   const fill = async (mine = n) => {

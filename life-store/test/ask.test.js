@@ -133,7 +133,7 @@ test('the installer writes the settings and the service, and running it again ke
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), { ...s, listen: '127.0.0.1:18791' });
 });
 
-/* ---------- Life Store ---------- */
+/* ---------- Sauron ---------- */
 
 test('before it is set up the page is told so, and the token never comes back out', async () => {
   const a = await get('ask'); assert.equal(a.set, false); assert.deepEqual(a.chats, []);

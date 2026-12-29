@@ -322,6 +322,6 @@ export async function createApp(config, deps = {}) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const app = await createApp(loadConfig());
-  console.log(`Life Store is running on port ${await app.listen()}`);
+  console.log(`Sauron is running on port ${await app.listen()}`);
   for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => app.close().finally(() => process.exit(0)));
 }

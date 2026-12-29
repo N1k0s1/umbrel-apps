@@ -217,7 +217,7 @@ export async function moneyPage() {
     top.replaceChildren(el('div', { className: 'grid still' }, have())); spend.replaceChildren(...spending()); fill(); list();
     if (k) box.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
   }
-  await Promise.all([extras(), show(asked())]); draw(); document.title = 'Money, Life Store';
+  await Promise.all([extras(), show(asked())]); draw(); document.title = 'Money, Sauron';
   box.append(top, el('div', { className: 'head spendhead' }, el('div', { className: 'grow' }, el('h2', { className: 'big', textContent: 'Spending' })), only, pick), spend, tools, listing);
   const nodes = [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Money' }), el('p', { textContent: 'View only. Nothing here can move your money.' }))), box];
   open = { box, nodes, show }; return nodes;

@@ -100,12 +100,12 @@ export async function knowledgePage() {
   } }, shape('folder'), 'Folders');
   const frame = (...kids) => el('div', { className: 'know' }, el('aside', { className: 'glass' }, places()), el('div', { className: 'kmain' }, kids));
   if (n || fresh) {
-    document.title = `${n?.title || (n ? 'Note' : 'New note')}, Life Store`;
+    document.title = `${n?.title || (n ? 'Note' : 'New note')}, Sauron`;
     const back = el('div', { className: 'kback' }, el('a', { className: 'button onscene', href: folderAt(at), textContent: `\u2039 ${folder?.name || (at === 'deleted' ? 'Recently deleted' : 'All notes')}` }), drawer);
     return [el('h1', { className: 'unseen', textContent: n?.kind === 'list' ? 'List' : 'Note' }), frame(back, n?.kind === 'list' ? listView(n, k) : noteView(n || { id: null, kind: 'note', title: '', body: '', rev: '', folder: folder?.id ?? null, pinned: false }, k))];
   }
 
-  document.title = `${folder?.name || (trash ? 'Recently deleted' : 'Notes')}, Life Store`;
+  document.title = `${folder?.name || (trash ? 'Recently deleted' : 'Notes')}, Sauron`;
   const out = el('div'), q = el('input', { type: 'search', placeholder: 'Search notes and lists', 'aria-label': 'Search notes and lists' }), again = () => go(location.pathname + location.search, true); let asked = 0, wait;
   const row = (x) => el(trash ? 'div' : 'a', { className: 'row krow', ...(!trash && { href: noteAt(x.id) }) }, el('span', { className: 'dot' }, shape(x.kind === 'list' ? 'list' : 'all')),
     el('span', { className: 'what' }, el('strong', {}, trash ? el('a', { href: noteAt(x.id), textContent: x.title || 'No title' }) : x.title || 'No title', x.pinned && !trash ? el('span', { className: 'star', textContent: ' \u2605', 'aria-label': 'pinned' }) : ''), el('span', { className: 'small soft cut' }, x.snippet ? marked(x.snippet.replace(/[#`>|]+|\[[ xX]\]|(^|\s)[-+](?=\s)/g, ' ').replace(/\s+/g, ' ')) : x.kind === 'list' ? plural(x.rows, 'row') : plainStart(x))),

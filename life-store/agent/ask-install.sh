@@ -1,10 +1,10 @@
 #!/bin/bash
-# Sets up the Ask bridge on an always-on Linux machine where Claude Code is signed in, so the Ask page in Life Store can use it.
+# Sets up the Ask bridge on an always-on Linux machine where Claude Code is signed in, so the Ask page in Sauron can use it.
 # Safe to run again: it updates the program, changes only what you name, and keeps the rest.
-#   ./ask-install.sh --listen <address:port> --store <Life Store address> --store-token <file with a read token>
+#   ./ask-install.sh --listen <address:port> --store <Sauron address> --store-token <file with a read token>
 # Also, if you want them:
 #   --persona <file>                         more about how it should talk and who it is talking to
-#   --token <file>                           the token Life Store will use here. One is made up if you leave this out
+#   --token <file>                           the token Sauron will use here. One is made up if you leave this out
 #   --extra <name> <address> <token file>    one more read-only MCP server. Name its tools with --allow
 #   --allow <tool,tool>                      every tool it may use, by full name, such as mcp__life__life_search
 #   --claude <path>                          where Claude Code is, if it is not on your PATH
@@ -45,7 +45,7 @@ JS
 cp "$here/ask.mjs" "$app/ask.mjs"
 cat > "$units/life-store-ask.service" <<EOF
 [Unit]
-Description=Ask bridge for Life Store
+Description=Ask bridge for Sauron
 StartLimitIntervalSec=0
 
 [Service]
@@ -67,4 +67,4 @@ systemctl --user daemon-reload
 systemctl --user enable life-store-ask
 systemctl --user restart life-store-ask
 echo "The Ask bridge is running. See it with: journalctl --user -u life-store-ask"
-echo "In Life Store, open Ask and give it this machine's address, and the token in $conf/settings.json."
+echo "In Sauron, open Ask and give it this machine's address, and the token in $conf/settings.json."

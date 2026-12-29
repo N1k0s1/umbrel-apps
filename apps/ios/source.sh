@@ -9,12 +9,12 @@ ipa, repo, version, here = sys.argv[1:]
 info = plistlib.load(open(f"{here}/LifeStore/Info.plist", "rb"))
 icon = f"https://raw.githubusercontent.com/{repo}/main/apps/ios/LifeStore/Assets.xcassets/AppIcon.appiconset/icon.png"
 app = {
-  "name": "Life Store", "bundleIdentifier": "store.life.phone", "developerName": "Life Store", "subtitle": "Your own Life Store, on your phone.",
-  "localizedDescription": "Shows the pages of a Life Store you run yourself. It asks for the address the first time.", "iconURL": icon, "tintColor": "#170d1c", "category": "utilities",
+  "name": "Sauron", "bundleIdentifier": "store.life.phone", "developerName": "Sauron", "subtitle": "Your own life, on your phone.",
+  "localizedDescription": "Shows the pages of Sauron, a private store you run yourself. It asks for the address the first time.", "iconURL": icon, "tintColor": "#170d1c", "category": "utilities",
   "versions": [{"version": version, "buildVersion": version, "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "downloadURL": f"https://github.com/{repo}/releases/download/apps-{version}/LifeStore.ipa", "size": os.path.getsize(ipa), "minOSVersion": "17.0"}],
   "appPermissions": {"entitlements": [], "privacy": {k: v for k, v in info.items() if k.endswith("UsageDescription")}},
 }
-json.dump({"name": "Life Store", "identifier": "store.life.source", "iconURL": icon, "apps": [app], "news": []}, open(f"{here}/source.json", "w"), indent=2)
+json.dump({"name": "Sauron", "identifier": "store.life.source", "iconURL": icon, "apps": [app], "news": []}, open(f"{here}/source.json", "w"), indent=2)
 P
 echo >> "$here/source.json"

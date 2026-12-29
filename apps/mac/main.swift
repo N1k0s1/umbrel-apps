@@ -1,4 +1,4 @@
-// Life Store for the Mac: the pages in a window, and what needs attention in the menu bar.
+// Sauron for the Mac: the pages in a window, and what needs attention in the menu bar.
 //
 //   LIFE_STORE_URL=http://127.0.0.1:18099   use this address instead, for trying a demo
 import AppKit
@@ -39,7 +39,7 @@ func setting(_ name: String) -> String? { try? String(contentsOf: folder.appendi
     if let u = (ProcessInfo.processInfo.environment["LIFE_STORE_URL"] ?? setting("url") ?? UserDefaults.standard.string(forKey: "address")).flatMap(Address.tidy) { return u }
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24)), ask = NSAlert()
     field.placeholderString = "umbrel.local:9900"
-    ask.messageText = "Where is your Life Store?"; ask.informativeText = "Copy the address from your browser."
+    ask.messageText = "Where is Sauron?"; ask.informativeText = "Copy the address from your browser."
     ask.accessoryView = field; ask.addButton(withTitle: "Open"); ask.addButton(withTitle: "Quit"); ask.window.initialFirstResponder = field
     NSApp.activate(ignoringOtherApps: true)
     while ask.runModal() == .alertFirstButtonReturn {
@@ -60,7 +60,7 @@ func setting(_ name: String) -> String? { try? String(contentsOf: folder.appendi
     page.ask = { [unowned self] in let a = NSAlert(); a.messageText = $0; a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel"); return await a.beginSheetModal(for: window) == .alertFirstButtonReturn }
 
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-    window.title = "Life Store"; window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 390, height: 500); window.tabbingMode = .disallowed
+    window.title = "Sauron"; window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 390, height: 500); window.tabbingMode = .disallowed
     window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; window.toolbarStyle = .unifiedCompact; window.titlebarSeparatorStyle = .none
     let bar = NSToolbar(identifier: "main"); bar.delegate = self; bar.displayMode = .iconOnly; window.toolbar = bar
     window.center(); window.setFrameAutosaveName("main")
@@ -79,7 +79,7 @@ func setting(_ name: String) -> String? { try? String(contentsOf: folder.appendi
     web.publisher(for: \.themeColor).sink { [unowned self] in tint($0 ?? Self.dusk) }.store(in: &watching)
     // That must not reach the page, which picks its own look from whether the Mac is in dark mode.
     NSApp.publisher(for: \.effectiveAppearance).sink { web.appearance = $0 }.store(in: &watching)
-    web.publisher(for: \.title).sink { [unowned self] in window.title = $0.flatMap { $0.isEmpty ? nil : $0 } ?? "Life Store" }.store(in: &watching)
+    web.publisher(for: \.title).sink { [unowned self] in window.title = $0.flatMap { $0.isEmpty ? nil : $0 } ?? "Sauron" }.store(in: &watching)
     web.publisher(for: \.canGoBack).merge(with: web.publisher(for: \.canGoForward)).receive(on: RunLoop.main).sink { [unowned self] _ in window.toolbar?.validateVisibleItems() }.store(in: &watching)
   }
   func tint(_ c: NSColor) { window.backgroundColor = c; page.web.underPageBackgroundColor = c; cover.colour = c; window.appearance = NSAppearance(named: c.cgColor.isDark ? .darkAqua : .aqua) }
@@ -131,8 +131,8 @@ func setting(_ name: String) -> String? { try? String(contentsOf: folder.appendi
       return i
     }
     let line = NSMenuItem.separator
-    menu("Life Store", [item("About Life Store", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line(), item("Open at Login", #selector(atLogin)), line(),
-      item("Hide Life Store", #selector(NSApplication.hide(_:)), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), line(), item("Quit Life Store", #selector(NSApplication.terminate(_:)), "q")])
+    menu("Sauron", [item("About Sauron", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line(), item("Open at Login", #selector(atLogin)), line(),
+      item("Hide Sauron", #selector(NSApplication.hide(_:)), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), line(), item("Quit Sauron", #selector(NSApplication.terminate(_:)), "q")])
     menu("Edit", [item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "Z"), line(), item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(NSText.selectAll(_:)), "a"), line(),
       item("Find in Page", #selector(find), "f"), item("Find Next", #selector(findNext), "g"), item("Find Previous", #selector(findPrevious), "G")])
     menu("View", [item("Reload", #selector(reload), "r"), line(), item("Actual Size", #selector(actual), "0"), item("Zoom In", #selector(bigger), "+"), item("Zoom Out", #selector(smaller), "-"), line(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
@@ -167,7 +167,7 @@ func setting(_ name: String) -> String? { try? String(contentsOf: folder.appendi
     if state == .loading, shown, isHidden { return }
     isHidden = state == .showing
     let lost = state == .unreachable
-    title.stringValue = lost ? "Life Store is out of reach" : "Opening Life Store"
+    title.stringValue = lost ? "Sauron is out of reach" : "Opening Sauron"
     about.stringValue = "There was no answer from \(host). Check that Tailscale is on, and that your server is running."
     about.isHidden = !lost; button.isHidden = !lost; spin.isHidden = lost
     lost ? spin.stopAnimation(nil) : spin.startAnimation(nil)

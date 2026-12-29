@@ -2,17 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>store.life.app</string>
-  <key>CFBundleName</key><string>Life Store</string>
-  <key>CFBundleDisplayName</key><string>Life Store</string>
-  <key>CFBundleExecutable</key><string>Life Store</string>
+  <key>CFBundleName</key><string>Sauron</string>
+  <key>CFBundleDisplayName</key><string>Sauron</string>
+  <key>CFBundleExecutable</key><string>Sauron</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-  <key>NSLocalNetworkUsageDescription</key><string>Connects to your Life Store at home.</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>Saves files you download from Life Store.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Connects to Sauron at home.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Saves files you download from Sauron.</string>
   <!-- Plain http only for addresses at home or on Tailscale. Everything else has to be https. -->
   <key>NSAppTransportSecurity</key><dict>
     <key>NSAllowsLocalNetworking</key><true/>

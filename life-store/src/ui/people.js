@@ -80,12 +80,12 @@ export async function peoplePage() {
   };
   const changed = guard(async () => { Object.assign(view, { show: show.value, sort: sort.value, area: area.value, group: group.value, q: q.value.trim(), shown: 80, y: 0 }); localStorage.sort = sort.value; await load(); });
   q.oninput = () => { clearTimeout(wait); wait = setTimeout(changed, 180); }; for (const s of [show, sort, area, group]) s.onchange = changed;
-  await load(); document.title = 'People, Life Store'; const y = view.y; requestAnimationFrame(() => scrollTo(0, y));
+  await load(); document.title = 'People, Sauron'; const y = view.y; requestAnimationFrame(() => scrollTo(0, y));
   return [peopleTabs('/people'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'People' })), el('button', { className: 'main', textContent: 'Add somebody', onclick: addSomebody })), el('div', { className: 'filters' }, q, show, area, group, sort), table, bar];
 }
 
 export async function matchesPage() {
-  const rows = await api('matches'); document.title = 'Same person?, Life Store';
+  const rows = await api('matches'); document.title = 'Same person?, Sauron';
   const side = (id, name, keys) => el('div', {}, el('a', { href: `/people/${id}`, textContent: name }), el('div', { className: 'small soft' }, (keys || []).slice(0, 5).map((k) => el('div', { textContent: addressText(k) }))));
   const list = el('div', {}, rows.slice(0, 50).map((m) => { const box = el('div', { className: 'panel pad', style: 'margin-bottom:12px' }), decide = (same) => guard(async () => { const { id } = await api('matches/decide', { id: m.id, same }); box.remove(); counts(); say(same ? 'Merged.' : 'Kept apart.', guard(async () => { await api('undo', { id }); await route(); say('Undone.'); })); if (!list.children.length) await route(); }); box.append(el('p', { className: 'small soft', style: 'margin:0 0 8px', textContent: m.reason }), el('div', { className: 'pair' }, side(m.a_id, m.a_name, m.a_keys), side(m.b_id, m.b_name, m.b_keys)), el('div', { className: 'actions' }, el('button', { textContent: 'Different people', onclick: decide(false) }), el('button', { className: 'main', textContent: 'Same person', onclick: decide(true) }))); return box; }));
   return [peopleTabs('/matches'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Same person?' }), el('p', { className: 'soft', textContent: 'These look like one person saved twice. Check before joining them. The people you talk to most come first.' }))), rows.length ? list : el('div', { className: 'panel empty', textContent: 'Nothing to check.' })];

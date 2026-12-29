@@ -10,7 +10,7 @@ export const TABS = [['overview', 'Overview'], ['email', 'Emails'], ['message', 
 
 export async function personPage(id) {
   let [p, list] = await Promise.all([api(`person?id=${id}`), api('areas')]), keep, todo, owes, tags = []; setAreas(list); if (String(p.id) !== id) history.replaceState(null, '', `/people/${p.id}${location.search}`);
-  id = p.id; document.title = `${p.name}, Life Store`;
+  id = p.id; document.title = `${p.name}, Sauron`;
   const head = el('div'), side = el('aside', { className: 'side', 'aria-label': 'About them' }), tabs = el('div', { className: 'utabs', role: 'tablist' }), body = el('div', { role: 'tabpanel' }); let tab = new URLSearchParams(location.search).get('tab') || 'overview';
   const extras = async () => { [keep, todo, owes] = await Promise.all([api(`touch?person=${id}`), api(`reminders?person=${id}`), api(`owed?person=${id}`)]); };
   const again = async () => { p = await api(`person?id=${id}`); await extras(); draw(); if (tab === 'overview') await story(); if (tab === 'details') details(); };

@@ -83,9 +83,9 @@ import WebKit
     guard let b = item.button else { return }
     // The same number as the page shows. Email waiting for a reply is in the menu.
     let n = trouble == nil ? (counts?.reminders ?? 0) : 0
-    b.image = NSImage(systemSymbolName: trouble == nil && !stopped.isEmpty ? "exclamationmark.triangle" : "text.alignleft", accessibilityDescription: "Life Store")
+    b.image = NSImage(systemSymbolName: trouble == nil && !stopped.isEmpty ? "exclamationmark.triangle" : "text.alignleft", accessibilityDescription: "Sauron")
     b.imagePosition = .imageLeading; b.title = n > 0 ? "\(n)" : ""; b.appearsDisabled = trouble != nil
-    b.toolTip = trouble == nil ? "Life Store" : "Life Store: \(says(trouble!))"
+    b.toolTip = trouble == nil ? "Sauron" : "Sauron: \(says(trouble!))"
     fill()
   }
   private func says(_ t: Trouble) -> String { t == .signIn ? "sign in to see what is waiting" : "out of reach. Is Tailscale on?" }
@@ -107,10 +107,10 @@ import WebKit
       if stopped.count > 8 { add("and \(stopped.count - 8) more", "/settings", #selector(go)) }
     }
     menu.addItem(.separator())
-    add("Open Life Store", nil, #selector(go))
+    add("Open Sauron", nil, #selector(go))
     add(syncing ?? "Sync Now", nil, syncing == nil && trouble == nil && status != nil ? #selector(sync) : nil)
     menu.addItem(.separator())
-    let quit = NSMenuItem(title: "Quit Life Store", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""); menu.addItem(quit)
+    let quit = NSMenuItem(title: "Quit Sauron", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""); menu.addItem(quit)
   }
   @objc private func go(_ i: NSMenuItem) { open(i.representedObject as? String) }
 }

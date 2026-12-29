@@ -1,4 +1,4 @@
-// Life Store for the iPhone: asks for the address once, then shows the pages.
+// Sauron for the iPhone: asks for the address once, then shows the pages.
 import SwiftUI
 import WebKit
 
@@ -31,7 +31,7 @@ struct Welcome: View {
     ZStack {
       Color("Launch").ignoresSafeArea()
       VStack(alignment: .leading, spacing: 16) {
-        Text("Where is your Life Store?").font(.title.bold())
+        Text("Where is Sauron?").font(.title.bold())
         Text("Type the address you use in Safari. Tailscale needs to be on.").foregroundStyle(.secondary)
         TextField("umbrel.local:9900", text: $typed)
           .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
@@ -135,7 +135,7 @@ struct Pages: View {
     VStack(spacing: 14) {
       Image(systemName: "wifi.slash").font(.system(size: 40)).foregroundStyle(.secondary).accessibilityHidden(true)
       Text("Is Tailscale on?").font(.title2.bold())
-      Text("There was no answer from \(holder.page.home.host() ?? "Life Store"). Turn Tailscale on, then try again.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+      Text("There was no answer from \(holder.page.home.host() ?? "your server"). Turn Tailscale on, then try again.").multilineTextAlignment(.center).foregroundStyle(.secondary)
       Button { holder.page.reload() } label: { Text("Try again").fontWeight(.semibold).frame(minWidth: 140, minHeight: 32) }.buttonStyle(.borderedProminent)
       Button("Open Tailscale") { UIApplication.shared.open(URL(string: "tailscale://")!) }.frame(minHeight: 44)
       Button("Change address", action: change).frame(minHeight: 44)
