@@ -142,7 +142,7 @@ export async function createApp(config, deps = {}) {
     'POST /api/people/field': async (b) => ({ field: await people.setField(need(b.person, 'person'), b.id ? need(b.id) : null, b.label, b.value) }),
     'POST /api/people/relate': async (b) => (b.remove ? done(await people.unrelate(need(b.remove))) : { relationship: await people.relate(need(b.person, 'person'), need(b.other, 'other'), b.type) }),
     'POST /api/people/address': async (b) => done(b.move ? await people.moveIdentity(need(b.move), b.to === 'new' ? 'new' : b.to ? need(b.to, 'to') : null) : await people.addIdentity(need(b.person, 'person'), b.value)),
-    'POST /api/people/merge': async (b) => done(await people.merge(need(b.keep, 'keep'), need(b.other, 'other'))),
+    'POST /api/people/merge': async (b) => done(await people.merge(need(b.keep, 'keep'), Array.isArray(b.others) ? b.others.map((x) => need(x, 'others')) : need(b.other, 'other'))),
     'POST /api/undo': async (b) => await reminders.undo(need(b.id)) || people.undo(need(b.id)),
     'GET /api/status': async () => ({
       sources: await queries.status(), running: scheduler.running(),
@@ -265,7 +265,7 @@ export async function createApp(config, deps = {}) {
     },
   };
 
-  for (const f of FEATURES) { const made = f.make?.({ db, edits, people, store, find, moments, money, reminders, replies, touch, home, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.raw) Object.assign(raw, made.raw); }
+  for (const f of FEATURES) { const made = f.make?.({ db, api, edits, people, store, find, moments, money, reminders, replies, touch, home, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.raw) Object.assign(raw, made.raw); }
 
   const server = http.createServer(async (req, res) => {
     /** Text goes out squeezed when the browser can take it. A page's files are only sent again when they changed. */

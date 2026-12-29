@@ -320,7 +320,11 @@ export function makePeople(db, edits) {
     await w.update('people', keep, { name: a.shown, birthday: a.birthday ?? b.birthday, company: a.company ?? b.company, met: [a.met, b.met].filter(Boolean).join('\n') || null, tags: [...new Set([...a.tags, ...b.tags])], favourite: a.favourite || b.favourite, ...((a.areas || b.areas) && { areas: [...new Set([...(a.areas || []), ...(b.areas || [])])] }) });
     await w.update('people', other, { merged_into: keep });
   }
-  const merge = (keep, other) => edit('Merged two people', (w) => join(w, keep, other));
+  /** One change however many there are, so one undo takes it all back. */
+  const merge = (keep, others) => {
+    const rest = [...new Set([others].flat().map(Number))]; if (!rest.length || rest.length > 10) throw bad('Choose up to ten people to merge.');
+    return edit(rest.length > 1 ? `Merged ${rest.length + 1} people` : 'Merged two people', async (w) => { for (const other of rest) await join(w, keep, other); });
+  };
 
   const decide = (id, same) => edit(same ? 'Merged two people' : 'Marked as different people', async (w) => {
     const m = await owned(w, 'matches', id);

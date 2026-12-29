@@ -292,3 +292,15 @@ test('saying someone is me takes them off the list, and can be undone', async ()
   await people.undo(change);
   assert.deepEqual(await names(), ['Old Me']);
 });
+
+test('several people merge in one go, and one undo brings them all back', async () => {
+  await load(card('Ann Doe', { emails: ['ann@example.com'] }), card('Annie', { phones: ['021 555 0101'] }), card('A Doe-Smith', { emails: ['ads@example.com'] }));
+  const before = await names(), [a, b, c] = await Promise.all(['Ann Doe', 'Annie', 'A Doe-Smith'].map(byName));
+  await people.addNote(c.id, 'Met sailing');
+  const { id } = await people.merge(a.id, [b.id, c.id, c.id]);
+  assert.deepEqual(await names(), ['Ann Doe']); const one = await people.get(a.id);
+  assert.equal(one.identities.length, 3); assert.equal(one.notes.length, 1);
+  await people.undo(id); assert.deepEqual(await names(), before); assert.equal((await people.get(c.id)).notes.length, 1);
+  assert.throws(() => people.merge(a.id, []), /up to ten/);
+  await assert.rejects(people.merge(a.id, [b.id, a.id]), /different/); assert.deepEqual(await names(), before, 'a merge that fails changes nothing');
+});
