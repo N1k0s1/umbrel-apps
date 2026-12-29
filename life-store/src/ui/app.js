@@ -1,3 +1,4 @@
+import { openPalette } from './palette.js';
 import { askPage } from './ask.js';
 import { journalPage } from './journal.js';
 import { knowledgePage } from './knowledge.js';
@@ -45,7 +46,7 @@ addEventListener('scroll', () => { if (location.pathname === '/people' && page.q
 /** The pages that do not fit in the bar on a phone. */
 export function morePage() {
   document.title = 'More, Life Store';
-  return [el('div', { className: 'head' }, el('h1', { textContent: 'More' })), el('div', { className: 'panel' }, [['/replies', 'reply', 'Needs reply', 'Email from people who are waiting on you'], ['/money', 'card', 'Money', 'Spending, budgets, receipts and who owes you'], ['/journal', 'book', 'Journal', 'Your days, written and filled in'], ['/knowledge', 'note', 'Notes', 'Things worth keeping, and lists'], ['/search', 'find', 'Search', 'Everything, at once'], ['/touch', 'again', 'Keep in touch', 'Who is due, and how often'], ['/events', 'cal', 'Events', 'What you have done, and who with'], ['/settings', 'set', 'Settings', 'Sources, sign-ins and devices']].map(([href, i, t, about]) => el('a', { className: 'row', href, ...(href === '/settings' && { 'data-full': '' }) }, el('span', { className: 'dot' }, icon(i)), el('span', { className: 'what' }, el('strong', { textContent: t }), el('span', { className: 'small soft', textContent: about })), '')))];
+  return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'More' })), el('button', { className: 'main', textContent: 'Go to anything', onclick: openPalette })), el('div', { className: 'panel' }, [['/replies', 'reply', 'Needs reply', 'Email from people who are waiting on you'], ['/money', 'card', 'Money', 'Spending, budgets, receipts and who owes you'], ['/journal', 'book', 'Journal', 'Your days, written and filled in'], ['/knowledge', 'note', 'Notes', 'Things worth keeping, and lists'], ['/search', 'find', 'Search', 'Everything, at once'], ['/touch', 'again', 'Keep in touch', 'Who is due, and how often'], ['/events', 'cal', 'Events', 'What you have done, and who with'], ['/settings', 'set', 'Settings', 'Sources, sign-ins and devices']].map(([href, i, t, about]) => el('a', { className: 'row', href, ...(href === '/settings' && { 'data-full': '' }) }, el('span', { className: 'dot' }, icon(i)), el('span', { className: 'what' }, el('strong', { textContent: t }), el('span', { className: 'small soft', textContent: about })), '')))];
 }
 
 route();
