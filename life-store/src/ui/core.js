@@ -22,9 +22,13 @@ export async function api(path, body) {
 
 export let toastTimer;
 
+const toast = document.getElementById('toast');
+/** Inside an open window when there is one, because everything behind it is out of reach. */
+const seat = () => { const d = document.getElementById('dialog'), home = d.open ? d : document.body; if (toast.parentNode !== home) home.append(toast); };
+document.getElementById('dialog').addEventListener('close', seat);
 export function say(message, undo) {
-  $('toast').replaceChildren(el('span', { textContent: message }), undo ? el('button', { textContent: 'Undo', onclick: undo }) : '');
-  $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, undo ? 9000 : 5000);
+  seat(); toast.replaceChildren(el('span', { textContent: message }), undo ? el('button', { textContent: 'Undo', onclick: undo }) : '');
+  toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, undo ? 9000 : 5000);
 }
 
 export const guard = (fn) => async (ev) => { ev?.preventDefault?.(); const b = ev?.submitter || ev?.currentTarget; if (b?.tagName === 'BUTTON') b.disabled = true; try { await fn(ev); } catch (e) { say(e.message); } finally { if (b?.tagName === 'BUTTON') b.disabled = false; } };
@@ -69,7 +73,7 @@ export const icon = (name) => drawing(`<svg class="i" viewBox="0 0 24 24" aria-h
 
 export const options = (rows, value) => rows.map(([v, t]) => el('option', { value: v, textContent: t, selected: String(v) === String(value) }));
 
-export function ask(title, ...kids) { const d = $('dialog'); d.replaceChildren(el('h2', { textContent: title }), ...kids.flat(3).filter(Boolean)); if (!d.open) d.showModal(); return d; }
+export function ask(title, ...kids) { const d = $('dialog'); if (d.contains(toast)) document.body.append(toast); d.replaceChildren(el('h2', { textContent: title }), ...kids.flat(3).filter(Boolean)); if (!d.open) d.showModal(); if (!toast.hidden) seat(); return d; }
 
 export const cancel = (t = 'Cancel') => el('button', { type: 'button', textContent: t, onclick: () => $('dialog').close() });
 

@@ -25,6 +25,9 @@ CREATE VIEW life.my_spending AS
   SELECT s.*, coalesce(o.amount, 0) AS theirs, s.amount + coalesce(o.amount, 0) - least(greatest(s.amount, 0), coalesce(p.amount, 0)) AS mine FROM life.spending s
   LEFT JOIN (SELECT raw_id, sum(amount) AS amount FROM mine.debts WHERE deleted_at IS NULL AND NOT i_owe AND raw_id IS NOT NULL GROUP BY 1) o ON o.raw_id = s.raw_id
   LEFT JOIN (SELECT paid_by, sum(amount) AS amount FROM mine.debts WHERE deleted_at IS NULL AND NOT i_owe AND paid_by IS NOT NULL AND settled_at IS NOT NULL GROUP BY 1) p ON p.paid_by = s.raw_id;
+CREATE OR REPLACE VIEW life.budgets AS
+  SELECT m.month, b.category, b.amount AS budget, coalesce((SELECT -sum(s.mine) FROM life.my_spending s WHERE s.month = m.month AND s.category = b.category AND s.counts AND s.currency = coalesce((SELECT value #>> '{}' FROM core.settings WHERE key = 'currency'), 'NZD')), 0) AS spent
+  FROM mine.budgets b, (SELECT DISTINCT month FROM life.spending) m WHERE b.deleted_at IS NULL;
 CREATE VIEW life.owed AS
   WITH RECURSIVE who AS (SELECT p.id AS was, p.id, p.merged_into FROM mine.people p WHERE p.id IN (SELECT person_id FROM mine.debts) UNION ALL SELECT w.was, p.id, p.merged_into FROM who w JOIN mine.people p ON p.id = w.merged_into)
   SELECT d.id, p.id AS person_id, coalesce(p.name, p.auto_name) AS name, d.amount, d.currency, d.i_owe, coalesce(d.note, (SELECT coalesce(nullif(t.merchant, ''), t.description) FROM life.money_tx t WHERE t.raw_id = d.raw_id LIMIT 1)) AS what, d.day, d.raw_id, d.settled_at, d.paid_by

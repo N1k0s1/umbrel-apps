@@ -1,3 +1,5 @@
+import { owedBy } from './features/ledger.js';
+
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const DAY = 86_400_000;
 
@@ -24,10 +26,19 @@ export function makeInsights(db, edits, { replies, money, now = () => new Date()
   /** Over a budget, or well past what is usual by this point of the month. */
   async function spending(today) {
     const m = await money.month({ now: now() }), out = [], part = +today.slice(8) / 30.4, cash = (n) => `${m.currency === 'NZD' || m.currency === 'USD' || m.currency === 'AUD' ? '$' : `${m.currency} `}${Math.round(n)}`;
-    const usual = new Map((await db.q("SELECT category, -sum(amount) / 3 AS spent FROM life.spending WHERE counts AND NOT income AND currency = $1 AND month IN (SELECT to_char($2::date - make_interval(months => n), 'YYYY-MM') FROM generate_series(1, 3) n) GROUP BY 1", [m.currency, today])).map((r) => [r.category, Number(r.spent)]));
+    const usual = new Map((await db.q("SELECT category, -sum(mine) / 3 AS spent FROM life.my_spending WHERE counts AND NOT income AND currency = $1 AND month IN (SELECT to_char($2::date - make_interval(months => n), 'YYYY-MM') FROM generate_series(1, 3) n) GROUP BY 1", [m.currency, today])).map((r) => [r.category, Number(r.spent)]));
     for (const c of m.categories) {
       if (c.budget && c.spent > c.budget) out.push({ key: `budget|${c.name}|${m.month}`, kind: 'money', title: `${c.name} is ${cash(c.spent - c.budget)} over budget`, detail: `${cash(c.spent)} of ${cash(c.budget)} this month`, url: '/money', weight: 2 });
       else if (!c.budget && part > 0.3 && c.name !== 'Other' && c.spent > 80 && c.spent > (usual.get(c.name) || 0) * 1.6 + 40) out.push({ key: `usual|${c.name}|${m.month}`, kind: 'money', title: `${c.name} is higher than usual`, detail: `${cash(c.spent)} this month. You usually spend about ${cash(usual.get(c.name) || 0)}`, url: '/money', weight: 1 });
+    }
+    return out;
+  }
+  /** Money lent a week ago or more. Asking is easier with the amount in hand. */
+  async function owed() {
+    const people = await db.q("SELECT DISTINCT person_id, name FROM life.owed o JOIN life.people p ON p.id = o.person_id"), out = [];
+    for (const p of people) {
+      const { totals, items } = await owedBy(db, p.person_id), old = items.filter((x) => x.day && now() - Date.parse(x.day) > 7 * DAY && !x.i_owe && !x.mine);
+      for (const t of totals) if (t.amount > 0 && old.length) out.push({ key: `owed|${p.person_id}|${t.currency}|${t.amount}`, kind: 'owed', title: `${p.name} owes you ${new Intl.NumberFormat('en-NZ', { style: 'currency', currency: t.currency, currencyDisplay: 'narrowSymbol' }).format(t.amount)}`, detail: old.length === 1 ? old[0].what || old[0].title || null : `${old.length} things`, person_id: p.person_id, name: p.name, url: '/money', weight: 2 });
     }
     return out;
   }
@@ -41,10 +52,12 @@ export function makeInsights(db, edits, { replies, money, now = () => new Date()
 
   async function list() {
     const [{ today }] = await db.q('SELECT life.local_day($1)::text AS today', [now()]);
-    const parts = await Promise.all([found(), mail(), birthdays(today), spending(today), sleep(today), stopped()].map((p) => p.catch((e) => { console.error('insights:', e.message); return []; })));
+    const parts = await Promise.all([found(), mail(), birthdays(today), spending(today), sleep(today), owed(), stopped()].map((p) => p.catch((e) => { console.error('insights:', e.message); return []; })));
     const all = parts.flat(), dealt = new Set((await db.q("SELECT key FROM mine.insights WHERE key = ANY($1) AND deleted_at IS NULL AND (status <> 'new' OR until > $2)", [all.map((x) => x.key), now()])).map((r) => r.key));
-    const soon = (x) => (x.due ? (Date.parse(x.due) - Date.parse(today)) / DAY : 99), score = (x) => x.weight * 10 + (soon(x) < 0 ? 12 : soon(x) <= 2 ? 15 : soon(x) <= 7 ? 6 : 0) + (x.kind === 'text' ? 4 : 0) - Math.min(12, x.at ? (now() - x.at) / DAY / 3 : 0);
-    return { today, insights: all.filter((x) => !dealt.has(x.key)).map(({ person_id, name, ...x }) => ({ ...x, person: person_id ? { id: person_id, name } : null, score: Math.round(score(x)) })).sort((a, b) => b.score - a.score || (a.title < b.title ? -1 : 1)) };
+    const soon = (x) => (x.due ? (Date.parse(x.due) - Date.parse(today)) / DAY : 99), score = (x) => x.weight * 10 + (soon(x) < -9 ? -6 : soon(x) < 0 ? 12 : soon(x) <= 2 ? 15 : soon(x) <= 7 ? 6 : 0) + (x.kind === 'text' ? 4 : 0) - Math.min(20, x.at ? (now() - x.at) / DAY / (x.kind === 'promise' || x.kind === 'waiting' ? 1.5 : 3) : 0);
+    // A promise nobody has mentioned for weeks, with no date still to come, has usually been dealt with or dropped.
+    const stale = (x) => ['promise', 'waiting'].includes(x.kind) && x.at && now() - x.at > 21 * DAY && soon(x) > 60 || soon(x) < -21;
+    return { today, insights: all.filter((x) => !dealt.has(x.key) && !stale(x)).map(({ person_id, name, ...x }) => ({ ...x, person: person_id ? { id: person_id, name } : null, score: Math.round(score(x)) })).sort((a, b) => b.score - a.score || (a.title < b.title ? -1 : 1)) };
   }
 
   /** what: done, gone (not useful) or snooze with until. */

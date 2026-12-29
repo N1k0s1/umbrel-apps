@@ -52,7 +52,9 @@ export function makeHome(db, { reminders, touch, moments }) {
     // These two stay on the page when their source stops, saying so, or a gap would look like nothing happened.
     const newest = (key) => latest(key) || days.findLast((d) => d[key] !== null), slept = newest('sleep_hours'), screen = newest('screen_minutes'), apps = {};
     for (const [app, m] of Object.entries(screen?.top_apps || {})) apps[APPS[app] || app] = (apps[APPS[app] || app] || 0) + m;
-    const paid = days.findLast((d) => d.spent !== null), spend = Array.from({ length: 14 }, (_, i) => { const d = add(today, i - 13); return [d, Math.round((days.find((x) => x.day === d)?.spent || 0) * 100) / 100]; }), sum = (a) => Math.round(a.reduce((n, x) => n + x[1], 0) * 100) / 100;
+    // From the same place as the Money page, so what is left out there, or owed by someone else, is left out here.
+    const own = new Map((await db.q("SELECT day::text AS day, sum(-mine) AS spent FROM life.my_spending WHERE at > $1::timestamptz - interval '16 days' AND counts AND NOT income AND currency = coalesce((SELECT value #>> '{}' FROM core.settings WHERE key = 'currency'), 'NZD') GROUP BY 1", [at])).map((r) => [r.day, Number(r.spent)]));
+    const paid = days.findLast((d) => d.spent !== null), spend = Array.from({ length: 14 }, (_, i) => { const d = add(today, i - 13); return [d, Math.round((own.has(d) ? own.get(d) : own.size ? 0 : days.find((x) => x.day === d)?.spent || 0) * 100) / 100]; }), sum = (a) => Math.round(a.reduce((n, x) => n + x[1], 0) * 100) / 100;
     const total = (col) => days.reduce((n, d) => n + (d[col] || 0), 0), nights = days.filter((d) => d.sleep_hours !== null);
 
     const [y] = today.split('-').map(Number), soon = add(today, 14), birthdays = [];

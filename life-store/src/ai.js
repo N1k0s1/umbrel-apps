@@ -28,7 +28,7 @@ const RULES = {
 - ask: what they want from me, starting with a verb, under 14 words, such as "Confirm you can speak on 4 March". When needs is false, say what it is.
 - weight: 3 a real opportunity, deadline or person who matters, 2 worth a reply, 1 optional. by: YYYY-MM-DD if there is a deadline, otherwise "".`,
   meetings: `You read notes from one meeting for the person who was there ("me") and pull out what I still have to do. ${SAFE}
-- tasks: only things I agreed to do or was clearly asked to do, not what others will do and not general advice. title starts with a verb and makes sense alone. due is YYYY-MM-DD or "". who is the other person it concerns, or "". Usually 0 to 6. An empty list is a good answer.`,
+- tasks: only things I agreed to do or was clearly asked to do, not what others will do and not general advice. title starts with a verb and makes sense alone. Put things that belong together in one task. due is YYYY-MM-DD or "". who is the other person it concerns, or "". Usually 0 to 4. An empty list is a good answer.`,
 };
 const SHAPES = {
   texts: obj({ summary: s, facts: arr(obj({ kind: one(...KINDS), text: s, line: n, day: s })), loops: arr(obj({ title: s, who: one('me', 'them', 'both'), line: n, due: s })), reply: obj({ needed: b, title: s }) }),
@@ -91,7 +91,7 @@ export function makeAi(db, { replies, now = () => new Date() } = {}) {
   }
 
   async function meetings() {
-    const [m] = await db.q(`SELECT DISTINCT ON (lower(i.title), life.local_day(i.at)) i.raw_id, i.title, i.at, i.body FROM life.items i WHERE i.kind = 'meeting' AND i.at BETWEEN $2::timestamptz - interval '30 days' AND $2::timestamptz - interval '30 minutes' AND length(i.body) > 200
+    const [m] = await db.q(`SELECT DISTINCT ON (lower(i.title), life.local_day(i.at)) i.raw_id, i.title, i.at, i.body FROM life.items i WHERE i.kind = 'meeting' AND i.at BETWEEN $2::timestamptz - interval '14 days' AND $2::timestamptz - interval '30 minutes' AND length(i.body) > 200
         AND NOT ('meeting' || i.raw_id = ANY($1)) AND NOT EXISTS (SELECT 1 FROM mine.ai_done d WHERE d.key = 'meeting|' || lower(i.title) || '|' || life.local_day(i.at)) ORDER BY lower(i.title), life.local_day(i.at), length(i.body) LIMIT 1`, [busy(), now()]);
     if (!m) return null;
     const who = (await db.q("SELECT DISTINCT p.name FROM life.person_items x JOIN life.people p ON p.id = x.person_id WHERE x.raw_id = $1", [m.raw_id])).map((r) => r.name), f = FENCE();
@@ -149,7 +149,7 @@ export function makeAi(db, { replies, now = () => new Date() } = {}) {
     },
     async mail(j, r) { let k = 0; for (const x of list(r.mail, 20)) { const ref = j.refs[x.n - 1]; if (!ref) continue; k++; await db.q('INSERT INTO mine.mail_notes (raw_id, needs, ask, weight, by) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (raw_id) DO UPDATE SET needs = $2, ask = $3, weight = $4, by = $5', [ref, x.needs === true, text(x.ask, 160), Math.min(3, Math.max(1, x.weight | 0)), day(x.by)]); } return { mail: k }; },
     async meetings(j, r) {
-      const tasks = list(r.tasks, 10); for (const x of tasks) { const t = text(x.title, 160); if (!t) continue; const [p] = x.who ? await db.q('SELECT id FROM life.people WHERE lower(name) = lower($1) OR lower(name) LIKE lower($1) || \' %\' ORDER BY last_90_days DESC LIMIT 1', [text(x.who, 80)]) : []; await suggest({ key: `meeting|${j.ref}|${sha256(t.toLowerCase()).slice(0, 16)}`, kind: 'promise', title: t, detail: `From ${text(j.title, 100)}`, person: p?.id, ref: j.ref, due: day(x.due) }); }
+      const tasks = list(r.tasks, 10); for (const x of tasks) { const t = text(x.title, 160); if (!t) continue; const [p] = x.who ? await db.q('SELECT id FROM life.people WHERE lower(name) = lower($1) OR lower(name) LIKE lower($1) || \' %\' ORDER BY last_90_days DESC LIMIT 1', [text(x.who, 80)]) : []; await suggest({ key: `meeting|${j.ref}|${sha256(t.toLowerCase()).slice(0, 16)}`, kind: 'promise', title: t, detail: `From ${text(j.title, 100)}`, person: p?.id, ref: j.ref, due: day(x.due), weight: day(x.due) ? 2 : 1 }); }
       await db.q("INSERT INTO mine.ai_done (key) SELECT 'meeting|' || lower($1) || '|' || life.local_day($2) ON CONFLICT DO NOTHING", [j.title, j.at]); return { tasks: tasks.length };
     },
   };
