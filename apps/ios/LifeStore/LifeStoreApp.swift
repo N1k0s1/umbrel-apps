@@ -43,8 +43,8 @@ struct Welcome: View {
       }.frame(maxWidth: 420).padding(24)
     }.tint(.orange).preferredColorScheme(.dark).onAppear { typing = true }
   }
-  /// After a wrong address the keyboard stays, ready to put it right.
-  private func open() { if let u = Address.tidy(typed) { done(u) } else { wrong = true; Task { typing = true } } }
+  /// The keyboard goes away with Return, and a tap on the box brings it back. Asking for it again here made iOS drop it after one letter.
+  private func open() { if let u = Address.tidy(typed) { done(u) } else { wrong = true } }
 }
 
 // MARK: The pages

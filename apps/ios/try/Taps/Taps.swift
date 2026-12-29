@@ -13,6 +13,7 @@ final class Taps: XCTestCase {
   /// Empties a box, types in it once it is really ready for typing, and presses Return.
   func fill(_ box: XCUIElement, _ words: String) {
     if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
+    sleep(2) // the keyboard from before may still be on its way out
     for _ in 1...5 {
       box.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap() // after the last letter, so deleting takes all of it
       if app.keyboards.firstMatch.waitForExistence(timeout: 4) { break }
