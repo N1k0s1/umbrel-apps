@@ -66,10 +66,10 @@ export const gmail = {
   async sync(ctx) {
     const labels = Object.fromEntries(((await call(ctx, `${GM}/labels`)).labels || []).map((l) => [l.id, l.name]));
     const skip = skipper(ctx.config.skip_words);
-    const fetchAll = async (ids) => {
+    const fetchAll = async (ids, known = new Set()) => { // known: already stored, so keep it even if it is now in the bin
       for (const part of chunks(ids, 50)) {
         const got = (await pool(part, 5, (id) => call(ctx, `${GM}/messages/${id}?format=full`, { allow: [404] }))).filter(Boolean);
-        await ctx.put(got.filter((m) => !(m.labelIds || []).some((l) => ['SPAM', 'TRASH', 'DRAFT'].includes(l))).map((m) => ({ kind: 'email', id: m.id, payload: gmailPayload(m, labels) })).filter((r) => !skip(r.payload)));
+        await ctx.put(got.filter((m) => known.has(m.id) || !(m.labelIds || []).some((l) => ['SPAM', 'TRASH', 'DRAFT'].includes(l))).map((m) => ({ kind: 'email', id: m.id, payload: gmailPayload(m, labels) })).filter((r) => !skip(r.payload)));
       }
     };
     let s = ctx.state;
@@ -78,28 +78,35 @@ export const gmail = {
       do {
         const j = await call(ctx, `${GM}/messages?maxResults=500${s.page ? `&pageToken=${s.page}` : ''}`);
         await fetchAll((j.messages || []).map((m) => m.id));
-        s = { ...s, page: j.nextPageToken || null, done: !j.nextPageToken };
+        s = { ...s, page: j.nextPageToken || null, done: !j.nextPageToken, labels: true };
         await ctx.saveState(s);
       } while (!s.done);
     }
-    const ids = new Set();
+    const ids = new Set(), known = new Set();
     let page = '', history = s.history;
+    const recent = async () => {
+      let p2 = '';
+      do {
+        const k = await call(ctx, `${GM}/messages?maxResults=500&q=newer_than:60d${p2 ? `&pageToken=${p2}` : ''}`);
+        (k.messages || []).forEach((m) => ids.add(m.id)); p2 = k.nextPageToken;
+      } while (p2);
+    };
+    if (!s.labels) await recent(); // Versions before 1.1 never saw mail being read, so catch up once.
     do {
-      const j = await call(ctx, `${GM}/history?startHistoryId=${s.history}&historyTypes=messageAdded&maxResults=500${page ? `&pageToken=${page}` : ''}`, { allow: [404] });
+      const j = await call(ctx, `${GM}/history?startHistoryId=${s.history}&historyTypes=messageAdded&historyTypes=labelAdded&historyTypes=labelRemoved&maxResults=500${page ? `&pageToken=${page}` : ''}`, { allow: [404] });
       if (!j) { // Google only keeps about a week of history. Look back over the gap instead.
         history = (await call(ctx, `${GM}/profile`)).historyId;
-        let p2 = '';
-        do {
-          const k = await call(ctx, `${GM}/messages?maxResults=500&q=newer_than:60d${p2 ? `&pageToken=${p2}` : ''}`);
-          (k.messages || []).forEach((m) => ids.add(m.id)); p2 = k.nextPageToken;
-        } while (p2);
+        await recent();
         break;
       }
-      for (const h of j.history || []) for (const a of h.messagesAdded || []) ids.add(a.message.id);
+      for (const h of j.history || []) {
+        for (const a of h.messagesAdded || []) ids.add(a.message.id);
+        for (const a of [...(h.labelsAdded || []), ...(h.labelsRemoved || [])]) if (!ids.has(a.message.id)) { ids.add(a.message.id); known.add(a.message.id); }
+      }
       page = j.nextPageToken; history = j.historyId;
     } while (page);
-    await fetchAll([...ids]);
-    await ctx.saveState({ ...s, history });
+    await fetchAll([...ids], known);
+    await ctx.saveState({ ...s, history, labels: true });
   },
 };
 

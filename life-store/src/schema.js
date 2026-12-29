@@ -1,6 +1,7 @@
 /**
  * core: private. Raw records, logins, tokens, sync state. The reader role cannot see it.
  * life: readable. Everything here can be rebuilt from core.raw.
+ * mine: what the owner typed. Nothing collects or rebuilds it, so it only ever changes through edits.js or, for the auto_ columns, people.js.
  */
 export const MIGRATIONS = [
   `
@@ -121,5 +122,33 @@ CREATE VIEW life.source_status AS
          WHEN f.failures >= 3 THEN 'failing'
          ELSE 'ok' END AS status
   FROM core.feeds f;
+`,
+  `
+CREATE SCHEMA mine;
+CREATE TABLE mine.people (
+  id bigserial PRIMARY KEY, name text, auto_name text, birthday text, auto_birthday date, company text, auto_company text, met text, note text,
+  tags text[] NOT NULL DEFAULT '{}', favourite boolean NOT NULL DEFAULT false, hidden boolean NOT NULL DEFAULT false, is_me boolean NOT NULL DEFAULT false,
+  added_by_me boolean NOT NULL DEFAULT false, merged_into bigint REFERENCES mine.people,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE TABLE mine.identities (
+  id bigserial PRIMARY KEY, key text NOT NULL, person_id bigint REFERENCES mine.people, by_me boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.identities (key) WHERE deleted_at IS NULL;
+CREATE INDEX ON mine.identities (person_id);
+CREATE TABLE mine.notes (
+  id bigserial PRIMARY KEY, person_id bigint NOT NULL REFERENCES mine.people, body text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE TABLE mine.fields (
+  id bigserial PRIMARY KEY, person_id bigint NOT NULL REFERENCES mine.people, label text NOT NULL, value text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE TABLE mine.relationships (
+  id bigserial PRIMARY KEY, person_id bigint NOT NULL REFERENCES mine.people, other_id bigint NOT NULL REFERENCES mine.people, type text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE TABLE mine.matches (
+  id bigserial PRIMARY KEY, a bigint NOT NULL REFERENCES mine.people, b bigint NOT NULL REFERENCES mine.people, reason text NOT NULL, same boolean,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz, UNIQUE (a, b), CHECK (a < b));
+CREATE TABLE mine.history (
+  id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), label text NOT NULL, people bigint[] NOT NULL DEFAULT '{}', changes jsonb NOT NULL, undone_at timestamptz);
+CREATE INDEX ON mine.history USING gin (people);
 `,
 ];

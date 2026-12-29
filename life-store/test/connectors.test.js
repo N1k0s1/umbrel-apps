@@ -52,6 +52,23 @@ test('Gmail falls back to recent mail when its history has expired', async () =>
   assert.equal(r.records.length, 1); assert.equal(r.state.history, '99');
 });
 
+test('Gmail notices mail being read, and keeps trashed mail marked as trash', async () => {
+  let asked;
+  const box = { 1: mail(1, 'Read now', ['INBOX']), 2: mail(2, 'Binned', ['TRASH']), 3: mail(3, 'New junk', ['SPAM']) };
+  routes = [token, [/\/labels$/, () => ({ labels: [] })], [/\/messages\/\d/, (u) => box[u.pathname.split('/').pop()]],
+    [/\/history\?/, (u) => { asked = u.searchParams.getAll('historyTypes'); return { historyId: '12', history: [{ labelsRemoved: [{ message: { id: 1 } }] }, { labelsAdded: [{ message: { id: 2 } }] }, { messagesAdded: [{ message: { id: 3 } }], labelsAdded: [{ message: { id: 3 } }] }] }; }]];
+  const r = await run('gmail', { secrets: { ...google }, state: { done: true, history: '11', labels: true } });
+  assert.deepEqual(asked, ['messageAdded', 'labelAdded', 'labelRemoved']);
+  assert.deepEqual(r.records.map((x) => [x.id, x.payload.labels]), [[1, ['INBOX']], [2, ['TRASH']]]);
+});
+
+test('Gmail refreshes recent mail once, because older versions never saw it being read', async () => {
+  routes = [token, [/\/labels$/, () => ({ labels: [] })], [/\/history\?/, () => ({ historyId: '11' })], [/\/messages\?.*newer_than/, () => ({ messages: [{ id: 1 }] })], [/\/messages\/1/, () => mail(1, 'Old', ['INBOX'])]];
+  const r = await run('gmail', { secrets: { ...google }, state: { done: true, history: '11' } });
+  assert.deepEqual(r.records.map((x) => x.id), [1]); assert.equal(r.state.labels, true);
+  assert.equal((await run('gmail', { secrets: { ...google }, state: r.state })).records.length, 0);
+});
+
 test('an expired Google sign-in is reported as such', async () => {
   routes = [[/token/, () => new Response('{"error":"invalid_grant"}', { status: 400 })]];
   await assert.rejects(run('gmail', { secrets: { ...google } }), AuthError);
