@@ -70,3 +70,10 @@ test('it can be narrowed to one person or one part of life', async () => {
   assert.deepEqual(await titles({ person: (await people.list({ q: 'Ann' })).people[0].id }), ['About home']);
   assert.deepEqual((await replies.list({ area: 'work' })).areas, ['personal', 'work']);
 });
+
+test('automatic mail does not wait, but the same words from a person do', async () => {
+  const robots = ['Accepted: Interview @ Sat 9 Jan', 'Declined: Lunch', 'Tentatively Accepted: Lunch', 'Cancelled event: Lunch @ Fri', 'Automatic reply: Venue', 'Out of office: back Monday', 'Enter your 6-digit code to finish logging in', 'Your verification code is 123456', 'Finish verifying your email address with us', 'Your Send It order confirmation (order abc123)', 'Thank you for your recent purchase from Shop', 'Appointment booked: Office hours'];
+  const real = ['Invitation: Lunch @ Fri', 'Re: Your order confirmation', 'Can you accept the invite?', 'Code review for the app', 'Out of office space, can you help?', 'Invoice for December', 'Order of service for Saturday', 'Accepted students evening'];
+  await load(...[...robots, ...real].map((subject, i) => mail(`s${i}`, A, ME, 1 + i / 100, { subject })));
+  assert.deepEqual((await titles()).sort(), real.sort());
+});

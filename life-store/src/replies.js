@@ -4,6 +4,16 @@ const bad = (message, status = 400) => Object.assign(new Error(message), { statu
 const DAYS = 60;
 const TITLE = (c) => `regexp_replace(lower(coalesce(${c}, '')), '^((re|fw|fwd)\\s*:\\s*)+', '')`;
 
+/** Mail a machine wrote, even when it carries a person's address. An invitation still needs an answer, so it is not here. */
+const AUTOMATIC = [
+  /^(accepted|declined|tentative|tentatively accepted|cancell?ed( event)?|appointment (booked|confirmed|cancell?ed)): /i,
+  /^(automatic reply|auto-?reply|auto(matic)? response|out of (the )?office)( ?:| ?-|$)/i,
+  /\b(verification|security|log-?in|sign-?in|one-time|\d-digit) code\b|\bcode to (finish )?(log|sign)/i,
+  /\bverify(ing)? your (email|account)\b/i,
+  /\b(order|booking|purchase|payment) confirmation\b|\bthank(s| you) for your (recent )?(order|purchase|payment)\b/i,
+];
+const isAutomatic = (title) => !/^(re|fwd?):/i.test(title || '') && AUTOMATIC.some((re) => re.test(title || ''));
+
 /**
  * Email conversations where someone the owner knows wrote last. Known means they have a page, or the owner has written to them.
  * Marking one done or snoozed only lasts until they write again.
@@ -26,7 +36,7 @@ export function makeReplies(db, edits) {
       ORDER BY last.at DESC`);
     const seen = new Set();
     // The same email can arrive in two accounts.
-    const all = rows.filter((r) => { const id = `${r.key}|${r.title}|${+r.at}`; return !isRobot(r.key) && !seen.has(id) && seen.add(id); });
+    const all = rows.filter((r) => { const id = `${r.key}|${r.title}|${+r.at}`; return !isRobot(r.key) && !isAutomatic(r.title) && !seen.has(id) && seen.add(id); });
     const threads = all.filter((r) => (!person || r.person === Number(person)) && (!area || r.area === area)).map(({ key, written_name, ...r }) => ({ ...r, name: r.name || written_name || key.slice(6) }));
     return { threads, areas: [...new Set(all.map((r) => r.area))].sort() };
   }
