@@ -29,10 +29,13 @@ async function api(p, body) {
     } catch (e) { if (i >= 5) throw e; await new Promise((ok) => setTimeout(ok, 5000 * i)); }
   }
 }
-/** One question, one answer in the shape asked for. The prompt goes in on stdin, so it never shows in a process list. */
+/**
+ * One question, one answer in the shape asked for. The prompt goes in on stdin, so it never shows in a process list.
+ * No tools is not enough: a file named with @ in someone's message would still be read in, so attachments are off and reading is refused.
+ */
 function read(job) {
   return new Promise((ok, no) => {
-    const c = spawn('claude', ['-p', '--model', model, '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', '', '--output-format', 'json', '--system-prompt', job.system, '--json-schema', JSON.stringify(job.schema)], { cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const c = spawn('claude', ['-p', '--model', model, '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', '', '--permission-mode', 'dontAsk', '--disable-slash-commands', '--settings', '{"permissions":{"deny":["Read","Edit","Write","Bash","WebFetch","WebSearch","Agent"]}}', '--output-format', 'json', '--system-prompt', job.system, '--json-schema', JSON.stringify(job.schema)], { cwd: os.tmpdir(), env: { ...process.env, CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = ''; const timer = setTimeout(() => c.kill('SIGKILL'), 300_000);
     c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; }); c.on('error', no);
     c.on('close', () => { clearTimeout(timer); try { const r = JSON.parse(out); if (r.is_error || !r.structured_output) throw new Error(String(r.result || r.subtype || 'no answer').slice(0, 200)); ok({ result: r.structured_output, cost: r.total_cost_usd || 0 }); } catch (e) { no(new Error(out ? e.message : err.slice(0, 200) || 'no answer')); } });
