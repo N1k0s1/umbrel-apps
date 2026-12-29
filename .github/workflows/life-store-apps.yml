@@ -1,0 +1,60 @@
+name: Life Store apps
+on:
+  push:
+    # The phone app is built from the Reminders helper's code too.
+    paths: ["apps/**", "life-store/agent/reminders/main.swift", ".github/workflows/life-store-apps.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: life-store-apps-${{ github.ref }}
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test what both apps share
+        run: bash apps/test.sh
+      - name: Mac app
+        run: |
+          bash apps/mac/build.sh "$RUNNER_TEMP/mac"
+          codesign --verify --strict "$RUNNER_TEMP/mac/Life Store.app"
+          mkdir out && ditto -c -k --keepParent "$RUNNER_TEMP/mac/Life Store.app" out/LifeStore-mac.zip
+      - name: iPhone app
+        run: bash apps/ios/build.sh out
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: life-store-apps
+          path: out/
+          if-no-files-found: error
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: life-store-apps
+          path: out
+      - name: Release this version, once
+        run: |
+          tag="apps-$(cat apps/VERSION)"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "::notice::$tag is already out. Raise apps/VERSION to release this."; exit 0; fi
+          bash apps/ios/source.sh out/LifeStore.ipa "$GITHUB_REPOSITORY"
+          gh release create "$tag" out/LifeStore.ipa out/LifeStore-mac.zip --target "$GITHUB_SHA" --latest=false --title "Life Store apps ${tag#apps-}" --notes "For the iPhone and the Mac. How to install them: apps/README.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/ios/source.json
+          git commit -m "Life Store apps: ${tag#apps-} for SideStore"
+          git pull --rebase origin main
+          git push origin HEAD:main
