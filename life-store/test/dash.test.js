@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/server.js';
 import { makeHome } from '../src/home.js';
+import { makeEdits } from '../src/edits.js';
+import { makeReminders } from '../src/reminders.js';
+import { makeTouch } from '../src/touch.js';
 import { setup } from './helper.js';
 
 // Wednesday 30 December 2026, 7:42 pm in Auckland.
@@ -14,13 +17,13 @@ const day = (d, v) => t.db.q(`INSERT INTO life.days (day, ${Object.keys(v)}) VAL
 const back = (d) => new Date(NOW - d * 864e5).toISOString().slice(0, 10);
 const sample = (metric, at, value) => ({ source: 'apple-health', account: 'iphone', kind: 'sample', id: `h${++n}`, payload: { metric, date: at, qty: value, units: 'count', source: 'Watch' } });
 
-before(async () => { t = await setup(); app = await createApp(t.config, { db: t.db, connectors: {} }); home = makeHome(t.db); });
+before(async () => { t = await setup(); app = await createApp(t.config, { db: t.db, connectors: {} }); home = makeHome(t.db, { reminders: makeReminders(t.db, makeEdits(t.db), t.store), touch: makeTouch(t.db, makeEdits(t.db)) }); });
 after(async () => { await app.scheduler.stop(); await t.done(); });
 
 test('with nothing stored it still answers', async () => {
   const h = await home.get(NOW);
   assert.equal(h.today, '2026-12-30'); assert.equal(h.hour, 19);
-  assert.deepEqual([h.events, h.reminders, h.quiet, h.birthdays, h.metrics, h.days], [[], [], [], [], [], []]);
+  assert.deepEqual([h.events, h.reminders, h.touch, h.birthdays, h.metrics, h.days], [[], [], [], [], [], []]);
   assert.equal(h.sleep, null); assert.equal(h.spending, null); assert.equal(h.screen, null);
 });
 
@@ -38,7 +41,7 @@ test('the week shows each event once, and not what other people have blocked out
 });
 
 test('reminders due this week or lately missed show, finished and old ones do not', async () => {
-  await t.store.putRecords([reminder('Post the form', '2026-12-30T05:00:00Z'), reminder('Post the form', '2026-12-30T05:00:00Z'), reminder('Done already', '2026-12-30T05:00:00Z', true), reminder('Call the bank', '2026-12-20T05:00:00Z'), reminder('From winter', '2026-07-20T05:00:00Z'), reminder('No date', null)]);
+  await t.store.putRecords([reminder('Post the form', '2026-12-30T05:00:00Z'), reminder('Done already', '2026-12-30T05:00:00Z', true), reminder('Call the bank', '2026-12-20T05:00:00Z'), reminder('From winter', '2026-07-20T05:00:00Z'), reminder('No date', null)]);
   assert.deepEqual((await home.get(NOW)).reminders.map((r) => [r.title, r.day]), [['Call the bank', '2026-12-20'], ['Post the form', '2026-12-30']]);
 });
 
@@ -67,12 +70,27 @@ test('a day the phone stopped halfway through is not shown as a real count', asy
   assert.deepEqual([h.sleep.day, h.sleep.old, h.metrics.some((x) => x.key === 'sleep')], [back(12), true, false], 'a source that stopped says so, and is not compared');
 });
 
+test('events from the last week stay, older ones do not', async () => {
+  await t.store.putRecords([event('Last Friday', '2026-12-25T01:00:00Z', '2026-12-25T02:00:00Z'), event('Before that', '2026-12-22T01:00:00Z', '2026-12-22T02:00:00Z')]);
+  assert.deepEqual((await home.get(NOW)).events.map((e) => e.title).filter((x) => /Last Friday|Before that/.test(x)), ['Last Friday']);
+});
+
+test('reminders from another app stay on Home, once, and cannot be ticked here', async () => {
+  await t.store.putRecords([{ source: 'personal-os', account: 'os', kind: 'reminder', id: 'o1', payload: { title: 'Defer the offer', due: '2027-01-01T21:00:00.000Z' } }, { source: 'personal-os', account: 'os', kind: 'reminder', id: 'o2', payload: { title: 'post the form', due: '2026-12-30T05:00:00.000Z' } }]);
+  assert.deepEqual((await home.get(NOW)).reminders.map((r) => [r.title, r.day, !!r.key]), [['Call the bank', '2026-12-20', true], ['Post the form', '2026-12-30', true], ['Defer the offer', '2027-01-02', false]]);
+});
+
 test('people gone quiet are ones there was a real back and forth with', async () => {
   const at = (d) => new Date(NOW - d * 864e5).toISOString();
-  const lots = (name, d, both = true) => Array.from({ length: 50 }, (_, i) => message(name, at(d + i / 50), both ? i % 2 === 0 : false));
-  await t.store.putRecords([...lots('Isla Fraser', 40), ...lots('Still Talking', 2), ...lots('Broadcast List Co', 45, false), ...lots('Years Ago Friend', 300)]);
+  const lots = (name, d, both = true) => Array.from({ length: 50 }, (_, i) => message(name, at(d + i / 3), both ? i % 2 === 0 : false));
+  await t.store.putRecords([...lots('Isla Fraser', 40), ...lots('Still Talking', 2), ...lots('Broadcast List Co', 45, false), ...lots('Years Ago Friend', 400)]);
   await app.people.match();
-  assert.deepEqual((await home.get(NOW)).quiet.map((p) => p.name), ['Isla Fraser']);
+  assert.deepEqual((await home.get(NOW)).touch.map((p) => [p.name, p.every]), [['Isla Fraser', null]]);
+  // Once there is a rhythm, whoever is due comes first.
+  const touch = makeTouch(t.db, makeEdits(t.db)), id = (await app.people.list({ q: 'years ago' })).people[0].id;
+  await touch.set(id, 365);
+  const h = await home.get(NOW);
+  assert.deepEqual([h.touch.map((p) => [p.name, p.every]), h.touch_due], [[['Years Ago Friend', 365], ['Isla Fraser', null]], 1]);
 });
 
 test('birthdays in the next two weeks show, across the new year and without a year', async () => {

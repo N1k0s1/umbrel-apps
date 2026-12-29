@@ -44,17 +44,27 @@ export function makeReminders(db, edits, store) {
     return out;
   }
 
-  async function list({ show, person } = {}) {
-    const rows = [...(await all()).values()], done = show === 'done';
+  /** Reminders kept somewhere else, such as a Personal OS. They can be read here but not changed, so they have no key. */
+  const elsewhere = () => db.q("SELECT DISTINCT ON (lower(title), meta->>'due') title, body AS note, meta->>'due' AS due, coalesce((meta->>'done')::boolean, false) AS done, meta->>'done_at' AS done_at, source FROM life.items WHERE kind = 'reminder' AND source <> 'reminders' AND title IS NOT NULL ORDER BY lower(title), meta->>'due', source")
+    .then((rows) => rows.map(({ source, ...r }) => ({ key: null, ...r, list: null, source, repeats: false, created: null, waiting: false, person: null, page: null })));
+
+  async function list({ show, person, now = new Date() } = {}) {
+    const ours = [...(await all()).values()], id = (r) => `${r.title.trim().toLowerCase()}|${iso(r.due)}`, had = new Set(ours.map(id)), done = show === 'done';
+    const rows = [...ours, ...(person ? [] : (await elsewhere()).filter((r) => !had.has(id(r))))];
+    const [days] = await db.q("SELECT life.local_day($1)::text AS today, coalesce((SELECT jsonb_object_agg(d, life.local_day(d::timestamptz)::text) FROM unnest($2::text[]) d), '{}') AS of", [now, [...new Set(rows.filter((r) => r.due?.length > 10).map((r) => iso(r.due)).filter(Boolean))]]);
+    for (const r of rows) r.day = r.due && (r.due.length === 10 ? r.due : days.of[iso(r.due)]) || null;
     const when = (r) => +new Date(iso(r.due) || 8.64e15), ticked = (r) => +new Date(r.done_at || Date.now());
     const [mac] = await db.q("SELECT last_try AS seen_at, last_error AS error FROM core.feeds WHERE source = 'reminders' ORDER BY last_try DESC NULLS LAST LIMIT 1");
     return {
-      reminders: rows.filter((r) => r.done === done && (!person || r.person?.id === Number(person))).sort((a, b) => (done ? ticked(b) - ticked(a) : when(a) - when(b)) || a.title.localeCompare(b.title)).slice(0, done ? 200 : undefined),
-      lists: [...new Set(rows.map((r) => r.list).filter(Boolean))].sort(),
+      today: days.today, reminders: rows.filter((r) => r.done === done && (!person || r.person?.id === Number(person))).sort((a, b) => (done ? ticked(b) - ticked(a) : when(a) - when(b)) || a.title.localeCompare(b.title)).slice(0, done ? 200 : undefined),
+      lists: [...new Set(ours.map((r) => r.list).filter(Boolean))].sort(),
       mac: mac || null,
       problems: await db.q("SELECT o.id, o.status, o.error, o.updated_at AS at, coalesce(o.fields->>'title', o.was->>'title', c.fields->>'title', x.payload->>'title') AS title, o.fields FROM mine.outbox o JOIN mine.reminders r ON r.id = o.reminder_id LEFT JOIN mine.outbox c ON c.reminder_id = r.id AND c.op = 'create' LEFT JOIN LATERAL (SELECT payload FROM core.raw WHERE source = 'reminders' AND kind = 'reminder' AND ext_id = r.ext_id ORDER BY fetched_at DESC LIMIT 1) x ON true WHERE o.status IN ('lost','failed') AND o.deleted_at IS NULL AND o.updated_at > now() - interval '7 days' ORDER BY o.id DESC LIMIT 20"),
     };
   }
+
+  /** How many are for today or already late. */
+  const due = async () => { const l = await list(); return l.reminders.filter((r) => r.day && r.day <= l.today).length; };
 
   async function add(b) {
     const fields = { title: null, note: null, due: null, ...clean({ ...b, done: undefined }), list: text(b.list, 200) || LIST };
@@ -150,5 +160,5 @@ export function makeReminders(db, edits, store) {
     return { changed, changes: changes.sort((a, z) => a.id - z.id) };
   }
 
-  return { list, add, change, undo, sync };
+  return { list, due, add, change, undo, sync };
 }

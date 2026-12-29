@@ -200,4 +200,13 @@ CREATE TABLE mine.rhythms (
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
 CREATE UNIQUE INDEX ON mine.rhythms (person_id) WHERE deleted_at IS NULL;
 `,
+  `
+-- Channels and threads on Discord servers were taken for people, because their titles start with the server's name.
+-- Anyone the owner has edited is left alone.
+UPDATE mine.identities i SET deleted_at = now(), updated_at = now() WHERE i.deleted_at IS NULL AND NOT i.by_me AND i.key IN (SELECT key FROM life.links WHERE source = 'discord' AND name ~ '(^|[[:space:]])#[^[:space:]]')
+  AND NOT EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[i.person_id] AND h.undone_at IS NULL);
+UPDATE mine.people p SET deleted_at = now(), updated_at = now() WHERE p.deleted_at IS NULL AND p.name IS NULL AND NOT p.added_by_me AND p.auto_name ~ '(^|[[:space:]])#[^[:space:]]'
+  AND NOT EXISTS (SELECT 1 FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[p.id] AND h.undone_at IS NULL);
+DELETE FROM life.links WHERE source = 'discord' AND name ~ '(^|[[:space:]])#[^[:space:]]';
+`,
 ];

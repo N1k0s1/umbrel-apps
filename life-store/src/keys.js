@@ -31,7 +31,8 @@ export function emailKeys(line) {
 /** The key for a one-to-one chat, or null for a group, a channel or a business sender. */
 export function chatKey(source, id, title) {
   const s = String(id ?? '');
-  if (!s || String(title ?? '').startsWith('#')) return null;
+  // Discord puts the server's name first: "Our Server #general > a thread".
+  if (!s || /^#|\s#\S/.test(String(title ?? '').slice(0, 300))) return null;
   if (source === 'imessage') return s.includes('@') ? emailKey(s) : /^\+?\d+$/.test(s) ? phoneKey(s) : null;
   if (source === 'whatsapp') return /@s\.whatsapp\.net$/.test(s) ? phoneKey('+' + s.replace(/[@:].*/, '')) : /@lid$/.test(s) ? `chat:whatsapp:${s}` : null;
   return `chat:${source}:${s}`;

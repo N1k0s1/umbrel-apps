@@ -9,9 +9,9 @@ export function makeQueries(db) {
   const r = (text, values = []) => db.reader.query(text, values).then((x) => x.rows);
 
   async function status() {
-    const feeds = await r(`SELECT s.*, (SELECT count(*) FROM life.items i WHERE i.source = s.source AND (s.account = '' OR i.account = s.account)) AS items,
-      (SELECT max(at) FROM life.items i WHERE i.source = s.source AND (s.account = '' OR i.account = s.account) AND at <= now()) AS newest FROM life.source_status s ORDER BY source, account`);
-    return feeds;
+    // Counted in one pass. Counting for each source in turn took seconds, which left Settings blank.
+    return r(`WITH n AS MATERIALIZED (SELECT source, account, count(*) AS items, max(at) FILTER (WHERE at <= now()) AS newest FROM life.items GROUP BY 1, 2)
+      SELECT s.*, coalesce(c.items, 0) AS items, c.newest FROM life.source_status s, LATERAL (SELECT sum(n.items)::bigint AS items, max(n.newest) AS newest FROM n WHERE n.source = s.source AND (s.account = '' OR n.account = s.account)) c ORDER BY source, account`);
   }
 
   async function warnings(sources) {

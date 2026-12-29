@@ -26,7 +26,7 @@ const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./u
 const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
 const HOME = file('app.html', 'text/html', lock("'self'"));
 const keep = (name, type) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': type, 'cache-control': 'max-age=604800' } });
-const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), '/look.js': file('look.js', 'text/javascript'), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), '/look.js': file('look.js', 'text/javascript'), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
 
 async function readJson(req, max = 64 * 1024 * 1024) {
   const parts = [];
@@ -43,7 +43,7 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), home = makeHome(db);
+  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), home = makeHome(db, { reminders, touch });
   const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
@@ -102,7 +102,7 @@ export async function createApp(config, deps = {}) {
     'POST /api/touch/snooze': async (b) => done(await touch.snooze(need(b.person, 'person'), b.until)),
     'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
-    'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length }),
+    'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length, reminders: await reminders.due() }),
     'GET /api/matches': async () => people.matches(),
     'POST /api/matches/decide': async (b) => done(await people.decide(need(b.id), b.same === true)),
     'POST /api/people/add': async (b) => ({ id: await people.add(b.name) }),

@@ -161,3 +161,12 @@ test('when the Mac has no permission, the page can say so', async () => {
   assert.equal(l.mac.error, 'macOS said no');
   assert.equal(l.reminders.length, 1);
 });
+
+test('each has its local day, and the count is what is due by today', async () => {
+  await mac([on('a', { due: '2026-12-29' }), on('b', { due: '2026-12-30T10:30:00.000Z' }), on('c', { due: '2026-12-30T11:30:00.000Z' }), on('d')]);
+  const l = await reminders.list({ now: new Date('2026-12-30T01:00:00Z') });
+  assert.equal(l.today, '2026-12-30');
+  assert.deepEqual(l.reminders.map((r) => r.day), ['2026-12-29', '2026-12-30', '2026-12-31', null]);
+  await mac([on('a', { due: '2020-01-01' }), on('b', { due: '2190-01-01' })]);
+  assert.equal(await reminders.due(), 1);
+});

@@ -4,6 +4,7 @@ import { makeEdits } from '../src/edits.js';
 import { emailKeys, phoneKey } from '../src/keys.js';
 import { normalise } from '../src/normalise.js';
 import { makePeople } from '../src/people.js';
+import { MIGRATIONS } from '../src/schema.js';
 import { setup } from './helper.js';
 
 let t, people, edits, n = 0;
@@ -75,6 +76,21 @@ test('group chats, strangers and robots do not become people', async () => {
   await load(text('imessage', 'chat123', 'Crew', true), text('whatsapp', '120363@g.us', 'Crew', true), text('imessage', '+64215550177', '+64215550177', false),
     mail('no-reply@shop.example', 'me@example.com'), mail('Shop <news@shop.example>', 'me@example.com'), mail('Me <me@example.com>', 'no-reply@shop.example', { sent: true }));
   assert.deepEqual(await names(), []);
+});
+
+test('Discord channels and threads are not people, and ones already added are taken off', async () => {
+  const dm = text('discord', '77', 'annie', true), room = text('discord', '88', 'Our Server #sponsors > Big Shop', true), hall = text('discord', '99', 'Our Server #general', true);
+  await load(dm, room, hall);
+  assert.deepEqual(await names(), ['annie']);
+  // As an older version left them: one untouched, one the owner has written a note on.
+  for (const [chat, name] of [['88', 'Our Server #sponsors > Big Shop'], ['99', 'Our Server #general']]) {
+    const [{ id }] = await t.db.q('INSERT INTO mine.people (auto_name) VALUES ($1) RETURNING id', [name]);
+    await t.db.q('INSERT INTO mine.identities (key, person_id) VALUES ($1, $2)', [`chat:discord:${chat}`, id]);
+    await t.db.q("INSERT INTO life.links (raw_id, key, name, at, kind, source, mine) SELECT id, $1, $2, now(), 'message', 'discord', true FROM core.raw WHERE payload->>'chat_id' = $3", [`chat:discord:${chat}`, name, chat]);
+    if (chat === '99') await people.addNote(id, 'Keep this');
+  }
+  await t.db.pool.query(MIGRATIONS.at(-1)); await people.match();
+  assert.deepEqual(await names(), ['Our Server #general', 'annie']);
 });
 
 test('someone I email becomes a person, and I do not', async () => {
