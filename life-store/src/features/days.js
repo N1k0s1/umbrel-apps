@@ -47,11 +47,11 @@ function make({ db, ask, bad }) {
     const by_ = new Map(rows.map((r) => [r.day, r])), at = (d) => { const v = by_.get(d)?.value ?? null; if (part && d >= part && d !== today) return null; return v === null ? (counts && first && d >= first ? 0 : null) : round(v); };
     const run = (from, n) => Array.from({ length: n }, (_, i) => add(from, i)).map((d) => [d, at(d)]);
     // Today is not over, so it is shown but never part of an average. Last night's sleep is.
-    const whole = (list) => list.filter(([d, v]) => v !== null && (d !== today || what === 'sleep')).map((x) => x[1]), days = run(start, size), had = days.filter(([d, v]) => v && (d !== today || what === 'sleep')), before = whole(run(add(start, -size), size)), top = (f) => (had.length ? had.reduce((a, b) => (f(b[1], a[1]) ? b : a)) : null);
+    const whole = (list) => list.filter(([d, v]) => v !== null && (d !== today || what === 'sleep')).map((x) => x[1]), days = run(start, size), had = days.filter(([d, v]) => v && (d !== today || what === 'sleep')), before = whole(run(add(start, -size), size)), top = (list, f) => (list.length ? list.reduce((a, b) => (f(b[1], a[1]) ? b : a)) : null);
     const months = by === 'year' ? [...new Set(days.map(([d]) => d.slice(0, 7)))].map((m) => { const w = whole(days.filter(([d]) => d.startsWith(m))); return [m, mean(w), w.length]; }) : null;
     return {
       what, by, today, from: start, to: end, first, days: months ? [] : days, months, counts: !!counts, average: mean(whole(days)), total: round(days.reduce((n, [, v]) => n + (v || 0), 0)), recorded: whole(days).length,
-      before: before.length >= Math.min(size, 28) / 2 ? mean(before) : null, usual: median(whole(run(add(end, -30), 30))), best: top((a, b) => a > b), least: counts ? null : top((a, b) => a < b),
+      before: before.length >= Math.min(size, 28) / 2 ? mean(before) : null, usual: median(whole(run(add(end, -30), 30))), best: top(days.filter(([, v]) => v), (a, b) => a > b), least: counts ? null : top(had, (a, b) => a < b), // today can already be the most, but not yet the least
       nights: what === 'sleep' ? days.map(([d]) => by_.get(d)).filter((r) => r?.start && r.finish).map((r) => ({ day: r.day, start: r.start, end: r.finish })) : null, most: made,
     };
   }

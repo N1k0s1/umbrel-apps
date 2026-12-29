@@ -2,9 +2,9 @@ manifestVersion: 1.1
 id: niko-life-store
 name: Sauron
 tagline: A private database of your digital life that your assistant can search
-icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg
+icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.8.1"
+version: "1.8.2"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Life Store is now called Sauron. Your data, password and address stay the same. Every card on Home opens: sleep, steps, screen time, coding, messages and more now have pages for the week, the month and the year. On Money, tap a name to open that person, or an amount to change it.
+  Sauron now updates itself: a page left open picks up a new version by itself, without being closed first. The bar along the top of Sleep, Steps and the rest stays in one piece when you scroll it, and opens at the page you are on.
 dependencies: []
 path: ""
 defaultUsername: ""

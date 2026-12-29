@@ -1,13 +1,14 @@
 import { go } from './app.js';
 import { api, dateOf, dayFrom, el, fmt, guard, hm, shortDate, shortDay, timeText } from './core.js';
 
-const count = (one, many = one + 's') => (v) => `${v < 10 && v % 1 ? v.toFixed(1) : Math.round(v).toLocaleString()} ${Math.round(v * 10) === 10 ? one : many}`, hours = (v) => hm(v * 60);
+const few = (v) => (v < 10 ? Number(v.toFixed(1)) : Math.round(v)).toLocaleString();
+const count = (one, many = one + 's') => (v) => `${few(v)} ${few(v) === '1' ? one : many}`, hours = (v) => hm(v * 60);
 /** name, colour, words for an amount, words for a cap or an axis, what one day is called, and what the list under it is. */
 const WHAT = {
   sleep: ['Sleep', 'sleep', hours, null, 'a night'], steps: ['Steps', 'steps', count('step'), null, 'a day'], screen: ['Screen time', 'screen', hours, null, 'a day', 'What you used most'], code: ['Coding', 'code', hours, null, 'on days you coded'],
   messages: ['Messages', 'hot', count('message'), null, 'a day', 'Who with'], songs: ['Music', 'spend', count('song'), null, 'a day', 'Who you played most'], sent: ['Emails sent', 'screen', count('email'), null, 'a day'], commits: ['Commits', 'code', count('commit'), null, 'a day'],
 };
-const short = (what, v) => (['sleep', 'screen', 'code'].includes(what) ? `${Math.floor(v + 1 / 120)}:${String(Math.round(v * 60) % 60).padStart(2, '0')}` : v >= 10_000 ? `${(v / 1000).toFixed(v % 1000 >= 50 ? 1 : 0)}k` : v < 10 && v % 1 ? v.toFixed(1) : Math.round(v).toLocaleString());
+const short = (what, v) => (['sleep', 'screen', 'code'].includes(what) ? `${Math.floor(v + 1 / 120)}:${String(Math.round(v * 60) % 60).padStart(2, '0')}` : v >= 10_000 ? `${(v / 1000).toFixed(v % 1000 >= 50 ? 1 : 0)}k` : few(v));
 /** Three or four lines at round numbers, with room above the tallest bar. */
 function scale(top, isTime) { const raw = Math.max(top, isTime ? 1 : 3) * 1.08 / 3, p = 10 ** Math.floor(Math.log10(raw)), step = (isTime ? [0.5, 1, 2, 3, 4, 6, 8] : [1, 2, 2.5, 5, 10].map((x) => x * p)).find((x) => x >= raw) || 12, s = isTime ? step : Math.max(1, step), n = Math.max(1, Math.ceil(top * 1.08 / s)); return { max: s * n, lines: Array.from({ length: n + 1 }, (_, i) => i * s) }; }
 const monthName = (m, long) => fmt({ month: long ? 'long' : 'short', ...(long && { year: 'numeric' }) }).format(dateOf(m + '-01'));
@@ -22,7 +23,8 @@ export async function daysPage() {
 
   function draw(d) {
     const [name, colour, words, , each, listName] = WHAT[d.what], time = ['sleep', 'screen', 'code'].includes(d.what), span = { week: 7, month: 30, year: 365 }[d.by], length = { week: 'week', month: '30 days', year: '12 months' }[d.by]; document.title = `${name}, Sauron`;
-    const tabs = el('div', { className: 'glass pick sub daytabs', role: 'navigation', 'aria-label': 'What to look at' }, Object.entries(WHAT).map(([k, [t]]) => el('a', { href: '/days?' + new URLSearchParams({ what: k, ...(d.by !== 'week' && { by: d.by }), ...(d.to < d.today && { to: d.to }) }), 'aria-current': k === d.what ? 'page' : null, textContent: t })));
+    const scroller = el('div', { className: 'dscroll' }, Object.entries(WHAT).map(([k, [t]]) => el('a', { href: '/days?' + new URLSearchParams({ what: k, ...(d.by !== 'week' && { by: d.by }), ...(d.to < d.today && { to: d.to }) }), 'aria-current': k === d.what ? 'page' : null, textContent: t }))), tabs = el('div', { className: 'glass pick sub daytabs', role: 'navigation', 'aria-label': 'What to look at' }, scroller);
+    const edges = () => { scroller.classList.toggle('more-left', scroller.scrollLeft > 4); scroller.classList.toggle('more-right', scroller.scrollLeft < scroller.scrollWidth - scroller.clientWidth - 4); }; scroller.onscroll = edges;
     const seg = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'How long' }, [['week', 'Week'], ['month', 'Month'], ['year', 'Year']].map(([k, t]) => el('button', { textContent: t, 'aria-pressed': String(k === d.by), onclick: guard(() => to(d, { by: k })) })));
     const range = d.by === 'year' ? `${monthName(d.from.slice(0, 7))}${d.from.slice(0, 4) === d.to.slice(0, 4) ? '' : ` ${d.from.slice(0, 4)}`} to ${monthName(d.to.slice(0, 7))} ${d.to.slice(0, 4)}` : d.to === d.today ? `Last ${span} days` : `${shortDate(d.from)} to ${shortDate(d.to)}`;
     const step = el('div', { className: 'glass pick monthpick' }, el('button', { textContent: '\u2039', 'aria-label': `Earlier ${length}`, disabled: !d.first || d.from <= d.first, onclick: guard(() => to(d, { to: dayFrom(d.from, -1) })) }), el('span', { className: 'mname', 'aria-live': 'polite', textContent: range }), el('button', { textContent: '\u203a', 'aria-label': `Later ${length}`, disabled: d.to >= d.today, onclick: guard(() => { const next = dayFrom(d.to, span); return to(d, { to: next > d.today ? d.today : next }); }) }));
@@ -49,7 +51,8 @@ export async function daysPage() {
     const top = d.most[0]?.value || 1, most = d.most.length ? el('section', { className: 'glass card' }, el('h2', { textContent: listName }), el('div', { className: 'use' }, d.most.map((x) => { const r = el(x.id ? 'a' : 'div', x.id ? { href: `/people/${x.id}?tab=message` } : {}, el('span', { className: 'cut', textContent: x.name }), el('b', { textContent: time ? hours(x.value) : x.value.toLocaleString() }), el('i')); r.style.setProperty('--v', `${x.value / top * 100}%`); r.style.setProperty('--c', `var(--${colour})`); return r; }))) : '';
     const list = none ? '' : el('details', { className: 'others dlist' }, el('summary', { textContent: d.months ? 'Every month' : 'Every day' }), el('table', {}, el('tbody', {}, bars.toReversed().map((b) => { const [a, ...rest] = b.full.split(': '); return el('tr', {}, el('th', { scope: 'row', textContent: a }), el('td', { textContent: rest.join(': ') })); }))));
     box.replaceChildren(tabs, el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: name })), el('div', { className: 'dctl' }, seg, step)), el('div', { className: 'dgrid' }, main, nights || most ? el('div', { className: 'dside' }, nights, most) : ''), list);
-    const on = tabs.querySelector('[aria-current]'); tabs.scrollLeft = on.offsetLeft - tabs.clientWidth / 2 + on.offsetWidth / 2;
+    // The first time, the page is not on screen yet, so there is nothing to measure until the next frame.
+    requestAnimationFrame(() => { const on = tabs.querySelector('[aria-current]'); scroller.scrollLeft = on.offsetLeft - scroller.clientWidth / 2 + on.offsetWidth / 2; edges(); });
   }
   await load(); return [box];
 }

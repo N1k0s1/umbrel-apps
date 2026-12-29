@@ -26,7 +26,8 @@ test('today is shown but not averaged, and a day with no messages is a nought', 
   await day('2026-12-30', { messages: 1 }); await day('2026-12-29', { messages: 40 }); await day('2026-12-20', { messages: 20 });
   const r = await get({ what: 'messages' });
   assert.deepEqual(r.days.map((x) => x[1]), [0, 0, 0, 0, 0, 40, 1]);
-  assert.equal(r.average, 6.67); assert.equal(r.total, 41); assert.equal(r.least, null);
+  assert.equal(r.average, 6.67); assert.equal(r.total, 41); assert.deepEqual(r.best, ['2026-12-29', 40]);
+  await t.db.q("UPDATE life.days SET messages = 90 WHERE day = '2026-12-30'"); assert.deepEqual((await get({ what: 'messages' })).best, ['2026-12-30', 90], 'today can already be the most'); assert.equal(r.least, null);
   const old = await get({ what: 'messages', to: '2026-12-22' });
   assert.deepEqual(old.days.map((x) => x[1]), [null, null, null, null, 20, 0, 0], 'nothing is known from before the first one');
 });
