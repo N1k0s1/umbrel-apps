@@ -42,6 +42,12 @@ test('open promises and unanswered texts become things to do, and settle when mo
   assert.equal((await rows())[2].status, 'done');
 });
 
+test('two that ask at the same moment get different work', async () => {
+  await load(chat(A), chat(B));
+  const [a, b] = await Promise.all([ai.next({ only: 'texts' }), ai.next({ only: 'texts' })]);
+  assert.ok(a.id && b.id); assert.notEqual(a.prompt, b.prompt);
+});
+
 test('one-sided chats are not read, and long ones come in stretches that join up', async () => {
   await load(chat(A), Array.from({ length: 20 }, (_, i) => say(B, 3, false, 'SALE ' + i)));
   const long = Array.from({ length: 200 }, (_, i) => say(A, 40 - i * 0.1, i % 2 === 0, `m${i} ` + 'x'.repeat(480))); await load(...long);

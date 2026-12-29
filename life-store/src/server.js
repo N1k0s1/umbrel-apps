@@ -3,12 +3,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
+import { makeAi } from './ai.js';
 import { makeAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { CONNECTORS, PROVIDERS } from './connectors/index.js';
 import { decrypt, encrypt } from './crypto.js';
 import { openDb } from './db.js';
 import { makeEdits } from './edits.js';
+import { makeInsights } from './insights.js';
 import { makeMcp } from './mcp.js';
 import { makeFind } from './find.js';
 import { FEATURES } from './features/index.js';
@@ -46,7 +48,7 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), moments = makeMoments(db, edits, people), money = makeMoney(db, edits), home = makeHome(db, { reminders, touch, moments });
+  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), moments = makeMoments(db, edits, people), money = makeMoney(db, edits), home = makeHome(db, { reminders, touch, moments }), ai = makeAi(db, { replies }), insights = makeInsights(db, edits, { replies, money });
   const scheduler = makeScheduler({ db, store, people, money, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
@@ -109,6 +111,13 @@ export async function createApp(config, deps = {}) {
     'GET /api/event': async (_, url) => moments.event(need(ask(url)('ref'), 'ref')),
     'POST /api/event/people': async (b) => done(b.remove ? await moments.leave(need(b.remove, 'remove')) : await moments.join({ ref: need(b.ref, 'ref'), person: need(b.person, 'person') })),
     'POST /api/moment': async (b) => (b.remove ? done(await moments.remove(need(b.remove, 'remove'))) : moments.save({ ...b, id: b.id ? need(b.id) : undefined, people: b.people?.map((p) => need(p, 'people')) })),
+    'GET /api/insights': async () => insights.list(),
+    'POST /api/insights/mark': async (b) => done(await insights.mark(b)),
+    'GET /api/ai': async () => ai.status(),
+    'POST /api/ai/next': async (b) => ai.next({ only: b.only }),
+    'POST /api/ai/done': async (b) => ai.done(b),
+    'POST /api/people/real': async (b) => done(await people.real((b.ids || [b.id]).map((x) => need(x)), b.real === true)),
+    'POST /api/people/learned': async (b) => done(await people.learned(need(b.id), b.keep === true)),
     'GET /api/money': async (_, url) => money.month({ month: ask(url)('month') }),
     'POST /api/money/file': async (b) => done(await money.file({ ref: need(b.ref, 'ref'), category: b.category, always: b.always === true })),
     'POST /api/money/leave-out': async (b) => done(await money.leaveOut({ ref: need(b.ref, 'ref'), on: b.on !== false })),
@@ -116,7 +125,7 @@ export async function createApp(config, deps = {}) {
     'POST /api/money/account': async (b) => done(await money.account({ account: b.account, on: b.on, kind: b.kind })),
     'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
-    'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length, reminders: await reminders.due() }),
+    'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => (x.needs === null ? !x.unread : x.needs)).length, matches: (await people.matches()).length, reminders: await reminders.due() }),
     'GET /api/matches': async () => people.matches(),
     'POST /api/matches/decide': async (b) => done(await people.decide(need(b.id), b.same === true)),
     'POST /api/people/group': async (b) => done(await people.group((b.ids || []).map((x) => need(x, 'ids')), { tag: b.tag, area: b.area, on: b.on !== false })),

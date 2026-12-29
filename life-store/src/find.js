@@ -23,7 +23,7 @@ export function makeFind(db, people) {
         ts_headline('english', left(coalesce(i.body, ''), 50000), q.q, 'MaxFragments=2, MaxWords=28, MinWords=8, StartSel=**, StopSel=**') AS snippet
       FROM top JOIN life.items i USING (id), q ORDER BY score DESC NULLS LAST, top.at DESC NULLS LAST`, [text, prefix, person || null, kind || null, JSON.stringify(WORTH), Math.min(Math.max(1, Number(limit) || 50), 200)]);
     const who = person ? [] : await read('SELECT DISTINCT i.raw_id, p.id, p.name FROM life.person_items i JOIN life.people p ON p.id = i.person_id WHERE i.raw_id = ANY($1)', [rows.map((r) => r.ref)]);
-    const notes = kind ? [] : await read(`SELECT p.id AS person, p.name, n.label, n.value FROM (SELECT person_id, label, value FROM life.person_notes UNION ALL SELECT id, 'How you met', met FROM life.people WHERE met IS NOT NULL) n JOIN life.people p ON p.id = n.person_id
+    const notes = kind ? [] : await read(`SELECT p.id AS person, p.name, n.label, n.value FROM (SELECT person_id, label, value FROM life.person_notes UNION ALL SELECT id, 'How you met', met FROM life.people WHERE met IS NOT NULL UNION ALL SELECT person_id, 'From your messages', text FROM life.learned) n JOIN life.people p ON p.id = n.person_id
       WHERE strpos(lower(n.value), lower($1)) > 0 AND ($2::bigint IS NULL OR p.id = $2) ORDER BY p.last_at DESC NULLS LAST LIMIT 20`, [text, person || null]);
     const moments = kind || person ? [] : await read(`SELECT id, title, day, place, body, people FROM life.moments WHERE strpos(lower(concat_ws(' ', title, place, body)), lower($1)) > 0 ORDER BY day DESC LIMIT 20`, [text]);
     return { moments, hits: rows.map((r) => ({ ...r, people: who.filter((w) => w.raw_id === r.ref).map(({ id, name }) => ({ id, name })) })), notes, people: person || kind ? [] : (await people.list({ q: text, show: 'all' })).people.slice(0, 8) };
@@ -42,6 +42,7 @@ export function makeFind(db, people) {
       if (parts.includes('note')) {
         if (p.met) head.push('', '## How they met', '', p.met);
         if (p.notes.length || p.fields.length || p.relationships.length) head.push('', '## Notes', '', ...p.notes.map((x) => `- ${x.body}`), ...p.fields.map((x) => `- ${x.label}: ${x.value}`), ...p.relationships.map((x) => `- ${x.type}: ${x.name}`));
+        if (p.about?.summary || p.learned.length) head.push('', '## Worked out from messages, so check before relying on it', '', ...[p.about?.summary, ...p.learned.map((x) => x.text)].filter(Boolean).map((x) => `- ${x}`));
       }
       rows = await read(`SELECT ${cols} FROM (SELECT DISTINCT raw_id, kind FROM life.person_items WHERE person_id = $1 AND kind = ANY($2) AND at <= now() AND ($3::timestamptz IS NULL OR at > $3)) l JOIN life.items i ON i.raw_id = l.raw_id AND i.kind = l.kind ORDER BY i.at DESC LIMIT 20001`, [p.id, parts.flatMap((x) => PARTS[x]), since]);
       if (rows.length > 20_000) { rows.pop(); more = true; }

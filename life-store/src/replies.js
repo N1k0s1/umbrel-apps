@@ -23,9 +23,10 @@ export function makeReplies(db, edits) {
     const rows = await db.q(`WITH e AS (SELECT raw_id, source, account, area, at, title, left(body, 240) AS snippet, url, meta->>'thread' AS thread, coalesce((meta->>'sent')::boolean, false) AS sent, coalesce(meta->'labels', '[]') AS labels, meta->>'to' AS sent_to
         FROM life.items WHERE kind = 'email' AND at > now() - make_interval(days => ${DAYS}) AND at <= now() AND meta->>'thread' IS NOT NULL AND NOT coalesce(meta->'labels', '[]') ?| ARRAY['TRASH','SPAM']),
       last AS (SELECT DISTINCT ON (source, account, thread) * FROM e ORDER BY source, account, thread, at DESC, raw_id DESC)
-      SELECT last.raw_id AS ref, last.source, last.account, last.area, last.at, last.title, last.snippet, last.url, last.labels ? 'UNREAD' AS unread, l.key, l.name AS written_name, p.id AS person, p.name
+      SELECT last.raw_id AS ref, last.source, last.account, last.area, last.at, last.title, last.snippet, last.url, last.labels ? 'UNREAD' AS unread, l.key, l.name AS written_name, p.id AS person, p.name, n.needs, n.ask, n.weight, n.by::text AS by
       FROM last JOIN life.links l ON l.raw_id = last.raw_id AND l.sender AND NOT l.mine
         LEFT JOIN mine.identities i ON i.key = l.key AND i.deleted_at IS NULL LEFT JOIN mine.people mp ON mp.id = i.person_id LEFT JOIN life.people p ON p.id = i.person_id
+        LEFT JOIN mine.mail_notes n ON n.raw_id = last.raw_id
       WHERE NOT last.sent AND NOT last.labels ?| ARRAY['CATEGORY_PROMOTIONS','CATEGORY_SOCIAL','CATEGORY_FORUMS']
         AND length(coalesce(last.sent_to, '')) - length(replace(coalesce(last.sent_to, ''), '@', '')) <= 10
         AND NOT coalesce(mp.is_me OR mp.hidden, false)

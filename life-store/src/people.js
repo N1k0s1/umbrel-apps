@@ -139,7 +139,8 @@ export function makePeople(db, edits) {
         WHERE ${LIVE} AND (p.hidden OR p.is_me) = ($3 = 'hidden')) p LEFT JOIN life.person_stats s ON s.person_id = p.id
       WHERE ($1::text IS NULL OR strpos(lower(p.name), lower($1)) > 0 OR strpos(lower(coalesce(p.company, '')), lower($1)) > 0 OR EXISTS (SELECT 1 FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND i.key ~ '^(email|phone):' AND strpos(i.key, lower($1)) > 0))
         AND ($2::text IS NULL OR $2 = ANY(p.tags)) AND ($4::text IS NULL OR $4 = ANY(coalesce(p.chosen, s.areas))) AND ($5::text IS NULL OR lower(p.company) = lower($5)) AND ($3 <> 'favourites' OR p.favourite)
-        AND ($3 <> 'talked' OR $1::text IS NOT NULL OR s.last_at IS NOT NULL OR EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[p.id] AND h.undone_at IS NULL))
+        AND ($3 <> 'talked' OR $1::text IS NOT NULL OR ((s.last_at IS NOT NULL OR EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[p.id] AND h.undone_at IS NULL)) AND (p.favourite OR NOT EXISTS (SELECT 1 FROM mine.about ab WHERE ab.person_id = p.id AND ab.verdict IN ('business', 'bot', 'group')))))
+        AND ($3 <> 'other' OR EXISTS (SELECT 1 FROM mine.about ab WHERE ab.person_id = p.id AND ab.verdict IN ('business', 'bot', 'group')))
       ORDER BY ${SORT[sort] || SORT.last} LIMIT 3000`, [text(q), text(tag), show, text(area), text(company)]);
     const companies = await db.q(`SELECT min(company) AS company, count(*) AS n FROM (SELECT coalesce(p.company, p.auto_company) AS company FROM mine.people p WHERE ${LIVE} AND NOT p.hidden) x WHERE company IS NOT NULL GROUP BY lower(company) HAVING count(*) > 1 ORDER BY 2 DESC, 1 LIMIT 60`);
     const tags = await db.q(`SELECT tag, count(*) AS n FROM mine.people p, unnest(p.tags) tag WHERE ${LIVE} GROUP BY 1 ORDER BY 1`);
@@ -152,16 +153,18 @@ export function makePeople(db, edits) {
       FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
     if (!p) throw bad('Nobody with that id.', 404);
     if (p.merged_into) return get(p.merged_into);
-    const [identities, notes, fields, relationships, history] = await Promise.all([
+    const [identities, notes, fields, relationships, history, [about], learnt] = await Promise.all([
       db.q("SELECT id, key, by_me FROM mine.identities WHERE person_id = $1 AND deleted_at IS NULL AND key !~ '^(card|who):' ORDER BY key", [id]),
       db.q('SELECT id, body, created_at, updated_at FROM mine.notes WHERE person_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC', [id]),
       db.q('SELECT id, label, value FROM mine.fields WHERE person_id = $1 AND deleted_at IS NULL ORDER BY id', [id]),
       db.q(`SELECT r.id, r.type, p.id AS other_id, ${NAME} AS name FROM mine.relationships r JOIN mine.people p ON p.id = CASE WHEN r.person_id = $1 THEN r.other_id ELSE r.person_id END
         WHERE $1 IN (r.person_id, r.other_id) AND r.deleted_at IS NULL AND ${LIVE} ORDER BY r.id`, [id]),
       edits.history({ person: id, limit: 20 }),
+      db.q('SELECT summary, verdict, reason, by_me FROM mine.about WHERE person_id = $1', [id]),
+      db.q('SELECT id, kind, text, day::text AS day, raw_id AS ref, kept FROM mine.learned WHERE person_id = $1 AND deleted_at IS NULL ORDER BY kept DESC, id DESC LIMIT 60', [id]),
     ]);
     const labels = await db.q("SELECT DISTINCT ON (key) key, name FROM life.links WHERE key = ANY($1) AND name IS NOT NULL ORDER BY key, at DESC", [identities.map((i) => i.key)]);
-    return { ...p, identities: identities.map((i) => ({ ...i, name: labels.find((l) => l.key === i.key)?.name || null })), notes, fields, relationships, history };
+    return { ...p, identities: identities.map((i) => ({ ...i, name: labels.find((l) => l.key === i.key)?.name || null })), notes, fields, relationships, history, about: about || null, learned: learnt };
   }
 
   /**
@@ -233,6 +236,13 @@ export function makePeople(db, edits) {
       for (const p of rows) { const had = t ? p.tags : p.areas, x = t || a, now = on ? [...new Set([...had, x])] : had.filter((y) => y !== x); if (now.length !== had.length || a) { w.about(p.id); await w.update('people', p.id, t ? { tags: now } : { areas: now }); } }
     });
   }
+  /** The owner's word on whether these are people. It beats the small model's, for good. */
+  async function real(ids, yes) {
+    const was = await db.q('SELECT person_id, verdict, by_me FROM mine.about WHERE person_id = ANY($1)', [ids]);
+    for (const id of ids) await db.q("INSERT INTO mine.about (person_id, verdict, by_me) VALUES ($1, $2, true) ON CONFLICT (person_id) DO UPDATE SET verdict = $2, by_me = true, updated_at = now()", [id, yes ? 'person' : 'business']);
+    return { id: null, was };
+  }
+  const learned = (id, keep) => edit(keep ? 'Kept something from messages' : 'Binned something from messages', async (w) => { const l = await owned(w, 'learned', id); w.about(l.person_id); return keep ? w.update('learned', id, { kept: true }) : w.remove('learned', id); });
   const add = async (name) => {
     if (!text(name)) throw bad('A name is needed.');
     return (await edit('Added', async (w) => { const id = await w.insert('people', { name: text(name), added_by_me: true, tags: [], favourite: false, hidden: false, is_me: false }); w.about(id); return id; })).result;
@@ -289,7 +299,7 @@ export function makePeople(db, edits) {
     const load = async (id) => { const [p] = await w.q(`SELECT p.*, ${NAME} AS shown FROM mine.people p WHERE p.id = $1 AND ${LIVE}`, [id]); if (!p) throw bad('Nobody with that id.', 404); return p; };
     const a = await load(keep), b = await load(other);
     w.about(keep, other);
-    for (const t of ['identities', 'notes', 'fields', 'guests']) for (const r of await w.q(`SELECT id FROM mine.${t} WHERE person_id = $1 AND deleted_at IS NULL`, [other])) await w.update(t, r.id, { person_id: keep });
+    for (const t of ['identities', 'notes', 'fields', 'guests', 'learned', 'insights']) for (const r of await w.q(`SELECT id FROM mine.${t} WHERE person_id = $1 AND deleted_at IS NULL`, [other])) await w.update(t, r.id, { person_id: keep });
     const rhythms = await w.q('SELECT id, person_id FROM mine.rhythms WHERE person_id IN ($1, $2) AND deleted_at IS NULL', [keep, other]), theirs = rhythms.find((r) => r.person_id === Number(other));
     if (theirs) await (rhythms.length > 1 ? w.remove('rhythms', theirs.id) : w.update('rhythms', theirs.id, { person_id: keep }));
     for (const r of await w.q('SELECT id, person_id, other_id FROM mine.relationships WHERE $1 IN (person_id, other_id) AND deleted_at IS NULL', [other])) {
@@ -313,5 +323,5 @@ export function makePeople(db, edits) {
 
   async function undo(id) { const r = await edits.undo(id); await stats(db.q, r.people); return r; }
 
-  return { match, areaNames, group, list, get, timeline, thread, chat, matches, change, add, addNote, changeNote, setField, relate, unrelate, addIdentity, moveIdentity, merge, decide, undo };
+  return { match, areaNames, group, real, learned, list, get, timeline, thread, chat, matches, change, add, addNote, changeNote, setField, relate, unrelate, addIdentity, moveIdentity, merge, decide, undo };
 }

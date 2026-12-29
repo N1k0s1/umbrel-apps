@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'node:test';
+import { makeEdits } from '../src/edits.js';
+import { makeInsights } from '../src/insights.js';
+import { makeMoney } from '../src/money.js';
+import { makePeople } from '../src/people.js';
+import { makeReplies } from '../src/replies.js';
+import { setup } from './helper.js';
+
+let t, edits, people, insights;
+const NOW = new Date('2026-12-15T00:00:00Z');
+beforeEach(async () => { t = await setup(); edits = makeEdits(t.db); people = makePeople(t.db, edits); insights = makeInsights(t.db, edits, { replies: makeReplies(t.db, edits), money: makeMoney(t.db, edits), now: () => NOW }); });
+afterEach(() => t.done());
+const titles = async () => (await insights.list()).insights.map((x) => x.title);
+
+test('birthdays, budgets and promises all show, and stay gone once dealt with, until undone', async () => {
+  const ann = await people.add('Ann Doe'); await people.change(ann, { birthday: '2008-12-17' });
+  await makeMoney(t.db, edits).budget({ category: 'Fun', amount: 10 });
+  const [r] = await t.db.q("INSERT INTO core.raw (source, account, kind, ext_id, payload, hash) VALUES ('bank', 'b', 'tx', 't1', '{}', 'x') RETURNING id"); await t.db.q("INSERT INTO life.money_tx (raw_id, account_id, at, amount, currency, merchant, category, source) VALUES ($1, 'a', '2026-12-02', -30, 'NZD', 'Cinema', 'Lifestyle', 'bank')", [r.id]);
+  await t.db.q("INSERT INTO mine.insights (key, kind, title, person_id, weight) VALUES ('loop|1', 'promise', 'Send Ann the photos', $1, 2)", [ann]);
+  assert.deepEqual((await titles()).sort(), ['Ann Doe turns 18', 'Fun is $20 over budget', 'Send Ann the photos']);
+  const all = (await insights.list()).insights, undo = [];
+  for (const x of all) undo.push((await insights.mark({ key: x.key, what: 'done' })).id);
+  assert.deepEqual(await titles(), []);
+  for (const id of undo) await edits.undo(id);
+  assert.equal((await titles()).length, 3);
+  await insights.mark({ key: all[0].key, what: 'snooze', until: '2999-01-01' });
+  assert.equal((await titles()).length, 2);
+  await assert.rejects(insights.mark({ key: 'nothing', what: 'done' }), /no longer there/);
+});
+
+test('what is not a person leaves the list, unless the owner says otherwise', async () => {
+  const shop = (await t.db.q("INSERT INTO mine.people (auto_name) VALUES ('Shop') RETURNING id"))[0].id; await t.db.q("INSERT INTO life.person_stats (person_id, last_at) VALUES ($1, now())", [shop]);
+  const names = async (show) => (await people.list({ show })).people.map((p) => p.name);
+  assert.deepEqual(await names('talked'), ['Shop']);
+  await t.db.q("INSERT INTO mine.about (person_id, verdict) VALUES ($1, 'business')", [shop]);
+  assert.deepEqual([await names('talked'), await names('other'), await names('all')], [[], ['Shop'], ['Shop']]);
+  await people.real([shop], true);
+  assert.deepEqual([await names('talked'), await names('other')], [['Shop'], []]);
+  assert.equal((await people.get(shop)).about.by_me, true);
+});

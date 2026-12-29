@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+/**
+ * Gives Life Store's reading jobs to a small Claude model, through Claude Code signed in on this machine.
+ * Life Store writes each job and checks each answer. This only carries them, and the model gets no tools, files or web.
+ *
+ *   ai.mjs                 do everything that is waiting, then stop
+ *   ai.mjs --max 20        at most 20 jobs
+ *   ai.mjs --only people   one kind: people, mail, meetings or texts
+ *
+ * Address and token: LIFE_URL and LIFE_TOKEN, or the files url and admin-token in ~/.config/life-store.
+ * LIFE_MODEL picks another model. LIFE_AT_ONCE says how many jobs run side by side (3).
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const saved = (f) => { try { return fs.readFileSync(path.join(os.homedir(), '.config/life-store', f), 'utf8').trim(); } catch { return ''; } };
+const url = (process.env.LIFE_URL || saved('url')).replace(/\/$/, ''), token = process.env.LIFE_TOKEN || saved('admin-token'), model = process.env.LIFE_MODEL || 'haiku', side = Number(process.env.LIFE_AT_ONCE || 3);
+if (!url || !token) { console.error('Set LIFE_URL and LIFE_TOKEN.'); process.exit(1); }
+const opt = (n) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
+const max = Number(opt('max') || 100_000), only = opt('only'), log = (...a) => console.log(new Date().toISOString(), ...a);
+
+async function api(p, body) {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(`${url}/api/${p}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) });
+      if (r.ok) return await r.json(); if (r.status < 500) return { error: `${r.status} ${(await r.text()).slice(0, 200)}` }; throw new Error(`the store said ${r.status}`);
+    } catch (e) { if (i >= 5) throw e; await new Promise((ok) => setTimeout(ok, 5000 * i)); }
+  }
+}
+/** One question, one answer in the shape asked for. The prompt goes in on stdin, so it never shows in a process list. */
+function read(job) {
+  return new Promise((ok, no) => {
+    const c = spawn('claude', ['-p', '--model', model, '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', '', '--output-format', 'json', '--system-prompt', job.system, '--json-schema', JSON.stringify(job.schema)], { cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '', err = ''; const timer = setTimeout(() => c.kill('SIGKILL'), 300_000);
+    c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; }); c.on('error', no);
+    c.on('close', () => { clearTimeout(timer); try { const r = JSON.parse(out); if (r.is_error || !r.structured_output) throw new Error(String(r.result || r.subtype || 'no answer').slice(0, 200)); ok({ result: r.structured_output, cost: r.total_cost_usd || 0 }); } catch (e) { no(new Error(out ? e.message : err.slice(0, 200) || 'no answer')); } });
+    c.stdin.end(job.prompt);
+  });
+}
+
+let given = 0, fine = 0, failed = 0, inRow = 0, cost = 0, limited = false;
+async function worker() {
+  while (given < max && !limited) {
+    given++; const job = await api('ai/next', { only }); if (job.error) throw new Error(job.error); if (!job.id) { given--; return; }
+    try { const { result, cost: c } = await read(job); cost += c; const r = await api('ai/done', { id: job.id, result }); if (r.error) throw new Error(r.error); fine++; inRow = 0; log(job.job, JSON.stringify(r)); }
+    catch (e) { failed++; log(job.job, 'failed:', e.message); await api('ai/done', { id: job.id, error: e.message }).catch(() => {}); if (/limit|overloaded|quota/i.test(e.message) || ++inRow >= 6) { limited = true; log('stopping: the model is not available, so the rest waits for next time'); } }
+  }
+}
+await Promise.all(Array.from({ length: side }, worker));
+log(`${fine} done, ${failed} failed, about US$${cost.toFixed(2)} at list price`);
+process.exit(limited ? 75 : 0);
