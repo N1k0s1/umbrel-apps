@@ -46,7 +46,7 @@ export async function createApp(config, deps = {}) {
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
   const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), moments = makeMoments(db, edits, people), money = makeMoney(db, edits), home = makeHome(db, { reminders, touch, moments });
-  const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
+  const scheduler = makeScheduler({ db, store, people, money, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
   const pending = new Map();
@@ -112,7 +112,7 @@ export async function createApp(config, deps = {}) {
     'POST /api/money/file': async (b) => done(await money.file({ ref: need(b.ref, 'ref'), category: b.category, always: b.always === true })),
     'POST /api/money/leave-out': async (b) => done(await money.leaveOut({ ref: need(b.ref, 'ref'), on: b.on !== false })),
     'POST /api/money/budget': async (b) => done(await money.budget({ category: b.category, amount: b.amount ?? null })),
-    'POST /api/money/account': async (b) => done(await money.account({ account: b.account, on: b.on === true })),
+    'POST /api/money/account': async (b) => done(await money.account({ account: b.account, on: b.on, kind: b.kind })),
     'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
     'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length, reminders: await reminders.due() }),

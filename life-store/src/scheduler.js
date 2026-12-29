@@ -5,7 +5,7 @@ import { AuthError } from './http.js';
 const DAY = 86_400_000;
 
 /** Runs each connection when it is due. One failing or slow source never holds up the others. */
-export function makeScheduler({ db, store, people, config, connectors = CONNECTORS }) {
+export function makeScheduler({ db, store, people, money, config, connectors = CONNECTORS }) {
   const running = new Map();
   let dirty = true, lastDays = 0, daysBusy = false, timer, stopped = false;
   const markDirty = () => { dirty = true; };
@@ -77,7 +77,7 @@ export function makeScheduler({ db, store, people, config, connectors = CONNECTO
     daysBusy = true;
     const was = dirty;
     dirty = false;
-    try { await store.refreshDays(); await people?.match(); lastDays = Date.now(); } catch (e) { dirty = was; console.error('days:', e.message); } finally { daysBusy = false; }
+    try { await store.refreshDays(); await people?.match(); await money?.keep(); lastDays = Date.now(); } catch (e) { dirty = was; console.error('days:', e.message); } finally { daysBusy = false; }
   }
 
   async function tick() {

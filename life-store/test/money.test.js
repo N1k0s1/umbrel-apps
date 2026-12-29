@@ -60,6 +60,22 @@ test('a payment or a whole account can be left out', async () => {
   assert.equal((await month()).spent, 80);
 });
 
+test('accounts are grouped by what they are, can be moved, and each day is kept', async () => {
+  await account('a1', 'Mine', 100); await account('s1', 'Shares', 540); await t.db.q("UPDATE life.money_accounts SET type = 'INVESTMENT' WHERE account_id = 's1'");
+  const kinds = async () => Object.fromEntries((await money.month()).accounts.map((a) => [a.name, a.kind]));
+  assert.deepEqual(await kinds(), { Mine: 'everyday', Shares: 'stocks' });
+  const { id } = await money.account({ account: 'a1', kind: 'savings' });
+  assert.deepEqual(await kinds(), { Mine: 'savings', Shares: 'stocks' });
+  await edits.undo(id);
+  assert.equal((await kinds()).Mine, 'everyday');
+  await money.keep(); await money.keep();
+  await t.db.q("INSERT INTO life.balance_days SELECT day - 40, account_id, balance - 40, currency FROM life.balance_days WHERE account_id = 's1'");
+  const m = await money.month();
+  assert.equal(m.accounts.find((a) => a.name === 'Shares').month_ago, 500);
+  assert.deepEqual(m.history.map((h) => h.total), [500, 640]);
+  await assert.rejects(money.account({ account: 'a1', kind: 'gold' }), /kind of account/);
+});
+
 test('budgets say what is left, and show before anything is spent', async () => {
   await tx('2026-12-02T00:00:00Z', -30, { category: 'Eats' });
   await money.budget({ category: 'Eating out', amount: 50 }); await money.budget({ category: 'fun', amount: '20' });
