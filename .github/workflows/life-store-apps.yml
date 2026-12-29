@@ -29,9 +29,36 @@ jobs:
           name: life-store-apps
           path: out/
           if-no-files-found: error
+  try:
+    # A simulated iPhone opens the app on a Life Store with made-up people in it.
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start a Life Store
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 LC_ALL=en_US.UTF-8
+          command -v node >/dev/null && node -v
+          brew list postgresql@17 >/dev/null 2>&1 || brew install -q postgresql@17
+          pg="$(brew --prefix postgresql@17)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/pg" -U life -A trust -E UTF8 --locale=C >/dev/null
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 55432 -c unix_socket_directories=''" -l "$RUNNER_TEMP/pg.log" -w start
+          (cd life-store && npm ci --silent)
+          TEST_DATABASE_URL=postgres://life:x@127.0.0.1:55432/postgres nohup node apps/ios/try/server.mjs > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:18099/health >/dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - name: Tap through the app
+        run: bash apps/ios/try/run.sh pictures
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: iphone-pictures
+          path: pictures/
   release:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, try]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

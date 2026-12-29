@@ -81,7 +81,8 @@ import WebKit
   }
   private func draw() {
     guard let b = item.button else { return }
-    let n = trouble == nil ? (counts.map { $0.replies + $0.reminders } ?? 0) : 0
+    // The same number as the page shows. Email waiting for a reply is in the menu.
+    let n = trouble == nil ? (counts?.reminders ?? 0) : 0
     b.image = NSImage(systemSymbolName: trouble == nil && !stopped.isEmpty ? "exclamationmark.triangle" : "text.alignleft", accessibilityDescription: "Life Store")
     b.imagePosition = .imageLeading; b.title = n > 0 ? "\(n)" : ""; b.appearsDisabled = trouble != nil
     b.toolTip = trouble == nil ? "Life Store" : "Life Store: \(says(trouble!))"

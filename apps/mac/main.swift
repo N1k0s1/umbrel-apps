@@ -10,7 +10,7 @@ let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathCompon
 func setting(_ name: String) -> String? { try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) }
 
 @MainActor final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
-  static let places = [("Home", "/"), ("People", "/people"), ("Needs Reply", "/replies"), ("Reminders", "/reminders"), ("Money", "/money"), ("Journal", "/journal"), ("Knowledge", "/knowledge")]
+  static let places = [("Home", "/"), ("Ask", "/ask"), ("People", "/people"), ("Reminders", "/reminders"), ("Needs Reply", "/replies"), ("Money", "/money"), ("Journal", "/journal"), ("Notes", "/knowledge")]
   static let dusk = NSColor(srgbRed: 0x17 / 255, green: 0x0d / 255, blue: 0x1c / 255, alpha: 1)
 
   var page: Page!, window: NSWindow!, waiting: Waiting!, finder: FindBar!
@@ -108,6 +108,8 @@ func setting(_ name: String) -> String? { try? String(contentsOf: folder.appendi
   @objc func forward() { page.web.goForward() }
   @objc func reload() { page.reload() }
   @objc func go(_ item: NSMenuItem) { show(); page.go(item.representedObject as! String) }
+  /// The page has a box for this, which opens on the same keys.
+  @objc func anything() { show(); page.web.evaluateJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }))") }
   @objc func bigger() { zoom(page.web.pageZoom + 0.1) }
   @objc func smaller() { zoom(page.web.pageZoom - 0.1) }
   @objc func actual() { zoom(1) }
@@ -134,7 +136,7 @@ func setting(_ name: String) -> String? { try? String(contentsOf: folder.appendi
     menu("Edit", [item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "Z"), line(), item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(NSText.selectAll(_:)), "a"), line(),
       item("Find in Page", #selector(find), "f"), item("Find Next", #selector(findNext), "g"), item("Find Previous", #selector(findPrevious), "G")])
     menu("View", [item("Reload", #selector(reload), "r"), line(), item("Actual Size", #selector(actual), "0"), item("Zoom In", #selector(bigger), "+"), item("Zoom Out", #selector(smaller), "-"), line(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
-    menu("Go", [item("Back", #selector(back), "["), item("Forward", #selector(forward), "]"), line()] + Self.places.enumerated().map { item($1.0, #selector(go), "\($0 + 1)", path: $1.1) } + [line(), item("Search", #selector(go), "k", path: "/search"), item("Ask", #selector(go), "j", path: "/ask")])
+    menu("Go", [item("Back", #selector(back), "["), item("Forward", #selector(forward), "]"), line()] + Self.places.enumerated().map { item($1.0, #selector(go), "\($0 + 1)", path: $1.1) } + [line(), item("Go to Anything", #selector(anything), "k"), item("Search", #selector(go), "F", path: "/search")])
     menu("Window", [item("Close", #selector(NSWindow.performClose(_:)), "w"), item("Minimise", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:)))])
     return bar
   }

@@ -1,0 +1,15 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 77; objects = {
+B00000000000000000000001 = { isa = PBXProject; attributes = { LastUpgradeCheck = 2600; }; buildConfigurationList = B00000000000000000000010; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = B00000000000000000000002; productRefGroup = B00000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (B00000000000000000000004); };
+B00000000000000000000002 = { isa = PBXGroup; children = (B00000000000000000000005, B00000000000000000000003); sourceTree = "<group>"; };
+B00000000000000000000003 = { isa = PBXGroup; children = (B00000000000000000000007); name = Products; sourceTree = "<group>"; };
+B00000000000000000000005 = { isa = PBXFileSystemSynchronizedRootGroup; path = Taps; sourceTree = "<group>"; };
+B00000000000000000000007 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Taps.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+B00000000000000000000004 = { isa = PBXNativeTarget; buildConfigurationList = B00000000000000000000020; buildPhases = (B00000000000000000000030, B00000000000000000000031); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (B00000000000000000000005); name = Taps; productName = Taps; productReference = B00000000000000000000007; productType = "com.apple.product-type.bundle.ui-testing"; };
+B00000000000000000000030 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+B00000000000000000000031 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+B00000000000000000000010 = { isa = XCConfigurationList; buildConfigurations = (B00000000000000000000011); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+B00000000000000000000011 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; ONLY_ACTIVE_ARCH = YES; }; };
+B00000000000000000000020 = { isa = XCConfigurationList; buildConfigurations = (B00000000000000000000021); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+B00000000000000000000021 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = store.life.taps; PRODUCT_NAME = Taps; TARGETED_DEVICE_FAMILY = 1; CODE_SIGN_IDENTITY = "-"; }; };
+}; rootObject = B00000000000000000000001; }
