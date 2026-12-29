@@ -143,17 +143,18 @@ export function makePeople(db, edits) {
   }
 
   async function list({ q, sort = 'last', tag, area, company, show = 'talked' } = {}) {
-    const rows = await db.q(`SELECT * FROM (SELECT p.id, ${NAME} AS name, coalesce(p.company, p.auto_company) AS company, coalesce(p.birthday, life.birthday(p.auto_birthday)) AS birthday, p.tags, p.favourite, p.created_at, p.areas AS chosen,
+    const [rows, companies, tags, names, waiting] = await Promise.all([db.q(`SELECT * FROM (SELECT p.id, ${NAME} AS name, coalesce(p.company, p.auto_company) AS company, coalesce(p.birthday, life.birthday(p.auto_birthday)) AS birthday, p.tags, p.favourite, p.created_at, p.areas AS chosen,
           (SELECT substr(min(key), 7) FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND key LIKE 'email:%') AS email, (SELECT substr(min(key), 7) FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND key LIKE 'phone:%') AS phone FROM mine.people p
         WHERE ${LIVE} AND (p.hidden OR p.is_me) = ($3 = 'hidden')) p LEFT JOIN life.person_stats s ON s.person_id = p.id
       WHERE ($1::text IS NULL OR strpos(lower(p.name), lower($1)) > 0 OR strpos(lower(coalesce(p.company, '')), lower($1)) > 0 OR EXISTS (SELECT 1 FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND i.key ~ '^(email|phone):' AND strpos(i.key, lower($1)) > 0))
         AND ($2::text IS NULL OR $2 = ANY(p.tags)) AND ($4::text IS NULL OR $4 = ANY(coalesce(p.chosen, s.areas))) AND ($5::text IS NULL OR lower(p.company) = lower($5)) AND ($3 <> 'favourites' OR p.favourite)
         AND ($3 <> 'talked' OR $1::text IS NOT NULL OR ((s.last_at IS NOT NULL OR EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[p.id] AND h.undone_at IS NULL)) AND (p.favourite OR NOT EXISTS (SELECT 1 FROM mine.about ab WHERE ab.person_id = p.id AND (ab.verdict IN ('bot', 'group') OR (ab.verdict = 'business' AND (ab.by_me OR (coalesce(s.calls, 0) = 0 AND coalesce(s.messages, 0) < 10))))))))
         AND ($3 <> 'other' OR EXISTS (SELECT 1 FROM mine.about ab WHERE ab.person_id = p.id AND (ab.verdict IN ('bot', 'group') OR (ab.verdict = 'business' AND (ab.by_me OR (coalesce(s.calls, 0) = 0 AND coalesce(s.messages, 0) < 10))))))
-      ORDER BY ${SORT[sort] || SORT.last} LIMIT 3000`, [text(q), text(tag), show, text(area), text(company)]);
-    const companies = await db.q(`SELECT min(company) AS company, count(*) AS n FROM (SELECT coalesce(p.company, p.auto_company) AS company FROM mine.people p WHERE ${LIVE} AND NOT p.hidden) x WHERE company IS NOT NULL GROUP BY lower(company) HAVING count(*) > 1 ORDER BY 2 DESC, 1 LIMIT 60`);
-    const tags = await db.q(`SELECT tag, count(*) AS n FROM mine.people p, unnest(p.tags) tag WHERE ${LIVE} GROUP BY 1 ORDER BY 1`);
-    return { people: rows.map(({ person_id, chosen, areas, ...r }) => ({ ...r, areas: chosen || areas || [], guessed: !chosen })), tags, companies, areas: await areaNames(), waiting: (await matches()).length };
+      ORDER BY ${SORT[sort] || SORT.last} LIMIT 3000`, [text(q), text(tag), show, text(area), text(company)]),
+      db.q(`SELECT min(company) AS company, count(*) AS n FROM (SELECT coalesce(p.company, p.auto_company) AS company FROM mine.people p WHERE ${LIVE} AND NOT p.hidden) x WHERE company IS NOT NULL GROUP BY lower(company) HAVING count(*) > 1 ORDER BY 2 DESC, 1 LIMIT 60`),
+      db.q(`SELECT tag, count(*) AS n FROM mine.people p, unnest(p.tags) tag WHERE ${LIVE} GROUP BY 1 ORDER BY 1`),
+      areaNames(), self.matches()]);
+    return { people: rows.map(({ person_id, chosen, areas, ...r }) => ({ ...r, areas: chosen || areas || [], guessed: !chosen })), tags, companies, areas: names, waiting: waiting.length };
   }
 
   async function get(id) {
@@ -333,5 +334,6 @@ export function makePeople(db, edits) {
 
   async function undo(id) { const r = await edits.undo(id); await stats(db.q, r.people); return r; }
 
-  return { match, areaNames, group, real, learned, list, get, timeline, thread, chat, matches, change, add, addNote, changeNote, setField, relate, unrelate, addIdentity, moveIdentity, merge, decide, undo };
+  const self = { match, areaNames, group, real, learned, list, get, timeline, thread, chat, matches, change, add, addNote, changeNote, setField, relate, unrelate, addIdentity, moveIdentity, merge, decide, undo };
+  return self;
 }

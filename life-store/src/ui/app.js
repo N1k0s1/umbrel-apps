@@ -15,7 +15,7 @@ import { touchPage } from './touch.js';
 export const go = (path, replace) => { history[replace ? 'replaceState' : 'pushState'](null, '', path); return route(); };
 
 document.addEventListener('click', (ev) => {
-  const a = ev.target.closest('a'); if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || a.target || a.origin !== location.origin || 'full' in a.dataset || a.hash) return;
+  const a = ev.target.closest('a'); if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || a.target || a.origin !== location.origin || 'full' in a.dataset || a.hasAttribute('download') || /^\/(api|settings)\b/.test(a.pathname) || a.hash) return;
   ev.preventDefault(); go(a.pathname + a.search);
 });
 

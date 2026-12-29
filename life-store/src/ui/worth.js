@@ -19,6 +19,6 @@ function row(x, today, again) {
 export function worthList(first, shown = 6) {
   const ul = el('ul', { className: 'worth-list' }); let data = first, most = shown;
   const again = async () => { data = await api('insights'); draw(); };
-  const draw = () => ul.replaceChildren(...data.insights.slice(0, most).map((x) => row(x, data.today, again)), data.insights.length > most ? el('li', { className: 'more-row' }, el('button', { className: 'plain', textContent: `Show ${data.insights.length - most} more`, onclick: () => { most = 200; draw(); } })) : '', data.insights.length ? '' : el('li', { className: 'empty', textContent: 'Nothing needs you right now. New things appear here by themselves.' }));
+  const draw = () => ul.replaceChildren(...data.insights.slice(0, most).map((x) => row(x, data.today, again)), data.insights.length > most ? el('li', { className: 'more-row' }, el('button', { className: 'plain', textContent: `Show ${Math.min(10, data.insights.length - most)} more`, onclick: () => { most += 10; draw(); } })) : '', data.insights.length ? '' : el('li', { className: 'empty', textContent: 'Nothing needs you right now. New things appear here by themselves.' }));
   draw(); return ul;
 }

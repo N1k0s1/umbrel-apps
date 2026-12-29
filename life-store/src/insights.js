@@ -3,6 +3,18 @@ import { owedBy } from './features/ledger.js';
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const DAY = 86_400_000;
 
+const SMALL = new Set('a an the to of for and or in on at by with your you his her their its as is are be it that this from before after about'.split(' '));
+const words = (s) => new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((w) => !SMALL.has(w)) || []);
+/** The same promise is often read out of two chats in slightly different words. The first one stays and answers for the rest. */
+function once(list) {
+  const kept = [];
+  for (const x of list) {
+    const w = words(x.title), twin = ['promise', 'waiting', 'mail'].includes(x.kind) && w.size > 3 && kept.find((k) => { if (k.x.kind !== x.kind || k.w.size < 4) return false; const both = [...w].filter((v) => k.w.has(v)).length; return both / Math.min(w.size, k.w.size) >= 0.7 && both / Math.max(w.size, k.w.size) >= 0.5; });
+    if (twin) (twin.x.also ||= []).push(x.key); else kept.push({ x, w });
+  }
+  return kept.map((k) => k.x);
+}
+
 /**
  * Things worth doing, from everything already collected. Some were found by the small model (mine.insights), the rest are worked out here each time.
  * One that is dealt with is remembered by its key, so it does not come back until there is something new to say.
@@ -56,18 +68,19 @@ export function makeInsights(db, edits, { replies, money, now = () => new Date()
     const all = parts.flat(), dealt = new Set((await db.q("SELECT key FROM mine.insights WHERE key = ANY($1) AND deleted_at IS NULL AND (status <> 'new' OR until > $2)", [all.map((x) => x.key), now()])).map((r) => r.key));
     const soon = (x) => (x.due ? (Date.parse(x.due) - Date.parse(today)) / DAY : 99), score = (x) => x.weight * 10 + (soon(x) < -9 ? -6 : soon(x) < 0 ? 12 : soon(x) <= 2 ? 15 : soon(x) <= 7 ? 6 : 0) + (x.kind === 'text' ? 4 : 0) - Math.min(20, x.at ? (now() - x.at) / DAY / (x.kind === 'promise' || x.kind === 'waiting' ? 1.5 : 3) : 0);
     // A promise nobody has mentioned for weeks, with no date still to come, has usually been dealt with or dropped.
-    const stale = (x) => ['promise', 'waiting'].includes(x.kind) && x.at && now() - x.at > 21 * DAY && soon(x) > 60 || soon(x) < -21;
-    return { today, insights: all.filter((x) => !dealt.has(x.key) && !stale(x)).map(({ person_id, name, ...x }) => ({ ...x, person: person_id ? { id: person_id, name } : null, score: Math.round(score(x)) })).sort((a, b) => b.score - a.score || (a.title < b.title ? -1 : 1)) };
+    const stale = (x) => ['promise', 'waiting'].includes(x.kind) && x.at && now() - x.at > 21 * DAY && soon(x) > 60 || soon(x) < (['promise', 'waiting'].includes(x.kind) ? -14 : -21);
+    const sorted = all.filter((x) => !dealt.has(x.key) && !stale(x)).map(({ person_id, name, ...x }) => ({ ...x, person: person_id ? { id: person_id, name } : null, score: Math.round(score(x)) })).sort((a, b) => b.score - a.score || (a.title < b.title ? -1 : 1));
+    return { today, insights: once(sorted).slice(0, 30) };
   }
 
   /** what: done, gone (not useful) or snooze with until. */
   async function mark({ key, what, until }) {
     if (!['done', 'gone', 'snooze'].includes(what)) throw bad('what must be done, gone or snooze.'); if (what === 'snooze' && !(Date.parse(until) > Date.now())) throw bad('Snooze until a time later than now.');
     const values = what === 'snooze' ? { until: new Date(until).toISOString() } : { status: what };
-    const x = (await list()).insights.find((i) => i.key === key); if (!x) throw bad('That is no longer there.', 404);
+    const x = (await list()).insights.find((i) => i.key === key || i.also?.includes(key)); if (!x) throw bad('That is no longer there.', 404);
     return edits.edit(what === 'done' ? `Done: ${x.title}` : what === 'gone' ? `Not useful: ${x.title}` : `Later: ${x.title}`, async (w) => {
-      if (x.person) w.about(x.person.id); const [have] = await w.q('SELECT id FROM mine.insights WHERE key = $1', [key]);
-      return have ? w.update('insights', have.id, { ...values, deleted_at: null }) : w.insert('insights', { key, kind: x.kind, title: x.title, person_id: x.person?.id ?? null, weight: x.weight, status: 'new', ...values });
+      if (x.person) w.about(x.person.id);
+      for (const k of [x.key, ...(x.also || [])]) { const [have] = await w.q('SELECT id FROM mine.insights WHERE key = $1', [k]); await (have ? w.update('insights', have.id, { ...values, deleted_at: null }) : w.insert('insights', { key: k, kind: x.kind, title: x.title, person_id: x.person?.id ?? null, weight: x.weight, status: 'new', ...values })); }
     });
   }
   return { list, mark };

@@ -55,8 +55,8 @@ export async function createApp(config, deps = {}) {
   const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), moments = makeMoments(db, edits, people), money = makeMoney(db, edits), home = makeHome(db, { reminders, touch, moments }), ai = makeAi(db, { replies }), insights = makeInsights(db, edits, { replies, money });
   const scheduler = makeScheduler({ db, store, people, money, config, connectors: deps.connectors });
   /** The slow lists every page asks for, kept for a minute or until the owner changes something. */
-  const kept = new Map(), remember = (thing, name, ms = 60_000) => { const real = thing[name]; thing[name] = (...args) => { const key = `${name}|${JSON.stringify(args)}`, had = kept.get(key); if (args[0]?.now) return real(...args); if (had && had.at === edits.changes() && Date.now() - had.since < ms) return had.answer; const answer = real(...args); kept.set(key, { at: edits.changes(), since: Date.now(), answer }); answer.catch(() => kept.delete(key)); if (kept.size > 300) kept.delete(kept.keys().next().value); return answer; }; };
-  if (config.scheduler) { remember(replies, 'list'); remember(people, 'matches'); }
+  const kept = new Map(), remember = (thing, name, ms = 60_000) => { const real = thing[name]; thing[name] = (...args) => { const key = `${name}|${JSON.stringify(args)}`, had = kept.get(key); if (args[0]?.now || args[0]?.q) return real(...args); if (had && had.at === edits.changes() && Date.now() - had.since < ms) return had.answer; const answer = real(...args); kept.set(key, { at: edits.changes(), since: Date.now(), answer }); answer.catch(() => kept.delete(key)); if (kept.size > 300) kept.delete(kept.keys().next().value); return answer; }; };
+  if (config.scheduler) { remember(replies, 'list'); remember(people, 'matches'); remember(people, 'list'); }
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
   const pending = new Map();
@@ -299,6 +299,7 @@ export async function createApp(config, deps = {}) {
         if (req.method === 'POST' && !/^application\/json/.test(req.headers['content-type'] || '')) throw bad('Send JSON.', 415);
         if (key === 'POST /api/login') { const b = await readJson(req, 10_000); return send(200, { ok: true }, { 'set-cookie': auth.login(b.password) }); }
         if (!auth.hasCookie(req) && !await auth.token(req, ['admin'])) throw bad('Sign in first.', 401);
+        const fresh = auth.renewed(req); if (fresh) res.setHeader('set-cookie', fresh);
         if (raw[key]) return await raw[key](req, res, url);
         if (!api[key]) throw bad('Not found.', 404);
         return send(200, await api[key](req.method === 'POST' ? await readJson(req, 1024 * 1024) : {}, url));

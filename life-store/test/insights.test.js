@@ -40,3 +40,12 @@ test('what is not a person leaves the list, unless the owner says otherwise', as
   assert.deepEqual([await names('talked'), await names('other')], [['Shop'], []]);
   assert.equal((await people.get(shop)).about.by_me, true);
 });
+
+test('a promise read out of two chats shows once, and dealing with it deals with both', async () => {
+  const add = (key, title) => t.db.q("INSERT INTO mine.insights (key, kind, title, weight) VALUES ($1, 'promise', $2, 2)", [key, title]);
+  await add('loop|1', 'Block monthly planning sessions on the club calendar for the last Sunday'); await add('loop|2', 'Block monthly planning sessions on the club calendar for the last Sunday of each month'); await add('loop|3', 'Book the boat for the last Sunday of the month');
+  const [first] = (await insights.list()).insights.filter((x) => x.also); assert.equal((await titles()).length, 2); assert.equal(first.also.length, 1);
+  const { id } = await insights.mark({ key: first.key, what: 'done' });
+  assert.deepEqual(await titles(), ['Book the boat for the last Sunday of the month']);
+  await edits.undo(id); assert.equal((await titles()).length, 2);
+});

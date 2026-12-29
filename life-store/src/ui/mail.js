@@ -1,6 +1,6 @@
 import { counts } from './app.js';
 import { $, api, appName, ask, cancel, dayText, el, face, fullDay, guard, icon, marked, plural, say, shortDate, shortDay, timeText, toClipboard } from './core.js';
-import { areas, personRow } from './people.js';
+import { areaName, areas, personRow, setAreas } from './people.js';
 import { remindEmail } from './reminders.js';
 
 export function entry(e) {
@@ -67,11 +67,11 @@ export function waitingRow(w, changed) {
 export async function repliesPage() {
   const box = el('div'); let area = localStorage.area || '';
   const draw = async () => {
-    const { threads, areas } = await api('replies'), show = threads.filter((x) => !area || x.area === area), title = (a) => a.replace(/^./, (c) => c.toUpperCase());
+    const [{ threads, areas }, names] = await Promise.all([api('replies'), api('areas')]), show = threads.filter((x) => !area || x.area === area); setAreas(names);
     const group = (name, rows) => rows.length ? [el('h2', { textContent: `${name} (${rows.length})` }), el('div', { className: 'panel' }, rows.map((w) => waitingRow(w, draw)))] : [];
     const folded = (name, rows) => rows.length ? [el('details', { className: 'folded' }, el('summary', { textContent: `${name} (${rows.length})` }), el('div', { className: 'panel' }, rows.map((w) => waitingRow(w, draw))))] : [];
     if (area && !areas.includes(area)) area = '';
-    box.replaceChildren(areas.length > 1 ? el('div', { className: 'tabs', role: 'tablist' }, ['', ...areas].map((a) => el('button', { role: 'tab', 'aria-selected': String(a === area), textContent: a ? title(a) : 'All', onclick: guard(async () => { area = localStorage.area = a; await draw(); }) }))) : '', ...group('Wants something from you', show.filter((x) => x.needs).sort((a, b) => b.weight - a.weight || new Date(b.at) - new Date(a.at))), ...group('Read, not answered', show.filter((x) => x.needs === null && !x.unread)), ...group('Not read yet', show.filter((x) => x.needs === null && x.unread)), ...folded('Probably nothing to do', show.filter((x) => x.needs === false)), show.length ? '' : el('div', { className: 'panel empty', textContent: 'Nobody is waiting on you.' }));
+    box.replaceChildren(areas.length > 1 ? el('div', { className: 'tabs', role: 'tablist' }, ['', ...areas].map((a) => el('button', { role: 'tab', 'aria-selected': String(a === area), textContent: a ? areaName(a) : 'All', onclick: guard(async () => { area = localStorage.area = a; await draw(); }) }))) : '', ...group('Wants something from you', show.filter((x) => x.needs).sort((a, b) => b.weight - a.weight || new Date(b.at) - new Date(a.at))), ...group('Read, not answered', show.filter((x) => x.needs === null && !x.unread)), ...group('Not read yet', show.filter((x) => x.needs === null && x.unread)), ...folded('Probably nothing to do', show.filter((x) => x.needs === false)), show.length ? '' : el('div', { className: 'panel empty', textContent: 'Nobody is waiting on you.' }));
   };
   await draw(); document.title = 'Needs reply, Life Store';
   return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Needs reply' }), el('p', { className: 'soft', textContent: 'The last 60 days of email from people you know, where they wrote last.' }))), box];
