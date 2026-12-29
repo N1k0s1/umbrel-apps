@@ -12,16 +12,17 @@ const COLUMNS = {
   app_usage: 'raw_id bigint, app text, at timestamptz, end_at timestamptz, seconds float8, device text, method text',
   plays: 'raw_id bigint, at timestamptz, track text, artist text, album text, seconds float8, url text, source text',
   coding: 'raw_id bigint, day date, project text, seconds float8, source text',
+  links: 'raw_id bigint, key text, name text, at timestamptz, kind text, source text, mine boolean, few boolean, sender boolean',
   school: 'raw_id bigint, type text, day date, subject text, title text, result text, credits numeric, meta jsonb',
 };
 export const TABLES = Object.keys(COLUMNS);
 
-async function insertRows(c, raws) {
+async function insertRows(c, raws, only = TABLES) {
   const byTable = {};
   for (const raw of raws) {
     let rows = [];
     try { rows = normalise(raw); } catch (e) { console.error(`normalise ${raw.source}/${raw.kind} ${raw.id}: ${e.message}`); }
-    for (const [t, row] of rows) (byTable[t] ||= []).push(row);
+    for (const [t, row] of rows) if (only.includes(t)) (byTable[t] ||= []).push(row);
   }
   for (const [t, rows] of Object.entries(byTable)) {
     const names = COLUMNS[t].split(', ').map((x) => x.split(' ')[0]).join(', ');
@@ -81,6 +82,23 @@ export function makeStore(db) {
     return n;
   }
 
+  /** Links came later than the rest, so work them out once for what is already stored. Picks up where it stopped. */
+  async function fillLinks() {
+    const get = async () => (await db.q("SELECT value FROM core.settings WHERE key = 'links_filled_to'"))[0]?.value ?? 0;
+    for (let last = await get(); last !== 'done';) {
+      const c = await db.pool.connect();
+      try {
+        await c.query('BEGIN');
+        const { rows } = await c.query("SELECT id, source, account, kind, area, payload FROM core.raw WHERE id > $1 AND kind IN ('email','message','call','event','meeting') ORDER BY id LIMIT 1000 FOR SHARE", [last]);
+        await c.query('DELETE FROM life.links WHERE raw_id = ANY($1)', [rows.map((r) => r.id)]);
+        await insertRows(c, rows, ['links']);
+        last = rows.length ? rows.at(-1).id : 'done';
+        await c.query("INSERT INTO core.settings VALUES ('links_filled_to', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(last)]);
+        await c.query('COMMIT');
+      } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+    }
+  }
+
   async function removeAll(source, account) {
     const r = await db.pool.query('DELETE FROM core.raw WHERE source = $1 AND ($2::text IS NULL OR account = $2)', [source, account ?? null]);
     await db.pool.query('DELETE FROM core.feeds WHERE source = $1 AND ($2::text IS NULL OR account = $2)', [source, account ?? null]);
@@ -110,7 +128,7 @@ export function makeStore(db) {
       [source, account || '', live, everyMin || 60, ok, ok ? null : cleanText(error, 500), notice || null]);
   }
 
-  return { putRecords, rebuild, removeAll, refreshDays, feedResult };
+  return { putRecords, rebuild, fillLinks, removeAll, refreshDays, feedResult };
 }
 
 /*

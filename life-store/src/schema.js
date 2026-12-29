@@ -151,4 +151,25 @@ CREATE TABLE mine.history (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), label text NOT NULL, people bigint[] NOT NULL DEFAULT '{}', changes jsonb NOT NULL, undone_at timestamptz);
 CREATE INDEX ON mine.history USING gin (people);
 `,
+  `
+CREATE TABLE life.links (
+  raw_id bigint NOT NULL REFERENCES core.raw ON DELETE CASCADE, key text NOT NULL, name text, at timestamptz, kind text NOT NULL, source text NOT NULL,
+  mine boolean NOT NULL DEFAULT false, few boolean NOT NULL DEFAULT false, sender boolean NOT NULL DEFAULT false);
+CREATE INDEX ON life.links (raw_id);
+CREATE INDEX ON life.links (key, at);
+CREATE INDEX ON life.items ((meta->>'chat_id'), at) WHERE kind = 'message';
+CREATE INDEX ON life.items ((meta->>'thread')) WHERE kind = 'email';
+CREATE TABLE life.person_stats (
+  person_id bigint PRIMARY KEY, last_at timestamptz, last_source text, messages int NOT NULL DEFAULT 0, emails int NOT NULL DEFAULT 0, calls int NOT NULL DEFAULT 0, meetings int NOT NULL DEFAULT 0, recent int NOT NULL DEFAULT 0);
+CREATE VIEW life.people AS
+  SELECT p.id, coalesce(p.name, p.auto_name) AS name, coalesce(p.birthday, p.auto_birthday::text) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite,
+    s.last_at, s.last_source, coalesce(s.messages, 0) AS messages, coalesce(s.emails, 0) AS emails, coalesce(s.calls, 0) AS calls, coalesce(s.meetings, 0) AS meetings, coalesce(s.recent, 0) AS last_90_days
+  FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.deleted_at IS NULL AND p.merged_into IS NULL AND NOT p.is_me AND NOT p.hidden;
+CREATE VIEW life.person_items AS
+  SELECT DISTINCT i.person_id, l.raw_id, l.kind, l.source, l.at FROM mine.identities i JOIN life.links l USING (key) WHERE i.deleted_at IS NULL AND i.person_id IS NOT NULL;
+CREATE VIEW life.person_notes AS
+  SELECT person_id, 'note' AS label, body AS value, created_at FROM mine.notes WHERE deleted_at IS NULL
+  UNION ALL SELECT person_id, label, value, created_at FROM mine.fields WHERE deleted_at IS NULL
+  UNION ALL SELECT r.person_id, r.type, o.name, r.created_at FROM mine.relationships r JOIN life.people o ON o.id = r.other_id WHERE r.deleted_at IS NULL;
+`,
 ];

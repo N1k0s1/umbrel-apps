@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { setPhonePrefix } from './keys.js';
 import { MIGRATIONS } from './schema.js';
 import { setZones, sleep } from './util.js';
 
@@ -16,6 +17,7 @@ export async function openDb(config) {
     try { await pool.query('SELECT 1'); break; } catch (e) { if (i >= 60 || e.code === '28P01') throw e; if (i % 10 === 0) console.log(`waiting for the database: ${e.message}`); await sleep(2000); }
   }
   await migrate(pool, config);
+  setPhonePrefix(config.phonePrefix);
   setZones((await pool.query('SELECT from_ts, tz FROM core.timezones')).rows);
   const reader = new pg.Pool({ ...where, user: config.readerRole, password: config.readerPassword, max: 4 });
   reader.on('error', (e) => console.error('reader:', e.message));

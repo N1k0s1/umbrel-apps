@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { prefixFor } from './keys.js';
 
 const env = process.env;
 
@@ -17,6 +18,7 @@ export function loadConfig(e = env) {
     readerPassword: derive('reader'),
     readerRole: e.READER_ROLE || 'life_reader',
     timezone: e.LIFE_TZ || e.TZ || 'UTC',
+    phonePrefix: e.PHONE_PREFIX || prefixFor(e.LIFE_TZ || e.TZ || ''), // for numbers saved without a country code
     scheduler: e.SCHEDULER !== 'off',
   };
 }

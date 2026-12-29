@@ -2,11 +2,25 @@
  * Raw record in, clean rows out. Every function here is pure, so the clean tables can
  * always be rebuilt from core.raw. A row is [table, columns]. Return [] to store nothing.
  */
+import { chatKey, emailKeys, whoKey } from './keys.js';
 import { cleanText, htmlToText, iso, num, toDate } from './util.js';
 
 const item = (kind, o) => ['items', { kind, ...o }];
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return null; } };
 const people = (...xs) => [...new Set(xs.flat(3).filter(Boolean).map(String))].join(', ') || null;
+
+/**
+ * Who a record is with, by address or number.
+ * More than ten people is an announcement, so only the sender counts.
+ */
+const link = (kind, at, key, o = {}) => ['links', { kind, at, key, name: o.name ?? null, mine: !!o.mine, few: !!o.few, sender: !!o.sender }];
+function emailLinks(p, at) {
+  const from = emailKeys(p.from), to = emailKeys(p.to), all = [...to, ...emailKeys(p.cc)];
+  const seen = new Set(from.map((x) => x.key));
+  const rest = all.length > 10 ? [] : all.filter((x) => !seen.has(x.key) && seen.add(x.key));
+  return [...from.map((x) => link('email', at, x.key, { name: x.name, mine: p.sent, sender: true })), ...rest.map((x) => link('email', at, x.key, { name: x.name, mine: p.sent, few: all.length <= 5 }))];
+}
+const guestLinks = (kind, at, guests) => (guests.length > 10 ? [] : guests.flatMap((g) => emailKeys(g.email).map((x) => link(kind, at, x.key, { name: g.displayName || g.name }))));
 
 /* ---------- text ---------- */
 
@@ -17,6 +31,7 @@ function email(p) {
     meta: { from: p.from, to: p.to, sent: !!p.sent, thread: p.thread, labels: p.labels, attachments: p.attachments },
   })];
   const receipt = at && uberReceipt(p);
+  rows.push(...emailLinks(p, at));
   if (receipt) rows.push(['receipts', { vendor: 'Uber', at, title: p.subject, ...receipt }]);
   return rows;
 }
@@ -41,7 +56,7 @@ function googleEvent(p) {
     body: [p.location, htmlToText(p.description)].filter(Boolean).join('\n') || null,
     people: people(p.organizer?.displayName || p.organizer?.email, (p.attendees || []).map((a) => a.displayName || a.email)),
     url: p.htmlLink, meta: { calendar: p.calendar, all_day: allDay, rsvp: me?.responseStatus, people: (p.attendees || []).length },
-  })];
+  }), ...guestLinks('event', iso(p.start?.dateTime || p.start?.date), (p.attendees || []).filter((a) => !a.self && !a.resource))];
 }
 
 const icsEvent = (p) => (p.status === 'CANCELLED' ? [] : [item('event', {
@@ -49,10 +64,10 @@ const icsEvent = (p) => (p.status === 'CANCELLED' ? [] : [item('event', {
   meta: { calendar: p.calendar, all_day: !!p.allDay },
 })]);
 
-const message = (p) => (p.text || p.attachment ? [item('message', {
+const message = (p, raw) => (p.text || p.attachment ? [item('message', {
   at: iso(p.at), title: p.chat || p.from, body: p.text || `[${p.attachment}]`, people: people(p.from, p.chat), url: p.url,
   meta: { chat: p.chat, chat_id: p.chat_id ?? p.chat, from: p.mine ? 'me' : p.from, mine: !!p.mine, attachment: p.attachment },
-})] : []);
+}), ...[chatKey(raw.source, p.chat_id ?? p.chat, p.chat)].filter(Boolean).map((key) => link('message', iso(p.at), key, { name: p.chat, mine: p.mine }))] : []);
 
 const note = (kind) => (p) => [item(kind, {
   at: iso(p.at || p.modified || p.created), end_at: iso(p.end), title: p.title, body: p.text, people: people(p.people), url: p.url,
@@ -67,7 +82,7 @@ function granola(p) {
     body: [p.private_notes_markdown, p.summary_markdown || p.summary_text, said && `Transcript\n${said}`].filter(Boolean).join('\n\n'),
     people: people((p.attendees || []).map((a) => a.name || a.email)), url: p.web_url,
     meta: { folders: (p.folder_membership || []).map((f) => f.name) },
-  })];
+  }), ...guestLinks('meeting', iso(p.calendar_event?.scheduled_start_time || p.transcript?.[0]?.start_time || p.created_at), p.attendees || [])];
 }
 
 const file = (p) => (p.trashed ? [] : [item('file', {
@@ -89,7 +104,7 @@ const call = (p) => [item('call', {
   at: iso(p.at), end_at: p.seconds ? iso(toDate(p.at).getTime() + p.seconds * 1000) : null,
   title: `${p.outgoing ? 'Call to' : p.answered === false ? 'Missed call from' : 'Call from'} ${p.who || 'unknown'}`,
   people: people(p.who), meta: { seconds: num(p.seconds), outgoing: !!p.outgoing, answered: p.answered, service: p.service },
-})];
+}), ...[whoKey(p.who)].filter(Boolean).map((key) => link('call', iso(p.at), key, { name: p.who, mine: p.outgoing }))];
 
 const contact = (kind) => (p) => [item(kind, {
   at: iso(p.at), title: p.name, body: [p.role, p.company, p.note, ...(p.emails || []), ...(p.phones || [])].filter(Boolean).join('\n') || null,
@@ -244,12 +259,12 @@ export const NORMALISERS = {
   'akahu/account': akahuAccount, 'akahu/tx': akahuTx, 'wise/account': wiseAccount, 'wise/tx': wiseTx,
 };
 
-const HAS_SOURCE = new Set(['health_samples', 'workouts', 'money_accounts', 'money_tx', 'plays', 'coding']);
+const HAS_SOURCE = new Set(['health_samples', 'workouts', 'money_accounts', 'money_tx', 'plays', 'coding', 'links']);
 
 export function normalise(raw) {
   const fn = NORMALISERS[`${raw.source}/${raw.kind}`] || NORMALISERS[raw.kind];
   if (!fn) return [];
-  return fn(raw.payload).map(([table, row]) => {
+  return fn(raw.payload, raw).map(([table, row]) => {
     const out = { raw_id: raw.id, ...row };
     if (table === 'items') Object.assign(out, { source: raw.source, account: raw.account, area: raw.area, title: cleanText(row.title, 2000), body: cleanText(row.body, 1_000_000), people: cleanText(row.people, 5000), meta: row.meta || {} });
     else if (HAS_SOURCE.has(table)) out.source = raw.source;
