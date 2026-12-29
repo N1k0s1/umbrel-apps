@@ -185,3 +185,46 @@ test('a mass email links only its sender', () => {
   const links = normalise({ id: 1, source: 'gmail', account: '', area: 'personal', kind: 'email', payload: { from: 'x@example.com', to, date: '2026-12-01T00:00:00Z' } }).filter(([tb]) => tb === 'links');
   assert.deepEqual(links.map(([, r]) => r.key), ['email:x@example.com']);
 });
+
+const day = 86_400_000, ahead = (d) => new Date(Date.now() + d * day).toISOString();
+const event = (id, d, o = {}) => rec('calendar', 'event', { id, summary: 'Catch up', start: { dateTime: ahead(d) }, end: { dateTime: ahead(d + 0.04) }, attendees: [{ email: 'ann@example.com' }], ...o });
+const repeat = (id, from, to, step) => { const out = []; for (let d = from; d <= to; d += step) out.push(event(`${id}_${ahead(d).slice(0, 19).replace(/[-:]/g, '')}Z`, d, { summary: 'Weekly plan' })); return out; };
+
+test('a repeating event is one entry that says how often, not one for every week', async () => {
+  await load(card('Ann Doe', { emails: ['ann@example.com'] }), ...repeat('series1', -21, 400, 7));
+  const { entries, coming } = await people.timeline((await byName('Ann Doe')).id);
+  assert.deepEqual(entries.map((e) => [e.title, e.repeats, e.count]), [['Weekly plan', 'Every week', 4]]);
+  assert.deepEqual(coming.map((e) => [e.title, e.repeats]), [['Weekly plan', 'Every week']]);
+  assert.ok(new Date(coming[0].at) > new Date() && new Date(coming[0].at) < new Date(ahead(8)), 'only the next one');
+});
+
+test('how often is worked out from the gaps, and one changed occurrence stays with its series', async () => {
+  await load(card('Ann Doe', { emails: ['ann@example.com'] }), ...repeat('daily', -3, -1, 1), ...repeat('fortnight_R20260101T000000', -40, -12, 14), ...repeat('odd', -30, -8, 11));
+  const { entries } = await people.timeline((await byName('Ann Doe')).id);
+  assert.deepEqual(entries.map((e) => e.repeats), ['Every day', 'Repeats', 'Every two weeks']);
+});
+
+test('what is coming up is kept apart, and only looks two months ahead', async () => {
+  await load(card('Ann Doe', { emails: ['ann@example.com'] }), event('soon', 10, { summary: 'Dinner' }), event('far', 300, { summary: 'Next year' }), event('past', -5, { summary: 'Lunch' }));
+  const id = (await byName('Ann Doe')).id, { entries, coming } = await people.timeline(id);
+  assert.deepEqual([entries.map((e) => e.title), coming.map((e) => e.title)], [['Lunch'], ['Dinner']]);
+  assert.deepEqual((await people.timeline(id, { kind: 'email' })).coming, []);
+  assert.deepEqual((await people.timeline(id, { offset: 1 })).coming, []);
+});
+
+test('a calendar entry is not being in touch', async () => {
+  await load(card('Ann Doe', { phones: ['021 555 0101'], emails: ['ann@example.com'] }), text('imessage', '+64215550101', 'Ann Doe', true, '2026-12-01T00:00:00Z'), event('e1', -1));
+  const p = await people.get((await byName('Ann Doe')).id);
+  assert.deepEqual([p.last_source, p.meetings], ['imessage', 1]);
+});
+
+test('saying someone is me takes them off the list, and can be undone', async () => {
+  await load(card('Old Me', { emails: ['old@example.com'] }), mail('old@example.com', 'x@example.com'));
+  const id = (await byName('Old Me')).id, { id: change } = await people.change(id, { is_me: true });
+  await people.match();
+  assert.deepEqual(await names(), []);
+  assert.deepEqual(await names({ show: 'hidden' }), ['Old Me']);
+  assert.equal((await t.queries.sql('SELECT * FROM life.people')).rows.length, 0);
+  await people.undo(change);
+  assert.deepEqual(await names(), ['Old Me']);
+});

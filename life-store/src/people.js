@@ -6,6 +6,13 @@ const NAME = 'coalesce(p.name, p.auto_name)';
 const text = (v, max = 200) => String(v ?? '').trim().slice(0, max) || null;
 const KINDS = { message: 'messages', email: 'emails', call: 'calls', meeting: 'meetings', event: 'meetings' };
 
+/** The usual gap between the dates of a repeating event, in words. */
+function howOften(times) {
+  if (!times || times.length < 2) return null;
+  const gaps = times.slice(1).map((t, i) => Math.round((t - times[i]) / 86_400_000)).sort((a, b) => a - b), g = gaps[gaps.length >> 1];
+  return g <= 1 ? 'Every day' : g === 7 ? 'Every week' : g === 14 ? 'Every two weeks' : g >= 28 && g <= 31 ? 'Every month' : g >= 364 && g <= 366 ? 'Every year' : 'Repeats';
+}
+
 export function makePeople(db, edits) {
   /* ---------- working out who is who ---------- */
 
@@ -94,8 +101,8 @@ export function makePeople(db, edits) {
   async function stats(q, ids = null) {
     await q('DELETE FROM life.person_stats WHERE $1::bigint[] IS NULL OR person_id = ANY($1)', [ids]);
     await q(`INSERT INTO life.person_stats (person_id, last_at, last_source, messages, emails, calls, meetings, recent)
-      SELECT person_id, max(at), (array_agg(source ORDER BY at DESC))[1], count(*) FILTER (WHERE kind = 'message'), count(*) FILTER (WHERE kind = 'email'), count(*) FILTER (WHERE kind = 'call'),
-        count(*) FILTER (WHERE kind IN ('meeting','event')), count(*) FILTER (WHERE at > now() - interval '90 days')
+      SELECT person_id, max(at) FILTER (WHERE kind <> 'event'), (array_agg(source ORDER BY at DESC) FILTER (WHERE kind <> 'event'))[1], count(*) FILTER (WHERE kind = 'message'), count(*) FILTER (WHERE kind = 'email'), count(*) FILTER (WHERE kind = 'call'),
+        count(*) FILTER (WHERE kind IN ('meeting','event')), count(*) FILTER (WHERE at > now() - interval '90 days' AND kind <> 'event')
       FROM life.person_items WHERE at <= now() AND ($1::bigint[] IS NULL OR person_id = ANY($1)) GROUP BY 1`, [ids]);
   }
   /** An edit that moves addresses changes the counts for everyone it touched. */
@@ -111,7 +118,7 @@ export function makePeople(db, edits) {
   const SORT = { last: 's.last_at DESC NULLS LAST, name', name: 'lower(name)', most: 'coalesce(s.recent, 0) DESC, s.last_at DESC NULLS LAST', added: 'p.created_at DESC' };
   async function list({ q, sort = 'last', tag, show = 'talked' } = {}) {
     const rows = await db.q(`SELECT * FROM (SELECT p.id, ${NAME} AS name, coalesce(p.company, p.auto_company) AS company, coalesce(p.birthday, p.auto_birthday::text) AS birthday, p.tags, p.favourite, p.created_at FROM mine.people p
-        WHERE ${LIVE} AND NOT p.is_me AND p.hidden = ($3 = 'hidden')) p LEFT JOIN life.person_stats s ON s.person_id = p.id
+        WHERE ${LIVE} AND (p.hidden OR p.is_me) = ($3 = 'hidden')) p LEFT JOIN life.person_stats s ON s.person_id = p.id
       WHERE ($1::text IS NULL OR strpos(lower(p.name), lower($1)) > 0 OR strpos(lower(coalesce(p.company, '')), lower($1)) > 0 OR EXISTS (SELECT 1 FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND i.key ~ '^(email|phone):' AND strpos(i.key, lower($1)) > 0))
         AND ($2::text IS NULL OR $2 = ANY(p.tags)) AND ($3 <> 'favourites' OR p.favourite)
         AND ($3 <> 'talked' OR $1::text IS NOT NULL OR s.last_at IS NOT NULL OR EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[p.id] AND h.undone_at IS NULL))
@@ -121,7 +128,7 @@ export function makePeople(db, edits) {
   }
 
   async function get(id) {
-    const [p] = await db.q(`SELECT p.id, ${NAME} AS name, p.auto_name, coalesce(p.birthday, p.auto_birthday::text) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite, p.hidden, p.merged_into, s.last_at, s.last_source,
+    const [p] = await db.q(`SELECT p.id, ${NAME} AS name, p.auto_name, coalesce(p.birthday, p.auto_birthday::text) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite, p.hidden, p.is_me, p.merged_into, s.last_at, s.last_source,
         coalesce(s.messages, 0) AS messages, coalesce(s.emails, 0) AS emails, coalesce(s.calls, 0) AS calls, coalesce(s.meetings, 0) AS meetings, coalesce(s.recent, 0) AS recent
       FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
     if (!p) throw bad('Nobody with that id.', 404);
@@ -138,16 +145,29 @@ export function makePeople(db, edits) {
     return { ...p, identities: identities.map((i) => ({ ...i, name: labels.find((l) => l.key === i.key)?.name || null })), notes, fields, relationships, history };
   }
 
-  /** Newest first. Emails, calls and meetings stand alone. A day of messages in one app is one entry. */
+  /**
+   * Newest first. Emails and calls stand alone. A day of messages in one app is one entry, and so is a repeating event,
+   * whose id is the series followed by the date. The same event seen from two calendars is one event.
+   */
   async function timeline(id, { kind, offset = 0, limit = 40 } = {}) {
     const n = Math.min(Math.max(1, Number(limit) || 40), 100), from = Math.max(0, Number(offset) || 0);
     if (kind && !KINDS[kind]) throw bad('Unknown kind.');
     const kinds = kind ? Object.keys(KINDS).filter((k) => KINDS[k] === KINDS[kind]) : Object.keys(KINDS);
-    const rows = await db.q(`WITH hit AS (SELECT raw_id, kind, source, at, CASE WHEN kind = 'message' THEN source || life.local_day(at) ELSE raw_id::text END AS bunch FROM life.person_items WHERE person_id = $1 AND kind = ANY($2) AND at IS NOT NULL),
-        page AS (SELECT kind, source, max(at) AS at, count(*) AS count, (array_agg(raw_id ORDER BY at DESC, raw_id DESC))[1] AS ref FROM hit GROUP BY kind, source, bunch ORDER BY max(at) DESC, bunch LIMIT $3 OFFSET $4)
-      SELECT page.*, i.title, i.url, left(i.body, 240) AS snippet, i.area, i.end_at, coalesce((i.meta->>'sent')::boolean, (i.meta->>'mine')::boolean, (i.meta->>'outgoing')::boolean, false) AS mine, coalesce(i.meta->'labels' ? 'UNREAD', false) AS unread
-      FROM page JOIN LATERAL (SELECT * FROM life.items x WHERE x.raw_id = page.ref AND x.kind = page.kind LIMIT 1) i ON true ORDER BY page.at DESC, page.ref DESC`, [id, kinds, n + 1, from]);
-    return { entries: rows.slice(0, n), next: rows.length > n ? from + n : null };
+    const hit = `WITH hit AS (SELECT p.raw_id, p.kind, p.source, p.at, CASE p.kind WHEN 'message' THEN p.source || life.local_day(p.at)
+        WHEN 'event' THEN CASE WHEN p.source = 'ics' THEN regexp_replace(r.ext_id, '/[^/]*$', '') ELSE regexp_replace(regexp_replace(r.ext_id, '^[^/]*/', ''), '(_R\\d{8}(T\\d{6})?)?_\\d{8}(T\\d{6}Z)?$', '') END ELSE p.raw_id::text END AS bunch
+      FROM life.person_items p JOIN core.raw r ON r.id = p.raw_id WHERE p.person_id = $1 AND p.kind = ANY($2) AND p.at IS NOT NULL)`;
+    const full = `SELECT page.*, i.title, i.url, left(i.body, 240) AS snippet, i.area, i.end_at, coalesce((i.meta->>'sent')::boolean, (i.meta->>'mine')::boolean, (i.meta->>'outgoing')::boolean, false) AS mine, coalesce(i.meta->'labels' ? 'UNREAD', false) AS unread
+      FROM page JOIN LATERAL (SELECT * FROM life.items x WHERE x.raw_id = page.ref AND x.kind = page.kind LIMIT 1) i ON true`;
+    const TIMES = "CASE WHEN kind = 'event' THEN array_agg(DISTINCT at ORDER BY at) END AS times";
+    const [rows, coming] = await Promise.all([
+      db.q(`${hit}, page AS (SELECT kind, max(at) FILTER (WHERE at <= now()) AS at, CASE WHEN kind = 'message' THEN count(*) ELSE count(DISTINCT at) FILTER (WHERE at <= now()) END AS count, min(source) AS source,
+          (array_agg(raw_id ORDER BY at DESC, raw_id DESC) FILTER (WHERE at <= now()))[1] AS ref, ${TIMES} FROM hit GROUP BY kind, bunch HAVING min(at) <= now() ORDER BY 2 DESC, bunch LIMIT $3 OFFSET $4)
+        ${full} ORDER BY page.at DESC, page.ref DESC`, [id, kinds, n + 1, from]),
+      from || !kinds.includes('event') ? [] : db.q(`${hit}, page AS (SELECT kind, min(at) FILTER (WHERE at > now()) AS at, min(source) AS source, (array_agg(raw_id ORDER BY at) FILTER (WHERE at > now()))[1] AS ref, ${TIMES}
+          FROM hit WHERE kind = 'event' GROUP BY kind, bunch HAVING min(at) FILTER (WHERE at > now()) < now() + interval '60 days' ORDER BY 2 LIMIT 5) ${full} ORDER BY page.at`, [id, kinds]),
+    ]);
+    const tidy = ({ times, ...e }) => ({ ...e, repeats: howOften(times) });
+    return { entries: rows.slice(0, n).map(tidy), coming: coming.map(tidy), next: rows.length > n ? from + n : null };
   }
 
   /** The whole email conversation that one email belongs to, oldest first. */
@@ -173,7 +193,7 @@ export function makePeople(db, edits) {
   /* ---------- changing ---------- */
 
   const RULES = {
-    name: (v) => text(v), company: (v) => text(v), met: (v) => text(v, 2000), favourite: Boolean, hidden: Boolean,
+    name: (v) => text(v), company: (v) => text(v), met: (v) => text(v, 2000), favourite: Boolean, hidden: Boolean, is_me: Boolean,
     birthday: (v) => { const s = text(v); if (s && !/^(\d{4}|-)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s)) throw bad('Write the birthday as year-month-day, or --month-day without a year.'); return s; },
     tags: (v) => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map((x) => text(x, 40)).filter(Boolean))],
   };
