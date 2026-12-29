@@ -26,7 +26,7 @@ export function makePeople(db, edits) {
       await c.query('BEGIN');
       await c.query('SELECT pg_advisory_xact_lock(727003)');
       const q = (sql, v) => c.query(sql, v).then((r) => r.rows);
-      const people = new Map((await q(`SELECT id, name, auto_name, auto_birthday, auto_company, is_me, merged_into, deleted_at FROM mine.people`)).map((p) => [p.id, p]));
+      const people = new Map((await q(`SELECT id, name, auto_name, birthday, auto_birthday, auto_company, is_me, merged_into, deleted_at FROM mine.people`)).map((p) => [p.id, p]));
       const owner = new Map((await q('SELECT key, person_id FROM mine.identities WHERE deleted_at IS NULL')).map((i) => [i.key, i.person_id]));
       const mineKeys = new Set((await q("SELECT DISTINCT key FROM life.links WHERE kind = 'email' AND mine AND sender")).map((r) => r.key));
       const nameOf = (id) => { const p = people.get(id); return p.name || p.auto_name; };
@@ -73,7 +73,7 @@ export function makePeople(db, edits) {
         const p = people.get(id);
         if (p.auto_name !== f.name || (p.auto_birthday || null) !== (f.birthday || null) || (p.auto_company || null) !== (f.company || null)) {
           await q('UPDATE mine.people SET auto_name = $2, auto_birthday = $3, auto_company = $4 WHERE id = $1', [id, f.name, f.birthday || null, f.company || null]);
-          p.auto_name = f.name;
+          p.auto_name = f.name; p.auto_birthday = f.birthday || null;
         }
       }
 
@@ -101,6 +101,15 @@ export function makePeople(db, edits) {
       for (const ids of groups.values()) {
         const [first, ...rest] = ids.sort((a, b) => (active.get(b) || 0) - (active.get(a) || 0) || a - b);
         for (const other of rest) await q("INSERT INTO mine.matches (a, b, reason) VALUES (least($1::bigint, $2), greatest($1::bigint, $2), 'Same name') ON CONFLICT DO NOTHING", [first, other]);
+      }
+      // Weaker hints: "Kyle B" and the only Kyle with a surname in B, or the same birthday and a shared first name.
+      const alive = [...people.values()].filter((p) => !p.merged_into && !p.deleted_at && !p.is_me).map((p) => ({ id: p.id, words: plainName(p.name || p.auto_name).split(' ').filter(Boolean), born: String(p.birthday || p.auto_birthday || '').slice(-5) })).filter((p) => p.words.length), byFirst = new Map();
+      for (const p of alive) byFirst.set(p.words[0], [...(byFirst.get(p.words[0]) || []), p]);
+      const hint = (x, y, why) => q('INSERT INTO mine.matches (a, b, reason) VALUES (least($1::bigint, $2), greatest($1::bigint, $2), $3) ON CONFLICT DO NOTHING', [x, y, why]);
+      for (const same of byFirst.values()) {
+        for (const p of same.filter((x) => x.words.length === 2 && x.words[1].length === 1)) { const full = same.filter((x) => x.words.length > 1 && x.words.at(-1).length > 1 && x.words.at(-1).startsWith(p.words[1])); if (full.length === 1) await hint(p.id, full[0].id, 'Same first name and initial'); }
+        const days = new Map(); for (const p of same) if (/^\d\d-\d\d$/.test(p.born)) days.set(p.born, [...(days.get(p.born) || []), p]);
+        for (const [first, ...rest] of days.values()) for (const p of rest) await hint(first.id, p.id, 'Same first name and birthday');
       }
       await c.query('COMMIT');
     } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }

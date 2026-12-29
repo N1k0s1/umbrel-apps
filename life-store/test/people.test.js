@@ -136,6 +136,11 @@ test('one-use addresses and unnamed group chats are not people, and old ones are
   assert.deepEqual(await names(), ['Ann Doe,Bo Poe', 'Dee Roe, PhD', ...real].sort());
 });
 
+test('a first name with an initial, or with the same birthday, is suggested, and only when it is clear', async () => {
+  await load(card('Kyle Bendix', { phones: ['021 555 0101'] }), card('Kyle B', { emails: ['kb@example.com'] }), card('Rick', { phones: ['021 555 0103'], birthday: '1604-09-22' }), card('Rick Noon', { emails: ['rn@example.com'], birthday: '2008-09-22' }), card('Sam T', { emails: ['st@example.com'] }), card('Sam Tane', { emails: ['a@example.com'] }), card('Sam Toe', { emails: ['b@example.com'] }));
+  assert.deepEqual((await people.matches()).map((m) => [[m.a_name, m.b_name].sort().join(' + '), m.reason]).sort(), [['Kyle B + Kyle Bendix', 'Same first name and initial'], ['Rick + Rick Noon', 'Same first name and birthday']]);
+});
+
 test('someone I email becomes a person, and I do not', async () => {
   await load(mail('Me <me@example.com>', 'Cat Poe <cat@example.com>', { sent: true }), mail('cat@example.com', 'me@example.com'));
   assert.deepEqual(await names(), ['Cat Poe']);
