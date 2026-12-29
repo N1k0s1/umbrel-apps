@@ -27,6 +27,10 @@ export function makeTouch(db, edits) {
     return [...of('favourite', 10), ...of('quiet', 10), ...of('often', 10)].slice(0, 20);
   });
 
+  /** Who to suggest hardly changes, and is the slow part, so it is worked out at most every ten minutes. */
+  let last;
+  const suggested = (now) => { if (Math.abs(now - Date.now()) > 60_000) return suggest(now); if (!last || last.at !== edits.changes() || Date.now() - last.since > 600_000) { last = { at: edits.changes(), since: Date.now(), rows: suggest(now) }; last.rows.catch(() => { last = null; }); } return last.rows; };
+
   async function list({ person, now = new Date() } = {}) {
     const rows = await db.q(`SELECT p.id, p.name, p.favourite, p.last_at, p.last_source, r.every_days AS every, r.snoozed_until, r.created_at FROM mine.rhythms r JOIN life.people p ON p.id = r.person_id
       WHERE r.deleted_at IS NULL AND r.every_days > 0 AND ($1::bigint IS NULL OR p.id = $1)`, [person ?? null]);
@@ -34,7 +38,7 @@ export function makeTouch(db, edits) {
       const due_at = new Date(+(p.last_at || created_at) + p.every * DAY);
       return { ...p, due_at, due: due_at <= now && !(p.snoozed_until > now) };
     }).sort((a, b) => b.due - a.due || a.due_at - b.due_at);
-    return { people, suggestions: person ? [] : await suggest(now), rhythms: RHYTHMS.map(([days, name]) => ({ days, name })) };
+    return { people, suggestions: person ? [] : await suggested(now), rhythms: RHYTHMS.map(([days, name]) => ({ days, name })) };
   }
 
   const check = async (id) => { const [p] = await db.q('SELECT name FROM life.people WHERE id = $1', [id]); if (!p) throw bad('Nobody with that id.', 404); return p.name || 'someone'; };

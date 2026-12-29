@@ -11,9 +11,10 @@ const pickKeys = (row, keys) => Object.fromEntries(keys.map((k) => [k, row[k] ??
 const refuse = (message) => Object.assign(new Error(message), { status: 409 });
 
 export function makeEdits(db) {
+  let changes = 0; // goes up with every change, so anything remembered can tell that it is out of date
   async function inTransaction(fn) {
     const c = await db.pool.connect();
-    try { await c.query('BEGIN'); const out = await fn(c); await c.query('COMMIT'); return out; } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+    try { await c.query('BEGIN'); const out = await fn(c); await c.query('COMMIT'); changes++; return out; } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
   }
   const readRow = async (c, t, id) => (await c.query(`SELECT to_jsonb(x) AS row FROM ${table(t)} x WHERE id = $1 FOR UPDATE`, [id])).rows[0]?.row;
   /** Values go through jsonb_populate_record so arrays, dates and nulls come back as the types they were. */
@@ -63,5 +64,5 @@ export function makeEdits(db) {
 
   const history = ({ person, limit = 50 } = {}) => db.q('SELECT id, at, label, people, undone_at FROM mine.history WHERE ($1::bigint IS NULL OR people @> ARRAY[$1::bigint]) ORDER BY id DESC LIMIT $2', [person ?? null, limit]);
 
-  return { edit, undo, history };
+  return { edit, undo, history, changes: () => changes, touched: () => { changes++; } };
 }

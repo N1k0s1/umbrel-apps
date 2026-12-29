@@ -30,10 +30,10 @@ import { setZones } from './util.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': `${type}; charset=utf-8`, ...headers } });
-const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
+const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; manifest-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
 const HOME = file('app.html', 'text/html', lock("'self'"));
 const keep = (name, type) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': type, 'cache-control': 'max-age=604800' } });
-const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/money': HOME, '/more': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), ...Object.fromEntries(fs.readdirSync(new URL('./ui/', import.meta.url)).filter((f) => /\.js$/.test(f)).map((f) => [`/${f}`, file(f, 'text/javascript')])), ...Object.fromEntries(FEATURES.flatMap((f) => [...(f.pages || []).map((p) => [p, HOME]), ...(f.css ? [[`/${f.name}.css`, file(`${f.name}.css`, 'text/css')]] : [])])), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/money': HOME, '/more': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), ...Object.fromEntries(fs.readdirSync(new URL('./ui/', import.meta.url)).filter((f) => /\.js$/.test(f)).map((f) => [`/${f}`, file(f, 'text/javascript')])), ...Object.fromEntries(FEATURES.flatMap((f) => [...(f.pages || []).map((p) => [p, HOME]), ...(f.css ? [[`/${f.name}.css`, file(`${f.name}.css`, 'text/css')]] : [])])), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), '/icon-180.png': keep('icon-180.png', 'image/png'), '/icon-512.png': keep('icon-512.png', 'image/png'), '/manifest.json': file('manifest.json', 'application/manifest+json'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
 
 const tight = new Map(), squeezed = (tag, body) => tight.get(tag) || tight.set(tag, zlib.gzipSync(body, { level: 9 })).get(tag);
 
@@ -54,6 +54,9 @@ export async function createApp(config, deps = {}) {
   const auth = makeAuth({ db, config });
   const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), moments = makeMoments(db, edits, people), money = makeMoney(db, edits), home = makeHome(db, { reminders, touch, moments }), ai = makeAi(db, { replies }), insights = makeInsights(db, edits, { replies, money });
   const scheduler = makeScheduler({ db, store, people, money, config, connectors: deps.connectors });
+  /** The slow lists every page asks for, kept for a minute or until the owner changes something. */
+  const kept = new Map(), remember = (thing, name, ms = 60_000) => { const real = thing[name]; thing[name] = (...args) => { const key = `${name}|${JSON.stringify(args)}`, had = kept.get(key); if (args[0]?.now) return real(...args); if (had && had.at === edits.changes() && Date.now() - had.since < ms) return had.answer; const answer = real(...args); kept.set(key, { at: edits.changes(), since: Date.now(), answer }); answer.catch(() => kept.delete(key)); if (kept.size > 300) kept.delete(kept.keys().next().value); return answer; }; };
+  if (config.scheduler) { remember(replies, 'list'); remember(people, 'matches'); }
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
   const pending = new Map();
