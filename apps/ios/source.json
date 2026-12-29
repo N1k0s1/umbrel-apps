@@ -1,0 +1,36 @@
+{
+  "name": "Life Store",
+  "identifier": "store.life.source",
+  "iconURL": "https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/apps/ios/LifeStore/Assets.xcassets/AppIcon.appiconset/icon.png",
+  "apps": [
+    {
+      "name": "Life Store",
+      "bundleIdentifier": "store.life.phone",
+      "developerName": "Life Store",
+      "subtitle": "Your own Life Store, on your phone.",
+      "localizedDescription": "Shows the pages of a Life Store you run yourself. It asks for the address the first time.",
+      "iconURL": "https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/apps/ios/LifeStore/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "tintColor": "#170d1c",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "buildVersion": "1.0.0",
+          "date": "2026-12-29T19:37:33Z",
+          "downloadURL": "https://github.com/N1k0s1/umbrel-apps/releases/download/apps-1.0.0/LifeStore.ipa",
+          "size": 141101,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Takes pictures of receipts to add to Life Store.",
+          "NSMicrophoneUsageDescription": "Records sound if you add a video to Life Store.",
+          "NSLocalNetworkUsageDescription": "Connects to your Life Store at home."
+        }
+      }
+    }
+  ],
+  "news": []
+}
