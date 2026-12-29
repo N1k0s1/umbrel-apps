@@ -1,4 +1,4 @@
-import { chatKey, emailKey, emailKeys, isRobot, phoneKey, plainName, sameName } from './keys.js';
+import { chatKey, emailKey, emailKeys, isCrowd, isRobot, phoneKey, plainName, sameName } from './keys.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const LIVE = 'p.deleted_at IS NULL AND p.merged_into IS NULL';
@@ -38,6 +38,14 @@ export function makePeople(db, edits) {
       };
       const claim = async (key, id) => { if (owner.has(key)) return; owner.set(key, id); await q('INSERT INTO mine.identities (key, person_id) VALUES ($1, $2)', [key, id]); };
 
+      // 0. Take off anything an older version took for a person. Someone the owner has touched, or who is reached another way, stays.
+      const junk = await q(`SELECT p.id, p.auto_name, array_agg(i.key) AS keys FROM mine.people p JOIN mine.identities i ON i.person_id = p.id AND i.deleted_at IS NULL WHERE p.deleted_at IS NULL AND p.name IS NULL AND NOT p.added_by_me AND NOT p.is_me
+        AND NOT EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[p.id] AND h.undone_at IS NULL) GROUP BY 1, 2 HAVING bool_and(NOT i.by_me)`).then((rows) => rows.filter((p) => p.keys.every((k) => isRobot(k) || (k.startsWith('chat:') && isCrowd(p.auto_name)))));
+      if (junk.length) {
+        const ids = junk.map((p) => p.id); for (const p of junk) { people.delete(p.id); for (const k of p.keys) owner.delete(k); }
+        await q('UPDATE mine.identities SET deleted_at = now(), updated_at = now() WHERE person_id = ANY($1) AND deleted_at IS NULL', [ids]); await q('UPDATE mine.people SET deleted_at = now(), updated_at = now() WHERE id = ANY($1)', [ids]);
+      }
+
       // 1. Address book cards. Two cards sharing an address are one person only if the names agree.
       const cards = await q(`SELECT r.source, r.account, r.ext_id, i.title AS name, i.meta FROM life.items i JOIN core.raw r ON r.id = i.raw_id WHERE i.kind = 'contact' AND i.title IS NOT NULL ORDER BY r.source, r.id`);
       const facts = new Map(), nameCount = new Map();
@@ -74,7 +82,7 @@ export function makePeople(db, edits) {
         GROUP BY 1, 2 HAVING bool_or((meta->>'mine')::boolean) AND count(DISTINCT meta->>'from') FILTER (WHERE NOT (meta->>'mine')::boolean) <= 1`);
       for (const ch of chats) {
         const key = chatKey(ch.source, ch.chat_id, ch.title);
-        if (key && !owner.has(key)) await claim(key, await create(ch.title));
+        if (key && !owner.has(key) && !isCrowd(ch.title)) await claim(key, await create(ch.title));
       }
 
       // 3. People the owner has emailed, apart from announcements and robots.

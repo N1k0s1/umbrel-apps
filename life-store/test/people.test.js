@@ -125,6 +125,17 @@ test('part of life is guessed from the accounts, and can be chosen instead', asy
   await assert.rejects(people.group([1], {}), /group/);
 });
 
+test('one-use addresses and unnamed group chats are not people, and old ones are cleared', async () => {
+  const junk = ['x1c3c480vk264vxrq54b7kllniypmlut1ldjl-me=example.com@bf05x.mail.example', '1b4v5cpoabr2pdzolbmbqbl62xedk5wvzaya2e35@unsubscribe2.mail.example', '1a773cb1-eb0c-4dd8-ab33-23de3850b003+60@mail.example', 'leave-fd541570-fe1b@mail.example', 'someone@unsubscribe.mail.example'];
+  const real = ['bartholomew.featherstonehaugh-wilkinson@example.com', 'annedoe1998@example.com', 'team@parsefirst.example'];
+  await load(...[...junk, ...real].map((to, i) => mail('Me <me@example.com>', to, { sent: true, thread: `s${i}` })), text('linkedin', 'g1', 'Ann Doe, Me Myself,Bo Poe', true), text('instagram', 'g2', 'Ann, Bo and Cy', true), text('linkedin', 'g3', 'Dee Roe, PhD', true));
+  assert.deepEqual(await names(), ['Dee Roe, PhD', ...real].sort());
+  const add = async (name, key) => { const [{ id }] = await t.db.q('INSERT INTO mine.people (auto_name) VALUES ($1) RETURNING id', [name]); await t.db.q('INSERT INTO mine.identities (key, person_id) VALUES ($1, $2)', [key, id]); return id; };
+  await add(junk[0], 'email:' + junk[0]); await add('Ann, Bo and Cy', 'chat:instagram:g2'); const kept = await add('Ann Doe,Bo Poe', 'chat:linkedin:g9'); await people.addNote(kept, 'Keep');
+  await people.match();
+  assert.deepEqual(await names(), ['Ann Doe,Bo Poe', 'Dee Roe, PhD', ...real].sort());
+});
+
 test('someone I email becomes a person, and I do not', async () => {
   await load(mail('Me <me@example.com>', 'Cat Poe <cat@example.com>', { sent: true }), mail('cat@example.com', 'me@example.com'));
   assert.deepEqual(await names(), ['Cat Poe']);

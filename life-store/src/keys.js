@@ -42,7 +42,11 @@ export function chatKey(source, id, title) {
 export const whoKey = (who) => (who ? phoneKey(who) || `who:${String(who).trim().toLowerCase()}` : null);
 
 const ROBOT = /^email:(?:[^@]*[._+-])?(?:no-?_?reply|do-?_?not-?_?reply|mailer-daemon|postmaster|notifications?|unsubscribe|unsub|bounces?)(?:[._+-][^@]*)?@/;
-export const isRobot = (key) => ROBOT.test(key);
+/** Addresses made for one message, such as an unsubscribe link: a tracking code instead of a name, or a domain that only takes those. */
+const ONE_USE = /^email:(?:[^@]*=|leave-|list-?unsub|[^@]*[0-9a-f]{8}-[0-9a-f]{4}-|(?=[^@]*\d)[^@]*[0-9a-z]{28,})[^@]*@|@(?:[^@]*\.)?(?:unsub\w*|bounces?|inbound|parse)\d*\./;
+export const isRobot = (key) => ROBOT.test(key) || ONE_USE.test(key);
+/** What an app calls a chat with several people when nobody has named it: "Ann Doe,Bo Poe" or "Ann, Bo and Cy". A name such as "Ann Doe, PhD" is one person. */
+export const isCrowd = (title) => /,\S|, .+ and \S/.test(String(title ?? ''));
 
 const words = (s) => String(s ?? '').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
 export const plainName = (s) => words(s).join(' ');
