@@ -44,7 +44,7 @@ Apple only lets apps from outside its store run for 7 days at a time, unless you
 
 1. An iPhone runs one VPN at a time, so turn Tailscale off and SideStore's VPN on.
 2. In SideStore, add this source, then install Life Store from it. The address works once the first version has been released:
-   `https://raw.githubusercontent.com/<owner>/<repo>/main/apps/ios/source.json`
+   `https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/apps/ios/source.json`
    Or download `LifeStore.ipa` from the releases page in Safari, and add that file under My Apps.
 3. Turn Tailscale back on, open Life Store, and type the address you use in Safari, such as `umbrel.local:9900`.
 

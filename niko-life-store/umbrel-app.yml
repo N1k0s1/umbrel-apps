@@ -4,7 +4,7 @@ name: Life Store
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg
 category: ai
-version: "1.7.0"
+version: "1.8.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Ask your own assistant anything, with all of this behind it. Worth doing, on Home, gathers what needs you from your messages, email, meetings, money and birthdays. A journal that fills in each day by itself, and notes and lists. Money can be filtered by account, holds receipts, splits a payment and keeps track of who owes you. Everything loads faster.
+  One box to go anywhere, find someone, ask a question or write a reminder in plain words: press Cmd and K, or the slash key. Worth doing says each thing once and keeps to what matters most. Lists open faster, using the app keeps you signed in, and it has a new icon for your home screen.
 dependencies: []
 path: ""
 defaultUsername: ""
