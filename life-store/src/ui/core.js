@@ -12,8 +12,11 @@ export const el = (tag, props = {}, ...kids) => {
 
 export const page = $('page');
 
+/** The server says which version it is with every answer. Once that is a newer one than these pages came from, the next page is loaded afresh. */
+let version; export let outdated = false;
 export async function api(path, body) {
   const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const v = r.headers.get('x-version'); if (v) { version ??= v; outdated = v !== version; }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== 'login') { signIn(); throw new Error('Sign in first.'); }
   if (!r.ok) throw new Error(j.error || 'That did not work.');

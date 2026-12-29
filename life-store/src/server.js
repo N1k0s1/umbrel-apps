@@ -11,7 +11,7 @@ import { decrypt, encrypt, sha256 } from './crypto.js';
 import { openDb } from './db.js';
 import { makeEdits } from './edits.js';
 import { makeInsights } from './insights.js';
-import { makeMcp } from './mcp.js';
+import { makeMcp, VERSION } from './mcp.js';
 import { makeFind } from './find.js';
 import { FEATURES } from './features/index.js';
 import { forPerson as journalOf, search as searchJournal } from './features/journal.js';
@@ -270,7 +270,7 @@ export async function createApp(config, deps = {}) {
   const server = http.createServer(async (req, res) => {
     /** Text goes out squeezed when the browser can take it. A page's files are only sent again when they changed. */
     const send = (status, body, headers = {}) => {
-      const isJson = !(body instanceof Buffer), all = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...headers };
+      const isJson = !(body instanceof Buffer), all = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...(isJson && { 'x-version': VERSION }), ...headers };
       let out = body === null ? undefined : isJson ? Buffer.from(JSON.stringify(body)) : body;
       if (out?.length > 1000 && /text|json|javascript|svg/.test(all['content-type']) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { out = headers.etag ? squeezed(headers.etag, out) : zlib.gzipSync(out, { level: 4 }); all['content-encoding'] = 'gzip'; all.vary = 'accept-encoding'; }
       if (out) all['content-length'] = out.length;

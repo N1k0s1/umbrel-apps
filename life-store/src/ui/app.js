@@ -2,7 +2,7 @@ import { openPalette } from './palette.js';
 import { askPage } from './ask.js';
 import { journalPage } from './journal.js';
 import { knowledgePage } from './knowledge.js';
-import { $, api, el, guard, icon, page } from './core.js';
+import { $, api, el, guard, icon, outdated, page } from './core.js';
 import { eventsPage } from './events.js';
 import { homePage } from './home.js';
 import { repliesPage, searchPage } from './mail.js';
@@ -13,7 +13,7 @@ import { remindersPage } from './reminders.js';
 import { touchPage } from './touch.js';
 import { daysPage } from './days.js';
 
-export const go = (path, replace) => { history[replace ? 'replaceState' : 'pushState'](null, '', path); return route(); };
+export const go = (path, replace) => { if (outdated) { location.assign(path); return new Promise(() => {}); } history[replace ? 'replaceState' : 'pushState'](null, '', path); return route(); };
 
 document.addEventListener('click', (ev) => {
   const a = ev.target.closest('a'); if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || a.target || a.origin !== location.origin || 'full' in a.dataset || a.hasAttribute('download') || /^\/(api|settings)\b/.test(a.pathname) || a.hash) return;
@@ -21,6 +21,12 @@ document.addEventListener('click', (ev) => {
 });
 
 addEventListener('popstate', () => route());
+
+// Coming back to a page left open since before an update brings in the new one, unless something is being written.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || $('nav').hidden) return; await counts();
+  if (outdated && !$('dialog').open && !/^\/(ask|journal|knowledge)/.test(location.pathname) && !document.activeElement?.value) location.reload();
+});
 
 export let turn = 0;
 

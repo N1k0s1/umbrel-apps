@@ -1,4 +1,7 @@
-const VERSION = '1.0.0';
+import fs from 'node:fs';
+
+/** The version of the app that is running. */
+export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 export const INSTRUCTIONS = `A private database of the owner's life: email, messages, meetings, calendar, files, browsing, code, AI chats, health, sleep, money, screen time, music, photos and places.
