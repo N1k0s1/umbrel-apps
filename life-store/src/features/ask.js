@@ -1,4 +1,5 @@
 import { decrypt } from '../crypto.js';
+import { HOW, makeSaves, withoutOffers } from './ask-save.js';
 
 /**
  * Ask: a chat with the owner's own assistant, which is Claude Code on another machine, reached through the bridge in agent/ask.mjs.
@@ -23,9 +24,12 @@ CREATE TABLE mine.ask_turns (
 CREATE INDEX ON mine.ask_turns (chat_id, id);
 CREATE INDEX ON mine.ask_turns (replaces);
 `;
+/** What the owner chose to save out of an answer: {"0": {at, title, undo: [ids of the changes]}}. */
+const SAVED = "ALTER TABLE mine.ask_turns ADD COLUMN saved jsonb NOT NULL DEFAULT '{}'";
 const SHOWN = 't.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM mine.ask_turns n WHERE n.replaces = t.id AND n.deleted_at IS NULL)';
 
-function make({ db, edits, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
+function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
+  const saves = makeSaves({ db, edits, api, need });
   const live = new Map(), opening = new Set(); // chats being answered now, by id
   let last = null; // what the bridge said when it was last tried
 
@@ -72,7 +76,7 @@ function make({ db, edits, moments, config, enc, dec = (v) => decrypt(config.enc
     const rows = await db.q(`SELECT c.id, c.title, c.last_at AS at, x.text FROM mine.ask_chats c LEFT JOIN LATERAL (SELECT t.text FROM mine.ask_turns t WHERE t.chat_id = c.id AND ${SHOWN} AND strpos(lower(t.text), lower($1)) > 0 ORDER BY t.id DESC LIMIT 1) x ON true
       WHERE c.deleted_at IS NULL AND (x.text IS NOT NULL OR strpos(lower(c.title), lower($1)) > 0) ORDER BY c.last_at DESC LIMIT 60`, [words]);
     return { chats: rows.map(({ text, ...c }) => {
-      const flat = (text || '').replace(/^[\s|:-]+$/gm, '').replace(/[*_`#|~]+/g, '').replace(/\s+/g, ' '), i = flat.toLowerCase().indexOf(words.toLowerCase()), a = Math.max(0, i - 40);
+      const flat = withoutOffers(text).replace(/^[\s|:-]+$/gm, '').replace(/[*_`#|~]+/g, '').replace(/\s+/g, ' '), i = flat.toLowerCase().indexOf(words.toLowerCase()), a = Math.max(0, i - 40);
       return { ...c, writing: live.has(c.id), snippet: i < 0 ? null : `${a ? '...' : ''}${flat.slice(a, i)}**${flat.slice(i, i + words.length)}**${flat.slice(i + words.length, i + words.length + 80)}` };
     }) };
   }
@@ -92,10 +96,10 @@ function make({ db, edits, moments, config, enc, dec = (v) => decrypt(config.enc
 
   /* ---------- asking ---------- */
 
-  async function context(before) {
-    const [{ tz }] = await db.q('SELECT life.tz_at(now()) AS tz');
+  async function context(before, chat) {
+    const [{ tz }] = await db.q('SELECT life.tz_at(now()) AS tz'), kept = chat ? await saves.sofar(chat) : [];
     let old = before.map((t) => `${t.role === 'me' ? 'They asked' : 'You answered'}: ${t.text}`).join('\n\n'); if (old.length > HISTORY) old = `(the start is left out)\n${old.slice(-HISTORY)}`;
-    return `It is ${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date())} (${tz}).${old ? `\n\nThis chat so far:\n\n${old}` : ''}`;
+    return `It is ${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date())} (${tz}).\n\n${HOW}${kept.length ? `\n\nSaved from this chat already: ${kept.join('; ')}.` : ''}${old ? `\n\nThis chat so far:\n\n${old}` : ''}`;
   }
 
   async function* events(res) {
@@ -173,9 +177,9 @@ function make({ db, edits, moments, config, enc, dec = (v) => decrypt(config.enc
       let before = id ? await turns(id) : [], old = null;
       if (again) { const q = before.findLastIndex((t) => t.role === 'me'); if (q < 0) throw bad('There is nothing to ask again.'); text = before[q].text; old = before.slice(q + 1).findLast((t) => t.role === 'it')?.id ?? null; before = before.slice(0, q); }
       before = before.filter((t) => t.text);
-      const abort = new AbortController(), full = async () => ({ prompt: text, model: MODELS[model], context: await context(before) });
+      const abort = new AbortController(), full = async () => ({ prompt: text, model: MODELS[model], context: await context(before, id) });
       const session = !again && c?.session; // asking again starts afresh, so the old answer is not in the way
-      const r = await open(s, session ? { prompt: text, model: MODELS[model], session, context: await context([]) } : await full(), abort.signal);
+      const r = await open(s, session ? { prompt: text, model: MODELS[model], session, context: await context([], id) } : await full(), abort.signal);
       let title = c?.title, question = null;
       const job = { text: '', looked: [], abort, watching: new Set(), stopped: false, again: old };
       try {
@@ -204,6 +208,8 @@ function make({ db, edits, moments, config, enc, dec = (v) => decrypt(config.enc
       'GET /api/ask/starters': async () => ({ starters: await starters() }),
       'GET /api/ask/chat': async (_, url) => chat(need(from(url)('id'))),
       'GET /api/ask/search': async (_, url) => search(from(url)('q')),
+      'GET /api/ask/offers': async (_, url) => saves.list(need(from(url)('turn'), 'turn')),
+      'POST /api/ask/save': async (b) => (b.undo === true ? saves.unsave : saves.save)(need(b.turn, 'turn'), need(b.n, 'n')),
       'POST /api/ask/settings': settings,
       'POST /api/ask/stop': async (b) => stop(need(b.chat, 'chat')),
       'POST /api/ask/rename': async (b) => { const id = need(b.id), title = String(b.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120); if (!title) throw bad('Give it a name.'); await find(id); return done(await edits.edit('Renamed a chat', (w) => w.update('ask_chats', id, { title }))); },
@@ -213,4 +219,4 @@ function make({ db, edits, moments, config, enc, dec = (v) => decrypt(config.enc
   };
 }
 
-export default { name: 'ask', pages: ['/ask'], css: true, tables: ['ask_chats', 'ask_turns'], migrations: [MIGRATION], make };
+export default { name: 'ask', pages: ['/ask'], css: true, tables: ['ask_chats', 'ask_turns'], migrations: [MIGRATION, SAVED], make };

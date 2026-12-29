@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  One box to go anywhere, find someone, ask a question or write a reminder in plain words: press Cmd and K, or the slash key. Worth doing says each thing once and keeps to what matters most. Lists open faster, using the app keeps you signed in, and it has a new icon for your home screen.
+  Ask can now add things: tell it who owes you, what to remind you of or what to note down, and it shows a card with a Save button. One box to go anywhere, find someone, ask a question or write a reminder in plain words: press Cmd and K, or the slash key. Tick people in the list to merge them. Worth doing says each thing once. Lists open faster, using the app keeps you signed in, and it has a new icon for your home screen.
 dependencies: []
 path: ""
 defaultUsername: ""

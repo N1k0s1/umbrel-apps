@@ -1,4 +1,5 @@
-import { $, api, appName, ask, cancel, drawing, el, fmt, guard, marked, midnight, page, say, shortDay, timeText, toClipboard, undoing } from './core.js';
+import { counts } from './app.js';
+import { $, api, appName, ask, cancel, drawing, el, fmt, guard, icon, marked, midnight, page, say, shortDay, timeText, toClipboard, undoing } from './core.js';
 
 /* ---------- Markdown, made of elements. Nothing here is ever placed as HTML, because answers quote other people. ---------- */
 
@@ -74,6 +75,28 @@ export function markdown(box, text) {
   next.forEach((b, i) => { if (had[i] === b.raw && i < next.length - 1 && box.children[i]) return; const e = draw(b); if (box.children[i]) box.children[i].replaceWith(e); else box.append(e); });
   while (box.children.length > next.length) box.lastChild.remove();
   box.raws = next.map((b) => b.raw); return box;
+}
+
+/* ---------- things it offers to save ---------- */
+
+const OFFER = /^[ \t]{0,3}```save[ \t]*\n[\s\S]*?(^[ \t]{0,3}```[ \t]*$|$(?![\s\S]))/gm, STARTING = /(^|\n)[ \t]{0,3}```(s(a(ve?)?)?)?$/;
+/** The answer without the part meant for the card. While it is being written, a block that has only begun is left out too. */
+const spoken = (text, writing) => { const t = text.replace(OFFER, ''); return (writing ? t.replace(STARTING, '') : t).trimEnd(); };
+const LOOKS = { owed: 'coin', split: 'coin', paid: 'check', category: 'card', reminder: 'bell', note: 'note', detail: 'user', event: 'cal', journal: 'doc', page: 'book' };
+
+/** A card for what one answer offers. The words on it come from Life Store, which has checked who and what they are about. */
+function offerCard(box, turn) {
+  const show = ({ offers }) => {
+    const act = (n, undo) => async () => { try { show(await api('ask/save', { turn, n, undo })); } catch (e) { await look(); throw e; } counts(); };
+    const open = offers.filter((o) => !o.saved && !o.problem);
+    box.replaceChildren(...offers.map((o) => { const to = o.person ? `/people/${o.person}` : o.to; return el('div', { className: 'offer' + (o.saved ? ' saved' : '') }, el('span', { className: 'dot' }, icon(o.saved ? 'check' : LOOKS[o.kind] || 'note')),
+      el('div', { className: 'g' }, el('strong', { textContent: o.title }), o.detail && el('span', { className: 'small soft odetail', textContent: o.detail }), o.problem && el('span', { className: 'small bad', textContent: o.problem })),
+      o.saved ? el('span', { className: 'oacts' }, to && el('a', { className: 'button', href: to, textContent: 'Open' }), el('button', { type: 'button', className: 'plain', textContent: 'Undo', 'aria-label': `Undo: ${o.title}`, onclick: guard(act(o.n, true)) })) : !o.problem && el('button', { type: 'button', className: open.length > 1 ? '' : 'main', textContent: 'Save', 'aria-label': `Save: ${o.title}`, onclick: guard(act(o.n)) })); }),
+      open.length > 1 ? el('div', { className: 'offerall' }, el('button', { type: 'button', className: 'main', textContent: `Save all ${open.length}`, onclick: guard(async () => { try { for (const o of open) await api('ask/save', { turn, n: o.n }); } finally { await look(); counts(); } }) })) : '');
+    box.hidden = !offers.length;
+  };
+  const look = async () => show(await api(`ask/offers?turn=${turn}`));
+  return look();
 }
 
 /* ---------- what it is doing, in plain words ---------- */
@@ -181,14 +204,16 @@ export async function askPage() {
   const mine = (text) => el('div', { className: 'askme' }, el('span', { className: 'hear', textContent: 'You asked: ' }), text);
   /** One answer. set() draws it again as it changes. */
   function answer(t) {
-    const status = el('p', { className: 'askdoing small soft' }), text = el('div', { className: 'askmd' }), tools = el('div', { className: 'askdo' }), e = el('div', { className: 'askit' }, status, text, tools);
+    const status = el('p', { className: 'askdoing small soft' }), text = el('div', { className: 'askmd' }), tools = el('div', { className: 'askdo' }), card = el('div', { className: 'offers', hidden: true }), e = el('div', { className: 'askit' }, status, text, card, tools); let carded = false;
     const a = { e, t, last: false, shown: t.text.length, set() {
       const writing = a.t.state === 'writing', on = a.t.looked.at(-1), told = writing ? (on && !a.fed ? doing(on) : a.t.text ? '' : 'Thinking') : looked(a.t.looked);
       if (status.textContent !== told) status.textContent = told; status.hidden = !told; status.classList.toggle('on', writing); e.classList.toggle('writing', writing);
-      markdown(text, a.t.text.slice(0, a.shown));
+      markdown(text, spoken(a.t.text.slice(0, a.shown), writing));
+      if (writing && a.fed && a.t.text.slice(0, a.shown).search(OFFER) >= 0) { status.textContent = 'Getting that ready to save'; status.hidden = false; }
       if (writing) return tools.replaceChildren();
+      if (!carded && a.t.id && a.t.text.search(OFFER) >= 0) { carded = true; const stick = near(); offerCard(card, a.t.id).then(() => { if (stick) bottom(); }, (err) => { carded = false; say(err.message); }); }
       const why = a.t.state === 'failed' ? a.t.error || 'Something went wrong while answering.' : a.t.state === 'stopped' ? 'Stopped.' : '', b = (icon, name, fn) => el('button', { type: 'button', 'aria-label': name, title: name, onclick: guard(fn) }, pic(icon));
-      tools.replaceChildren(...[why && el('span', { className: a.t.state === 'failed' ? 'bad' : 'small soft', textContent: why }), a.t.text && b('copy', 'Copy', async () => { await toClipboard(a.t.text); say('Copied.'); }), a.last && b('again', 'Ask again', () => again()), a.t.at && el('span', { className: 'small soft asktime', textContent: `${a.t.model === 'deeper' ? 'Deeper, ' : ''}${timeText(a.t.at)}` })].filter(Boolean));
+      tools.replaceChildren(...[why && el('span', { className: a.t.state === 'failed' ? 'bad' : 'small soft', textContent: why }), a.t.text && b('copy', 'Copy', async () => { await toClipboard(spoken(a.t.text)); say('Copied.'); }), a.last && b('again', 'Ask again', () => again()), a.t.at && el('span', { className: 'small soft asktime', textContent: `${a.t.model === 'deeper' ? 'Deeper, ' : ''}${timeText(a.t.at)}` })].filter(Boolean));
     } };
     a.set(); return a;
   }
@@ -221,7 +246,7 @@ export async function askPage() {
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw Object.assign(new Error(j.error || 'That did not work.'), { refused: true, status: res.status }); }
       for await (const e of lines(res)) {
         if (!here() || mineTurn !== turn) return; // it goes on being written, and is there on the next visit
-        if (e.type === 'chat') { current.id = e.chat; current.title = e.title; history.replaceState(null, '', `/ask?chat=${e.chat}`); heading(); relist(); if (now.connected !== true) status({ connected: true }); if (me.stopping) stop(); }
+        if (e.type === 'chat') { a.t.id = e.answer; current.id = e.chat; current.title = e.title; history.replaceState(null, '', `/ask?chat=${e.chat}`); heading(); relist(); if (now.connected !== true) status({ connected: true }); if (me.stopping) stop(); }
         else if (e.type === 'text') { if (kept) { kept = false; a.t.text = ''; a.shown = Math.min(a.shown, e.text.length); } a.t.text += e.text; a.fed = true; next(); }
         else if (e.type === 'tool') { const i = a.t.looked.findIndex((x) => x.id === e.id); if (i < 0) a.t.looked.push(e); else a.t.looked[i] = e; a.fed = false; const stick = near(); a.set(); if (stick) bottom(); }
         else if (e.type === 'done' || e.type === 'error') ended = e;
