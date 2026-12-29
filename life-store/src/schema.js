@@ -209,4 +209,32 @@ UPDATE mine.people p SET deleted_at = now(), updated_at = now() WHERE p.deleted_
   AND NOT EXISTS (SELECT 1 FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[p.id] AND h.undone_at IS NULL);
 DELETE FROM life.links WHERE source = 'discord' AND name ~ '(^|[[:space:]])#[^[:space:]]';
 `,
+  `
+-- One name for every repeat of an event, and for its copies in other calendars.
+CREATE FUNCTION life.series(source text, ext_id text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE WHEN source = 'ics' THEN regexp_replace(ext_id, '/[^/]*$', '') ELSE regexp_replace(regexp_replace(ext_id, '^[^/]*/', ''), '(_R\\d{8}(T\\d{6})?)?_\\d{8}(T\\d{6}Z)?$', '') END $$;
+CREATE INDEX ON core.raw (life.series(source, ext_id)) WHERE kind = 'event';
+CREATE TABLE mine.moments (
+  id bigserial PRIMARY KEY, title text NOT NULL, day date NOT NULL, place text, body text,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE TABLE mine.guests (
+  id bigserial PRIMARY KEY, moment_id bigint REFERENCES mine.moments, series text, person_id bigint NOT NULL REFERENCES mine.people,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz, CHECK ((moment_id IS NULL) <> (series IS NULL)));
+CREATE INDEX ON mine.guests (person_id);
+CREATE INDEX ON mine.guests (series);
+CREATE INDEX ON mine.guests (moment_id);
+CREATE OR REPLACE VIEW life.person_items AS
+  SELECT DISTINCT i.person_id, l.raw_id, l.kind, l.source, l.at FROM mine.identities i JOIN life.links l USING (key) WHERE i.deleted_at IS NULL AND i.person_id IS NOT NULL
+  UNION SELECT g.person_id, r.id, 'event', r.source, i.at FROM mine.guests g JOIN core.raw r ON r.kind = 'event' AND life.series(r.source, r.ext_id) = g.series JOIN life.items i ON i.raw_id = r.id WHERE g.deleted_at IS NULL;
+CREATE VIEW life.moments AS
+  SELECT m.id, m.day, m.title, m.place, m.body, (SELECT string_agg(DISTINCT p.name, ', ') FROM mine.guests g JOIN life.people p ON p.id = g.person_id WHERE g.moment_id = m.id AND g.deleted_at IS NULL) AS people
+  FROM mine.moments m WHERE m.deleted_at IS NULL;
+-- Which part of life someone is from. null means not chosen, and the guess in person_stats shows instead.
+ALTER TABLE mine.people ADD COLUMN areas text[];
+ALTER TABLE life.person_stats ADD COLUMN areas text[] NOT NULL DEFAULT '{}';
+CREATE OR REPLACE VIEW life.people AS
+  SELECT p.id, coalesce(p.name, p.auto_name) AS name, coalesce(p.birthday, p.auto_birthday::text) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite,
+    s.last_at, s.last_source, coalesce(s.messages, 0) AS messages, coalesce(s.emails, 0) AS emails, coalesce(s.calls, 0) AS calls, coalesce(s.meetings, 0) AS meetings, coalesce(s.recent, 0) AS last_90_days, coalesce(p.areas, s.areas, '{}') AS areas
+  FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.deleted_at IS NULL AND p.merged_into IS NULL AND NOT p.is_me AND NOT p.hidden;
+`,
 ];

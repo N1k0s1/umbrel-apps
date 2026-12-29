@@ -12,7 +12,7 @@ export function makeFind(db, people) {
   /** Whole words, "exact phrases" and -exclusions as usual, plus the start of a word. */
   async function search({ q, person, kind, limit = 50 } = {}) {
     const text = String(q || '').trim().slice(0, 300), words = text.match(/[\p{L}\p{N}]+/gu) || [];
-    if (!words.length) return { hits: [], notes: [], people: [] };
+    if (!words.length) return { hits: [], notes: [], people: [], moments: [] };
     const prefix = /["-]/.test(text) ? '' : words.map((w) => w + ':*').join(' & ');
     const rows = await read(`WITH q AS (SELECT websearch_to_tsquery('english', $1) || websearch_to_tsquery('simple', $1) || to_tsquery('simple', $2) AS q),
         hit AS (SELECT i.id, i.raw_id, i.kind, i.source, i.at, i.title, i.url, CASE WHEN $3::bigint IS NULL THEN ts_rank_cd(i.tsv, q.q, 1) * coalesce(($5::jsonb->>i.kind)::float8, 1) * (1 + 0.5 * exp(-greatest(0, extract(epoch FROM now() - coalesce(i.at, '2000-01-01'))) / 31536000)) END AS score
@@ -25,7 +25,8 @@ export function makeFind(db, people) {
     const who = person ? [] : await read('SELECT DISTINCT i.raw_id, p.id, p.name FROM life.person_items i JOIN life.people p ON p.id = i.person_id WHERE i.raw_id = ANY($1)', [rows.map((r) => r.ref)]);
     const notes = kind ? [] : await read(`SELECT p.id AS person, p.name, n.label, n.value FROM (SELECT person_id, label, value FROM life.person_notes UNION ALL SELECT id, 'How you met', met FROM life.people WHERE met IS NOT NULL) n JOIN life.people p ON p.id = n.person_id
       WHERE strpos(lower(n.value), lower($1)) > 0 AND ($2::bigint IS NULL OR p.id = $2) ORDER BY p.last_at DESC NULLS LAST LIMIT 20`, [text, person || null]);
-    return { hits: rows.map((r) => ({ ...r, people: who.filter((w) => w.raw_id === r.ref).map(({ id, name }) => ({ id, name })) })), notes, people: person || kind ? [] : (await people.list({ q: text, show: 'all' })).people.slice(0, 8) };
+    const moments = kind || person ? [] : await read(`SELECT id, title, day, place, body, people FROM life.moments WHERE strpos(lower(concat_ws(' ', title, place, body)), lower($1)) > 0 ORDER BY day DESC LIMIT 20`, [text]);
+    return { moments, hits: rows.map((r) => ({ ...r, people: who.filter((w) => w.raw_id === r.ref).map(({ id, name }) => ({ id, name })) })), notes, people: person || kind ? [] : (await people.list({ q: text, show: 'all' })).people.slice(0, 8) };
   }
 
   /** days = 0 means all of it. When it will not fit, the newest is kept. */

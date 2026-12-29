@@ -3,6 +3,8 @@ import { after, before, test } from 'node:test';
 import { createApp } from '../src/server.js';
 import { makeHome } from '../src/home.js';
 import { makeEdits } from '../src/edits.js';
+import { makeMoments } from '../src/moments.js';
+import { makePeople } from '../src/people.js';
 import { makeReminders } from '../src/reminders.js';
 import { makeTouch } from '../src/touch.js';
 import { setup } from './helper.js';
@@ -17,7 +19,7 @@ const day = (d, v) => t.db.q(`INSERT INTO life.days (day, ${Object.keys(v)}) VAL
 const back = (d) => new Date(NOW - d * 864e5).toISOString().slice(0, 10);
 const sample = (metric, at, value) => ({ source: 'apple-health', account: 'iphone', kind: 'sample', id: `h${++n}`, payload: { metric, date: at, qty: value, units: 'count', source: 'Watch' } });
 
-before(async () => { t = await setup(); app = await createApp(t.config, { db: t.db, connectors: {} }); home = makeHome(t.db, { reminders: makeReminders(t.db, makeEdits(t.db), t.store), touch: makeTouch(t.db, makeEdits(t.db)) }); });
+before(async () => { t = await setup(); app = await createApp(t.config, { db: t.db, connectors: {} }); home = makeHome(t.db, { reminders: makeReminders(t.db, makeEdits(t.db), t.store), touch: makeTouch(t.db, makeEdits(t.db)), moments: makeMoments(t.db, makeEdits(t.db), makePeople(t.db, makeEdits(t.db))) }); });
 after(async () => { await app.scheduler.stop(); await t.done(); });
 
 test('with nothing stored it still answers', async () => {

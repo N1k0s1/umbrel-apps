@@ -61,8 +61,8 @@ async function route() {
   const mine = ++turn, path = location.pathname, person = path.match(/^\/people\/(\d+)$/);
   if ($('dialog').open) $('dialog').close();
   $('nav').hidden = false;
-  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', path.startsWith('/' + a.dataset.nav) || (path === '/' && a.dataset.nav === 'home') || (a.dataset.nav === 'people' && ['/touch', '/matches'].includes(path)));
-  try { const show = await (person ? personPage(person[1]) : path === '/matches' ? matchesPage() : path === '/replies' ? repliesPage() : path === '/search' ? searchPage() : path === '/reminders' ? remindersPage() : path === '/touch' ? touchPage() : path === '/people' ? peoplePage() : homePage()); if (mine === turn) { page.replaceChildren(...show); page.focus({ preventScroll: true }); scrollTo(0, 0); pane?.settle(); counts(); } } catch (e) { if (mine === turn && !$('nav').hidden) page.replaceChildren(el('div', { className: 'panel empty' }, el('p', { textContent: e.message }), el('a', { className: 'button', href: '/', textContent: 'Back to Home' }))); }
+  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', path.startsWith('/' + a.dataset.nav) || (path === '/' && a.dataset.nav === 'home') || (a.dataset.nav === 'people' && ['/touch', '/matches', '/events'].includes(path)));
+  try { const show = await (person ? personPage(person[1]) : path === '/matches' ? matchesPage() : path === '/replies' ? repliesPage() : path === '/search' ? searchPage() : path === '/reminders' ? remindersPage() : path === '/touch' ? touchPage() : path === '/events' ? eventsPage() : path === '/people' ? peoplePage() : homePage()); if (mine === turn) { page.replaceChildren(...show); page.focus({ preventScroll: true }); if (path !== '/people') scrollTo(0, 0); counts(); } } catch (e) { if (mine === turn && !$('nav').hidden) page.replaceChildren(el('div', { className: 'panel empty' }, el('p', { textContent: e.message }), el('a', { className: 'button', href: '/', textContent: 'Back to Home' }))); }
 }
 function signIn() {
   turn++; $('nav').hidden = true; const pw = el('input', { type: 'password', autocomplete: 'current-password', required: true });
@@ -74,48 +74,17 @@ const counts = () => api('counts').then((c) => { for (const k in c) setCount(k, 
 
 /* ---------- people ---------- */
 
-const peopleTabs = (on) => el('div', { className: 'glass pick sub', role: 'navigation', 'aria-label': 'People' }, [['/people', 'Everyone'], ['/touch', 'Keep in touch'], ['/matches', 'Same person?', 'matches', 'Same?']].map(([href, t, count, short]) => el('a', { href, 'aria-current': href === on ? 'page' : null }, el('span', { className: short ? 'long' : '', textContent: t }), short && el('span', { className: 'short', textContent: short }), count && el('span', { className: 'count', 'data-count': count, hidden: !known[count], textContent: known[count] || '' }))));
-
+const peopleTabs = (on) => el('div', { className: 'glass pick sub', role: 'navigation', 'aria-label': 'People' }, [['/people', 'Everyone', 'Everyone'], ['/touch', 'Keep in touch', 'In touch'], ['/events', 'Events', 'Events'], ['/matches', 'Same person?', 'Same?', 'matches']].map(([href, t, short, count]) => el('a', { href, 'aria-current': href === on ? 'page' : null }, el('span', { className: 'long', textContent: t }), el('span', { className: 'short', textContent: short }), count && el('span', { className: 'count', 'data-count': count, hidden: !known[count], textContent: known[count] || '' }))));
 const personRow = (p, props = {}) => el('a', { className: 'row', href: `/people/${p.id}`, ...props }, face(p.name),
-  el('span', { className: 'what' }, el('strong', {}, p.name, p.favourite && el('span', { className: 'star', textContent: ' ★', 'aria-label': 'favourite' })), el('span', { className: 'small soft' }, [p.company, ...(p.tags || []).map((t) => '#' + t)].filter(Boolean).join('  '))),
+  el('span', { className: 'what' }, el('strong', {}, p.name, starred(p)), el('span', { className: 'small soft' }, [p.company, ...(p.tags || [])].filter(Boolean).join(', '))),
   el('span', { className: 'right small soft' }, ago(p.last_at), el('br'), p.last_at ? appName(p.last_source) : ''));
+const starred = (p) => p.favourite && el('span', { className: 'star', textContent: ' ★', 'aria-label': 'favourite' });
+const icon = (name) => drawing(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`);
+const options = (rows, value) => rows.map(([v, t]) => el('option', { value: v, textContent: t, selected: String(v) === String(value) }));
+let areas = []; const areaName = (id) => areas.find((a) => a.id === id)?.name || id;
 
-/** The list stays as it is, search and all, while moving between people. */
-let pane;
-function listPane() {
-  if (pane) { pane.load().catch(() => {}); return pane; }
-  const list = el('div', { className: 'list' }), q = el('input', { type: 'search', placeholder: 'Search people', 'aria-label': 'Search names, companies and addresses' });
-  const choose = (label, value, options) => el('select', { 'aria-label': label }, options.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === value })));
-  const show = choose('Show', 'talked', [['talked', 'I talk to'], ['favourites', 'Favourites'], ['all', 'Everyone'], ['hidden', 'Hidden']]), tag = choose('Tag', '', [['', 'Any tag']]);
-  const sort = choose('Sort by', localStorage.sort || 'last', [['last', 'Last talked'], ['most', 'Most in 90 days'], ['name', 'Name'], ['added', 'Newest']]);
-  let shown = 60, asked = 0, y = 0, people = [], loaded = false;
-  const here = () => location.pathname.match(/^\/people\/(\d+)$/)?.[1];
-  const draw = () => {
-    list.replaceChildren(...people.slice(0, shown).map((p) => el('a', { href: `/people/${p.id}`, 'aria-current': String(p.id) === here() ? 'true' : null }, face(p.name), el('span', { className: 'g' }, el('strong', { className: 'cut' }, p.name, p.favourite && el('span', { className: 'star', textContent: ' ★', 'aria-label': 'favourite' })), el('span', { className: 'small soft cut', textContent: p.last_at ? `${ago(p.last_at)}, ${appName(p.last_source)}` : p.company || 'Never talked' })))),
-      people.length > shown ? el('p', { className: 'empty' }, el('button', { textContent: `Show more of ${people.length.toLocaleString()}`, onclick: () => { shown += 200; draw(); } })) : people.length || !loaded ? '' : el('p', { className: 'empty', textContent: q.value ? 'Nobody matches that.' : show.value === 'talked' ? 'Nobody yet. People appear here once your contacts, messages or email have synced.' : 'Nobody here yet.' }));
-    list.scrollTop = y;
-  };
-  const load = async () => {
-    const n = ++asked, got = await api('people?' + new URLSearchParams({ show: show.value, sort: sort.value, ...(q.value.trim() && { q: q.value.trim() }), ...(tag.value && { tag: tag.value }) })); if (n !== asked) return;
-    people = got.people; loaded = true; const had = tag.value; tag.replaceChildren(el('option', { value: '', textContent: 'Any tag' }), ...got.tags.map((t) => el('option', { value: t.tag, textContent: `${t.tag} (${t.n})`, selected: t.tag === had }))); tag.hidden = !got.tags.length && !had; draw();
-  };
-  const changed = guard(async () => { localStorage.sort = sort.value; shown = 60; y = 0; await load(); });
-  let wait; q.oninput = () => { clearTimeout(wait); wait = setTimeout(changed, 180); }; for (const s of [show, sort, tag]) s.onchange = changed;
-  list.onscroll = () => { y = list.scrollTop; };
-  pane = el('section', { className: 'glass side0', 'aria-label': 'People' }, el('div', { className: 'bar' }, el('h1', { textContent: 'People' }), el('button', { textContent: 'Add', 'aria-label': 'Add somebody', onclick: addSomebody })), q, el('div', { className: 'bar' }, show, sort), tag, list);
-  if (location.pathname !== '/people') load().catch(() => {}); // peoplePage waits for its own
-  return Object.assign(pane, { load, first: () => people[0], settle: () => { if (pane.isConnected) draw(); }, filter: (p) => { q.value = p.get('q') || ''; show.value = p.get('show') || 'talked'; const v = p.get('tag') || ''; if (v && ![...tag.options].some((o) => o.value === v)) tag.append(el('option', { value: v, textContent: v })); tag.value = v; shown = 60; y = 0; } });
-}
-async function peoplePage() {
-  const list = listPane(), wanted = new URLSearchParams(location.search); if ([...wanted].length) list.filter(wanted);
-  await list.load(); document.title = 'People, Life Store';
-  // With room beside the list, open whoever is at the top of it.
-  if (!matchMedia('(max-width: 760px)').matches && list.first()) return personPage(String(list.first().id));
-  return [peopleTabs('/people'), el('div', { className: 'people' }, list)];
-}
-
-function ask(title, ...kids) { const d = $('dialog'); d.replaceChildren(el('h2', { textContent: title }), ...kids); if (!d.open) d.showModal(); return d; }
-const cancel = () => el('button', { type: 'button', textContent: 'Cancel', onclick: () => $('dialog').close() });
+function ask(title, ...kids) { const d = $('dialog'); d.replaceChildren(el('h2', { textContent: title }), ...kids.flat(3).filter(Boolean)); if (!d.open) d.showModal(); return d; }
+const cancel = (t = 'Cancel') => el('button', { type: 'button', textContent: t, onclick: () => $('dialog').close() });
 function addSomebody() {
   const name = el('input', { required: true, autocomplete: 'off' });
   ask('Add somebody', el('form', { onsubmit: guard(async () => { const { id } = await api('people/add', { name: name.value }); await go(`/people/${id}`); }) }, el('label', {}, 'Name', name), el('div', { className: 'actions' }, cancel(), el('button', { className: 'main', textContent: 'Add' })))); name.focus();
@@ -125,42 +94,163 @@ function choosePerson(title, not, then, extra) {
   const find = guard(async () => { const m = ++n, { people } = await api('people?show=all&sort=last' + (q.value.trim() ? `&q=${encodeURIComponent(q.value.trim())}` : '')); if (m === n) out.replaceChildren(...people.filter((p) => p.id !== not).slice(0, 30).map((p) => el('button', { className: 'row', type: 'button', onclick: guard(() => then(p)) }, face(p.name), el('span', { className: 'what' }, el('strong', { textContent: p.name }), el('span', { className: 'small soft', textContent: p.company || '' })), el('span', { className: 'small soft', textContent: ago(p.last_at) })))); });
   q.oninput = () => { clearTimeout(wait); wait = setTimeout(find, 180); }; ask(title, extra || '', q, out, el('div', { className: 'actions' }, cancel())); find(); q.focus();
 }
+/** People as chips, with a search to add more. changed(person, added) runs on each change, and can refuse by throwing. */
+function whoPicker(start, changed = async () => {}) {
+  const chosen = [...start], chips = el('div', { className: 'chips' }), q = el('input', { type: 'search', placeholder: 'Add somebody', 'aria-label': 'Add somebody', autocomplete: 'off' }), out = el('div', { className: 'panel found', hidden: true }); let n = 0, wait;
+  const draw = () => chips.replaceChildren(...chosen.map((p) => el('span', { className: 'tag' }, el('a', { href: `/people/${p.id}`, textContent: p.name }), !p.fixed && el('button', { type: 'button', className: 'x', 'aria-label': `Take ${p.name} off`, textContent: '\u00d7', onclick: guard(async () => { await changed(p, false); chosen.splice(chosen.indexOf(p), 1); draw(); }) }))));
+  const find = guard(async () => { const m = ++n, text = q.value.trim(); if (!text) { out.hidden = true; return; } const { people } = await api(`people?show=all&sort=last&q=${encodeURIComponent(text)}`); if (m !== n) return; out.hidden = false; out.replaceChildren(...people.filter((p) => !chosen.some((c) => c.id === p.id)).slice(0, 6).map((p) => el('button', { className: 'row', type: 'button', onclick: guard(async () => { const one = { id: p.id, name: p.name }; await changed(one, true); chosen.push(one); q.value = ''; out.hidden = true; draw(); q.focus(); }) }, face(p.name), el('span', { className: 'what' }, el('strong', { textContent: p.name }), el('span', { className: 'small soft', textContent: p.company || '' })), el('span', { className: 'small soft', textContent: ago(p.last_at) }))), people.length ? '' : el('p', { className: 'soft small', style: 'padding:10px 16px;margin:0', textContent: 'Nobody matches that.' })); });
+  q.oninput = () => { clearTimeout(wait); wait = setTimeout(find, 180); }; q.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); out.querySelector('button')?.click(); } };
+  draw(); return { node: el('div', { className: 'who-pick' }, chips, q, out), chosen };
+}
+/** "With Ann, Bo and you", each one a link. */
+const withWho = (people) => people?.length ? el('span', { className: 'small soft with' }, 'With ', people.slice(0, 12).flatMap((p, i) => [i ? ', ' : '', el('a', { href: `/people/${p.id}`, textContent: p.name })]), people.length > 12 ? ` and ${people.length - 12} more` : '', ' and you') : null;
+
+/** The groups and parts of life several people can be put in at once. */
+function groupPeople(ids, tags, then) {
+  const name = el('input', { list: 'groups', required: true, autocomplete: 'off', placeholder: 'Sailing, rowing club, family' }), send = async (tag) => { const { id } = await api('people/group', { ids, tag }); $('dialog').close(); await then(); say(`Added to ${tag}.`, undoing(id, then)); };
+  ask(ids.length > 1 ? `Add ${ids.length} people to a group` : 'Add to a group', el('form', { onsubmit: guard(() => send(name.value.trim())) }, el('datalist', { id: 'groups' }, tags.map((t) => el('option', { value: t.tag }))), el('label', {}, 'Group', name), tags.length ? el('div', { className: 'chips', style: 'margin-bottom:14px' }, tags.slice(0, 14).map((t) => el('button', { type: 'button', className: 'chip', textContent: t.tag, onclick: guard(() => send(t.tag)) }))) : '', el('div', { className: 'actions' }, cancel(), el('button', { className: 'main', textContent: 'Add' })))); name.focus();
+}
+
+/** Kept while moving between people, so Back returns to the same place in the same list. */
+const view = { show: 'talked', sort: localStorage.sort || 'last', area: '', group: '', q: '', y: 0, shown: 80 };
+async function peoplePage() {
+  const wanted = new URLSearchParams(location.search); if ([...wanted].length) { Object.assign(view, { show: wanted.get('show') || 'talked', area: wanted.get('area') || '', q: wanted.get('q') || '', group: wanted.get('tag') ? `t:${wanted.get('tag')}` : wanted.get('company') ? `c:${wanted.get('company')}` : '', y: 0 }); history.replaceState(null, '', '/people'); }
+  const table = el('div', { className: 'panel table' }), bar = el('div', { className: 'glass selbar', hidden: true }), picked = new Set(); let got, asked = 0, wait;
+  const q = el('input', { type: 'search', placeholder: 'Search names, companies, addresses', 'aria-label': 'Search people', value: view.q });
+  const show = el('select', { 'aria-label': 'Show' }, options([['talked', 'People I talk to'], ['favourites', 'Favourites'], ['all', 'Everybody'], ['hidden', 'Hidden']], view.show)), sort = el('select', { 'aria-label': 'Sort by' }, options([['last', 'Last talked'], ['most', 'Most in 90 days'], ['name', 'Name'], ['added', 'Newest']], view.sort)), area = el('select', { 'aria-label': 'Relationship' }), group = el('select', { 'aria-label': 'Group or company' });
+  const row = (p) => { const box = el('input', { type: 'checkbox', checked: picked.has(p.id), 'aria-label': `Select ${p.name}`, onchange: () => { if (box.checked) picked.add(p.id); else picked.delete(p.id); drawBar(); } });
+    return el('div', { className: 'prow' }, el('label', { className: 'tickbox' }, box), el('a', { className: 'pname', href: `/people/${p.id}` }, face(p.name), el('span', {}, el('strong', { className: 'cut' }, p.name, starred(p)), p.company && el('span', { className: 'small soft cut', textContent: p.company }))), el('span', { className: 'pgroups' }, p.areas.slice(0, 3).map((a) => el('span', { className: 'chip mini-chip' + (p.guessed ? ' guess' : ''), title: p.guessed ? 'A guess from the accounts you talk on' : '', textContent: areaName(a) })), p.tags.slice(0, 3).map((t) => el('span', { className: 'chip mini-chip group', textContent: t }))),
+      el('span', { className: 'small soft cut pmail', textContent: p.email || '' }), el('span', { className: 'small soft cut pphone', textContent: p.phone || '' }), el('span', { className: 'small soft plast' }, ago(p.last_at), p.last_at ? el('span', { className: 'cut', textContent: appName(p.last_source) }) : '')); };
+  const draw = () => {
+    const rows = got.people.slice(0, view.shown), fav = view.show !== 'favourites' && !view.q ? rows.filter((p) => p.favourite) : [], rest = rows.filter((p) => !fav.includes(p)), part = (t, n) => el('h3', { className: 'thead' }, t, el('span', { className: 'soft', textContent: n.toLocaleString() }));
+    table.replaceChildren(...(fav.length ? [part('Favourites', fav.length), ...fav.map(row)] : []), ...(rest.length ? [part(fav.length ? 'Everybody else' : 'People', got.people.length - fav.length), ...rest.map(row)] : []),
+      got.people.length > view.shown ? el('p', { className: 'empty' }, el('button', { textContent: `Show more of ${got.people.length.toLocaleString()}`, onclick: () => { view.shown += 200; draw(); } })) : got.people.length ? '' : el('p', { className: 'empty', textContent: view.q || view.group || view.area ? 'Nobody matches that.' : view.show === 'talked' ? 'Nobody yet. People appear here once your contacts, messages or email have synced.' : 'Nobody here yet.' }));
+  };
+  const drawBar = () => {
+    bar.hidden = !picked.size; const ids = [...picked], put = (a) => guard(async () => { const { id } = await api('people/group', { ids, area: a }); await load(); say(`Marked as ${areaName(a)}.`, undoing(id, load)); });
+    bar.replaceChildren(el('b', { textContent: `${picked.size} selected` }), el('button', { className: 'main', textContent: 'Add to a group', onclick: () => groupPeople(ids, got.tags, load) }), ...areas.slice(0, 4).map((a) => el('button', { textContent: a.name, onclick: put(a.id) })), el('button', { className: 'plain', textContent: 'Clear', onclick: () => { picked.clear(); draw(); drawBar(); } }));
+  };
+  const load = async () => {
+    const n = ++asked, [kind, what] = [view.group[0], view.group.slice(2)], r = await api('people?' + new URLSearchParams({ show: view.show, sort: view.sort, ...(view.q && { q: view.q }), ...(view.area && { area: view.area }), ...(kind === 't' && { tag: what }), ...(kind === 'c' && { company: what }) })); if (n !== asked) return;
+    got = r; areas = r.areas; area.replaceChildren(...options([['', 'Any relationship'], ...areas.map((a) => [a.id, a.name])], view.area));
+    group.replaceChildren(...options([['', 'Any group']], view.group), r.tags.length ? el('optgroup', { label: 'Groups' }, options(r.tags.map((t) => [`t:${t.tag}`, `${t.tag} (${t.n})`]), view.group)) : '', r.companies.length ? el('optgroup', { label: 'Companies' }, options(r.companies.map((c) => [`c:${c.company}`, `${c.company} (${c.n})`]), view.group)) : ''); if (view.group && group.value !== view.group) { group.append(el('option', { value: view.group, textContent: what, selected: true })); }
+    draw(); drawBar();
+  };
+  const changed = guard(async () => { Object.assign(view, { show: show.value, sort: sort.value, area: area.value, group: group.value, q: q.value.trim(), shown: 80, y: 0 }); localStorage.sort = sort.value; await load(); });
+  q.oninput = () => { clearTimeout(wait); wait = setTimeout(changed, 180); }; for (const s of [show, sort, area, group]) s.onchange = changed;
+  await load(); document.title = 'People, Life Store'; const y = view.y; requestAnimationFrame(() => scrollTo(0, y));
+  return [peopleTabs('/people'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'People' })), el('button', { className: 'main', textContent: 'Add somebody', onclick: addSomebody })), el('div', { className: 'filters' }, q, show, area, group, sort), table, bar];
+}
+addEventListener('scroll', () => { if (location.pathname === '/people' && page.querySelector('.table')) view.y = scrollY; }, { passive: true });
+
+/* ---------- events and moments ---------- */
+
+const eventDay = (e) => e.day ? dateOf(e.day) : new Date(e.at);
+/** One thing that happened. me is whose page it is on, so they are not listed again. */
+function momentRow(e, again, { dated } = {}) {
+  const own = e.kind === 'moment' || e.moment, d = eventDay(e), often = e.repeats ? `${e.repeats}${e.count > 1 ? `, ${e.count} so far` : ''}` : e.count > 1 ? `${e.count} times this month` : '';
+  return el('li', { className: 'moment' }, dated && el('span', { className: 'mdate' }, el('b', { textContent: fmt({ day: 'numeric', month: 'short' }).format(d) }), el('span', { className: 'small soft', textContent: fmt({ weekday: 'short' }).format(d) })), el('span', { className: 'dot' + (own ? ' own' : '') }, icon(own ? 'spark' : e.kind === 'meeting' ? 'doc' : 'cal')),
+    el('div', { className: 'g' }, el('button', { className: 'mtitle', textContent: e.title || 'No title', onclick: guard(() => (own ? momentDialog({ ...e, id: e.moment || e.id }, again) : eventDialog(e.ref, again))) }), el('span', { className: 'small soft' }, [!dated && fmt({ weekday: 'short', day: 'numeric', month: 'short' }).format(d), !own && !e.all_day && timeText(e.at), often, own && e.place].filter(Boolean).join(' \u00b7 ')), withWho(e.people)));
+}
+async function eventDialog(ref, again = async () => {}) {
+  const e = await api(`event?ref=${ref}`), text = (e.body || '').trim();
+  const who = whoPicker(e.people.map((p) => ({ ...p, fixed: !p.guest })), async (p, added) => { if (added) { await api('event/people', { ref, person: p.id }); p.guest = (await api(`event?ref=${ref}`)).people.find((x) => x.id === p.id)?.guest; } else await api('event/people', { remove: p.guest }); await again(); });
+  ask(e.title || 'No title', el('p', { className: 'soft', textContent: `${fullDay(e.at)}${e.all_day ? '' : `, ${timeText(e.at)}${e.end_at ? ` to ${timeText(e.end_at)}` : ''}`}` }), text ? el('p', { className: 'body eventbody', textContent: text.length > 3000 ? text.slice(0, 3000) + '...' : text }) : '',
+    e.kind === 'event' ? [el('h3', { textContent: 'Who was there' }), el('p', { className: 'small soft', textContent: 'People you add here show on their page too. For something that repeats, they are added to all of it.' }), who.node] : e.people.length ? el('p', {}, withWho(e.people)) : '',
+    el('div', { className: 'actions', style: 'margin-top:18px' }, /^https:/.test(e.url || '') && el('a', { className: 'button', href: e.url, target: '_blank', rel: 'noopener noreferrer', textContent: `Open in ${appName(e.source)}` }), el('button', { type: 'button', textContent: 'Remind me', onclick: () => remind({ title: e.title || '', path: '/events' }, again) }), cancel('Close')));
+}
+/** Something the owner writes down: a trip, a birthday dinner, a first meeting. */
+function momentDialog(m, again) {
+  const f = { title: el('input', { value: m.title || '', required: true, maxLength: 300, autocomplete: 'off', placeholder: 'Dinner at the club' }), day: el('input', { type: 'date', required: true, value: m.day || isoDay(new Date()) }), place: el('input', { value: m.place || '', autocomplete: 'off' }), body: el('textarea', { value: m.body || '' }) }, who = whoPicker([...(m.with || []), ...(m.people || [])].filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i));
+  ask(m.id ? 'Edit event' : 'Add an event', el('form', { onsubmit: guard(async () => { const { id } = await api('moment', { ...(m.id && { id: m.id }), title: f.title.value, day: f.day.value, place: f.place.value, body: f.body.value, people: who.chosen.map((p) => p.id) }); $('dialog').close(); await again(); say(m.id ? 'Saved.' : 'Added.', undoing(id, again)); }) },
+    el('label', {}, 'What happened', f.title), el('div', { className: 'half' }, el('label', {}, 'Day', f.day), el('label', {}, 'Place', f.place)), el('div', { className: 'field' }, el('span', { className: 'flabel', textContent: 'Who was there' }), who.node), el('label', {}, 'Notes', f.body),
+    el('div', { className: 'actions' }, m.id && el('button', { type: 'button', className: 'plain danger', textContent: 'Remove', onclick: guard(async () => { const { id } = await api('moment', { remove: m.id }); $('dialog').close(); await again(); say('Removed.', undoing(id, again)); }) }), el('span', { className: 'grow' }), cancel(), el('button', { className: 'main', textContent: m.id ? 'Save' : 'Add' }))));
+  if (!m.id) f.title.focus();
+}
+async function eventsPage() {
+  const at = { when: 'past', person: null, all: false, q: '' }, box = el('div'), whenBox = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'When' }), q = el('input', { type: 'search', placeholder: 'Search events', 'aria-label': 'Search events' }), whoBox = el('span'), all = el('input', { type: 'checkbox' }); let wait, asked = 0;
+  const load = async () => {
+    const n = ++asked; whenBox.replaceChildren(...[['past', 'Past'], ['coming', 'Coming up']].map(([k, t]) => el('button', { textContent: t, 'aria-pressed': String(k === at.when), onclick: guard(async () => { at.when = k; await load(); }) })));
+    whoBox.replaceChildren(el('button', { className: 'button', textContent: at.person ? `With ${at.person.name} \u00d7` : 'With anyone', onclick: guard(async () => { if (at.person) { at.person = null; await load(); } else choosePerson('Events with', null, async (p) => { $('dialog').close(); at.person = p; await load(); }); }) }));
+    const list = el('div'), more = el('p', { className: 'empty' }); let month = '', ul, offset = 0;
+    const next = async () => { const r = await api('events?' + new URLSearchParams({ when: at.when, offset, ...(at.person && { person: at.person.id }), ...(at.q && { q: at.q }), ...(at.all && { all: 1 }) })); if (n !== asked) return;
+      for (const e of r.entries) { if (e.month !== month) { month = e.month; ul = el('ul', { className: 'panel story' }); list.append(el('h2', { textContent: fmt({ month: 'long', year: 'numeric' }).format(dateOf(month + '-01')) }), ul); } ul.append(momentRow(e, load, { dated: true })); }
+      offset = r.next; more.replaceChildren(r.next ? el('button', { textContent: 'Show more', onclick: guard(next) }) : ''); more.hidden = !r.next; if (!list.children.length) list.append(el('div', { className: 'panel empty', textContent: at.when === 'coming' ? 'Nothing coming up with anyone.' : 'Nothing here yet. Add an event, or tick the box to see your whole calendar.' })); };
+    await next(); if (n === asked) box.replaceChildren(list, more);
+  };
+  q.oninput = () => { clearTimeout(wait); wait = setTimeout(guard(async () => { at.q = q.value.trim(); await load(); }), 220); }; all.onchange = guard(async () => { at.all = all.checked; await load(); });
+  await load(); document.title = 'Events, Life Store';
+  return [peopleTabs('/events'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Events' }), el('p', { textContent: 'What you have done, and who with. Your calendar fills this in.' })), whenBox, el('button', { className: 'main', textContent: 'Add an event', onclick: () => momentDialog({}, load) })), el('div', { className: 'filters three' }, q, whoBox, el('label', { className: 'tickline' }, all, 'Include events with nobody in them')), box];
+}
 
 /* ---------- one person ---------- */
 
-const TABS = [['overview', 'Overview'], ['email', 'Emails'], ['message', 'Messages'], ['call', 'Calls'], ['meeting', 'Meetings'], ['details', 'Details']];
+const TABS = [['overview', 'Overview'], ['email', 'Emails'], ['message', 'Messages'], ['call', 'Calls'], ['meeting', 'Meetings'], ['details', 'Manage']];
 async function personPage(id) {
-  let p = await api(`person?id=${id}`), keep, todo; if (String(p.id) !== id) history.replaceState(null, '', `/people/${p.id}${location.search}`);
+  let [p, list] = await Promise.all([api(`person?id=${id}`), api('areas')]), keep, todo, tags = []; areas = list; if (String(p.id) !== id) history.replaceState(null, '', `/people/${p.id}${location.search}`);
   id = p.id; document.title = `${p.name}, Life Store`;
-  const head = el('div'), side = el('aside', { className: 'glass side', 'aria-label': 'About them' }), tabs = el('div', { className: 'tabs', role: 'tablist' }), body = el('div', { role: 'tabpanel' }); let tab = new URLSearchParams(location.search).get('tab') || 'overview';
+  const head = el('div'), side = el('aside', { className: 'side', 'aria-label': 'About them' }), tabs = el('div', { className: 'utabs', role: 'tablist' }), body = el('div', { role: 'tabpanel' }); let tab = new URLSearchParams(location.search).get('tab') || 'overview';
   const extras = async () => { [keep, todo] = await Promise.all([api(`touch?person=${id}`), api(`reminders?person=${id}`)]); };
-  await extras();
+  const again = async () => { p = await api(`person?id=${id}`); await extras(); draw(); if (tab === 'overview') await story(); if (tab === 'details') details(); };
   /** Save, redraw, and offer to undo the change that was just made. */
-  const save = async (path, data, message) => { await api(path, data); p = await api(`person?id=${id}`); await extras(); $('dialog').close(); drawHead(); if (tab === 'details') details(); const last = p.history.find((h) => !h.undone_at); say(message || 'Saved.', last && guard(async () => { await api('undo', { id: last.id }); p = await api(`person?id=${id}`); await extras(); drawHead(); await open(tab); say('Undone.'); })); };
+  const save = async (path, data, message) => { await api(path, data); p = await api(`person?id=${id}`); await extras(); $('dialog').close(); draw(); if (tab === 'details') details(); const last = p.history.find((h) => !h.undone_at); say(message || 'Saved.', last && undoing(last.id, again)); };
   const change = (patch, message) => save('people/change', { id, patch }, message);
+  /** A small box for one thing. Every Add and every value on the page opens one of these. */
+  const one = (title, inputs, send, remove) => { ask(title, el('form', { onsubmit: guard(send) }, inputs, el('div', { className: 'actions' }, remove && el('button', { type: 'button', className: 'plain danger', textContent: 'Remove', onclick: guard(remove) }), el('span', { className: 'grow' }), cancel(), el('button', { className: 'main', textContent: 'Save' })))); $('dialog').querySelector('input, textarea')?.focus(); };
+  const line = (label, input) => el('label', {}, label, input), box = (value, props = {}) => el('input', { value: value || '', autocomplete: 'off', ...props });
 
-  function drawHead() {
-    const fact = (k, v) => v && el('div', {}, el('dt', { textContent: k }), el('dd', {}, v));
-    const touch = p.last_at ? `${ago(p.last_at)}, ${appName(p.last_source)}` : 'Never';
-    head.replaceChildren(el('a', { className: 'button back', href: '/people', textContent: 'All people' }), el('div', { className: 'top' }, face(p.name), el('div', { className: 'grow' }, el('h1', { textContent: p.name }), el('span', { className: 'small soft', textContent: `Last in touch: ${touch}` })), el('button', { className: 'about', textContent: 'About', onclick: () => side.scrollIntoView({ behavior: 'smooth' }) })));
-    side.replaceChildren(el('div', { className: 'who' }, face(p.name, true), el('h2', { textContent: p.name }), el('span', { className: 'soft', textContent: p.company || (p.last_at ? touch : '') })), (p.hidden || p.is_me) ? el('p', { className: 'soft small', textContent: p.is_me ? 'This is you, so it is left out of your list.' : 'Hidden from your list.' }) : '',
-      el('div', { className: 'actions' }, el('button', { 'aria-pressed': String(p.favourite), 'aria-label': 'Favourite', className: p.favourite ? 'star' : '', textContent: p.favourite ? '★' : '☆', onclick: guard(() => change({ favourite: !p.favourite }, p.favourite ? 'Taken off favourites.' : 'Added to favourites.')) }), el('button', { className: 'main', textContent: 'Copy for AI', onclick: () => copyForAi(p) }), el('button', { textContent: 'Remind me', onclick: () => remind({ person: p, path: `/people/${id}` }, async () => { await extras(); drawHead(); }) }), el('button', { textContent: 'Edit', onclick: editPerson })),
-      el('dl', { className: 'facts' }, !p.hidden && !p.is_me && fact('Keep in touch', rhythmPicker(p, keep, keep.people[0]?.every, (every) => save('touch/set', { person: id, every }, every > 0 ? 'Saved. You will see them when it is time.' : 'Saved.'))),
-        todo.reminders.length ? fact('Reminders', el('ul', { className: 'todo' }, todo.reminders.map((r) => reminderRow(r, todo.today, async () => { await extras(); drawHead(); }, true)))) : null, fact('Birthday', p.birthday && birthdayText(p.birthday)), fact('How you met', p.met), p.notes.slice(0, 2).map((x) => fact('Note', x.body.length > 240 ? x.body.slice(0, 240) + '...' : x.body)), p.relationships.slice(0, 4).map((x) => fact(x.type, el('a', { href: `/people/${x.other_id}`, textContent: x.name }))),
-        fact('Tags', p.tags.length ? p.tags.map((t) => el('a', { className: 'tag', href: `/people?show=all&tag=${encodeURIComponent(t)}`, textContent: t })) : null), fact('Last 90 days', p.recent ? plural(p.recent, 'message, call or email', 'messages, calls and emails') : null)));
-    const n = { email: p.emails, message: p.messages, call: p.calls, meeting: p.meetings };
-    tabs.replaceChildren(...TABS.filter(([k]) => !(k in n) || n[k]).map(([k, t]) => el('button', { role: 'tab', 'aria-selected': String(k === tab), textContent: t + (n[k] ? ` ${n[k].toLocaleString()}` : ''), onclick: guard(() => open(k)) })));
+  const EDIT = {
+    name: () => { const i = box(p.name, { required: true }); one('Name', line('Name', i), () => change({ name: i.value })); },
+    company: () => { const i = box(p.company); one('Company or school', line('Company or school', i), () => change({ company: i.value })); },
+    birthday: () => { const [, y, md] = (p.birthday || '').match(/^(\d{4}|-)-(\d\d-\d\d)$/) || [], i = el('input', { type: 'date', value: md ? `${y === '-' ? 2000 : y}-${md}` : '' }), no = el('input', { type: 'checkbox', checked: y === '-' }); one('Birthday', [line('Birthday', i), el('label', { className: 'tickline' }, no, 'I do not know the year')], () => change({ birthday: !i.value ? '' : no.checked ? `--${i.value.slice(5)}` : i.value }), p.birthday && (() => change({ birthday: '' }))); },
+    met: () => { const t = el('textarea', { value: p.met || '' }); one('How you met', line('How you met', t), () => change({ met: t.value })); },
+    contact: () => { const i = box('', { placeholder: 'Email address or phone number', required: true }); one('Email or phone', line('Email address or phone number', i), () => save('people/address', { person: id, value: i.value })); },
+    note: (n) => { const t = el('textarea', { value: n?.body || '', required: true, style: 'min-height:150px' }); one(n ? 'Note' : `A note about ${p.name}`, line('Note', t), () => save('people/note', n ? { id: n.id, body: t.value } : { person: id, body: t.value }), n && (() => save('people/note', { id: n.id, body: '' }, 'Note removed.'))); },
+    field: (f) => { const l = box(f?.label, { required: true, placeholder: 'Boat, coffee order, allergy' }), v = box(f?.value, { required: true }); one(f ? f.label : 'Something else', [line('What it is', l), line('Value', v)], () => save('people/field', { person: id, id: f?.id, label: l.value, value: v.value }), f && (() => save('people/field', { person: id, id: f.id, label: f.label, value: '' }, 'Removed.'))); },
+    relate: () => { const type = box('', { placeholder: 'Brother, coach, flatmate', list: 'ties' }); choosePerson(`Who does ${p.name} know?`, id, (o) => { if (!type.value.trim()) { type.focus(); throw new Error('Say how they are connected.'); } return save('people/relate', { person: id, other: o.id, type: type.value }); }, el('div', {}, el('datalist', { id: 'ties' }, ['Partner', 'Mum', 'Dad', 'Parent', 'Child', 'Brother', 'Sister', 'Friend', 'Flatmate', 'Colleague', 'Boss', 'Coach', 'Teacher'].map((x) => el('option', { value: x }))), line('How they are connected', type))); },
+  };
+
+  function draw() {
+    const born = p.birthday?.match(/^(\d{4})-(\d\d)-(\d\d)$/), now = new Date(), age = born && now.getFullYear() - born[1] - (now < new Date(now.getFullYear(), born[2] - 1, born[3]) ? 1 : 0);
+    const fact = (name, k, v) => v && el('span', { className: 'fact' }, icon(name), el('span', { className: 'soft', textContent: k }), el('b', {}, v)), mine = p.areas || [];
+    const flip = (a) => guard(async () => { await api('people/change', { id, patch: { areas: mine.includes(a) ? mine.filter((x) => x !== a) : [...mine, a] } }); await again(); });
+    head.replaceChildren(el('div', { className: 'phead' }, el('span', { className: 'pface' }, face(p.name, true), el('button', { className: 'fav' + (p.favourite ? ' on' : ''), 'aria-pressed': String(p.favourite), 'aria-label': 'Favourite', textContent: p.favourite ? '★' : '☆', onclick: guard(() => change({ favourite: !p.favourite }, p.favourite ? 'Taken off favourites.' : 'Added to favourites.')) })),
+      el('div', { className: 'grow' }, el('h1', {}, el('button', { className: 'asis', title: 'Change the name', textContent: p.name, onclick: EDIT.name })), el('p', { className: 'soft', textContent: [p.company, age && `${age} years old`, p.is_me && 'This is you', p.hidden && 'Hidden from your list'].filter(Boolean).join(' \u00b7 ') }),
+        el('div', { className: 'pfacts' }, fact('wave', 'Last talked', p.last_at ? `${ago(p.last_at)}, ${appName(p.last_source)}` : 'Never'), fact('cal', 'Last met', told?.met_at ? ago(told.met_at) : null), fact('gift', 'Birthday', p.birthday && birthdayText(p.birthday)))),
+      el('div', { className: 'pdo' }, el('button', { textContent: 'Remind me', onclick: () => remind({ person: p, path: `/people/${id}` }, again) }), el('button', { textContent: 'Copy for AI', onclick: () => copyForAi(p) }), el('button', { className: 'main', textContent: 'Add an event', onclick: () => momentDialog({ with: [{ id, name: p.name }] }, again) }))),
+      el('div', { className: 'pgroup' }, areas.slice(0, 5).map((a) => el('button', { className: 'chip' + (mine.includes(a.id) ? p.guessed ? ' guess on' : ' on' : ''), 'aria-pressed': String(mine.includes(a.id)), title: p.guessed && mine.includes(a.id) ? 'A guess from the accounts you talk on. Press to keep it.' : '', textContent: a.name, onclick: p.guessed && mine.includes(a.id) ? guard(async () => { await api('people/change', { id, patch: { areas: mine } }); await again(); }) : flip(a.id) })), el('span', { className: 'bar' }), p.tags.map((t) => el('span', { className: 'chip group' }, el('a', { href: `/people?show=all&tag=${encodeURIComponent(t)}`, textContent: t }), el('button', { className: 'x', 'aria-label': `Take out of ${t}`, textContent: '\u00d7', onclick: guard(() => save('people/group', { ids: [id], tag: t, on: false }, `Out of ${t}.`)) }))), el('button', { className: 'chip add', textContent: '+ Group', onclick: guard(async () => { if (!tags.length) tags = (await api('people?show=favourites')).tags; groupPeople([id], tags, again); }) }),
+        !p.hidden && !p.is_me && el('span', { className: 'rhythm' }, icon('again'), rhythmPicker(p, keep, keep.people[0]?.every, (every) => save('touch/set', { person: id, every }, every > 0 ? 'Saved. You will see them when it is time.' : 'Saved.')))));
+    const n = { email: p.emails, message: p.messages, call: p.calls, meeting: 0 };
+    tabs.replaceChildren(...TABS.filter(([k]) => !(k in n) || n[k]).map(([k, t]) => el('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: guard(() => open(k)) }, t, n[k] ? el('span', { className: 'soft', textContent: n[k].toLocaleString() }) : '')));
+
+    const card = (name, title, add, ...kids) => el('section', { className: 'glass scard' }, el('h2', {}, icon(name), title, add && el('button', { className: 'addbtn', textContent: 'Add', 'aria-label': `Add to ${title}`, onclick: guard(add) })), kids);
+    const row = (k, v, edit) => el('button', { className: 'frow', onclick: edit }, el('span', { className: 'small soft', textContent: k }), el('span', { className: 'fv', textContent: v })), chip = (t, edit) => el('button', { className: 'chip add', textContent: `+ ${t}`, onclick: edit }), empty = (t) => el('p', { className: 'small soft none', textContent: t });
+    const reach = p.identities.filter((i) => /^(email|phone):/.test(i.key)).slice(0, 5).map((i) => { const mailTo = i.key.startsWith('email:'), v = i.key.slice(6); return el('a', { className: 'frow', href: `${mailTo ? 'mailto' : 'tel'}:${v}`, 'data-full': '' }, el('span', { className: 'small soft', textContent: mailTo ? 'Email' : 'Phone' }), el('span', { className: 'fv', textContent: v })); });
+    side.replaceChildren(
+      card('user', 'About', null, p.birthday && row('Birthday', birthdayText(p.birthday), EDIT.birthday), p.company && row('Company or school', p.company, EDIT.company), p.met && row('How you met', p.met, EDIT.met), reach, p.fields.map((f) => row(f.label, f.value, () => EDIT.field(f))), el('div', { className: 'chips more' }, !p.birthday && chip('Birthday', EDIT.birthday), !p.company && chip('Company', EDIT.company), !p.met && chip('How you met', EDIT.met), chip('Email or phone', EDIT.contact), chip('Something else', () => EDIT.field()))),
+      card('note', 'Notes', () => EDIT.note(), p.notes.length ? p.notes.slice(0, 6).map((x) => el('button', { className: 'frow noted', onclick: () => EDIT.note(x) }, el('span', { className: 'fv', textContent: x.body.length > 300 ? x.body.slice(0, 300) + '...' : x.body }), el('span', { className: 'small soft', textContent: dayText(x.created_at) }))) : empty('Anything worth remembering.')),
+      card('users', 'People they know', EDIT.relate, p.relationships.length ? p.relationships.map((r) => el('div', { className: 'frow pal' }, face(r.name), el('a', { className: 'g', href: `/people/${r.other_id}` }, el('b', { className: 'cut', textContent: r.name }), el('span', { className: 'small soft', textContent: r.type })), el('button', { className: 'x', 'aria-label': `Remove ${r.name}`, textContent: '\u00d7', onclick: guard(() => save('people/relate', { remove: r.id }, 'Removed.')) }))) : empty('Family, flatmates, teammates.'), told?.often.length ? el('div', { className: 'often' }, el('span', { className: 'small soft', textContent: 'Often at the same events' }), el('div', { className: 'chips' }, told.often.map((o) => el('a', { className: 'chip', href: `/people/${o.id}`, textContent: o.name })))) : ''),
+      card('bell', 'Reminders', () => remind({ person: p, path: `/people/${id}` }, again), todo.reminders.length ? el('ul', { className: 'todo' }, todo.reminders.map((r) => reminderRow(r, todo.today, again, true))) : empty('Nothing to remember.')));
   }
-  function editPerson() {
-    const f = { name: el('input', { value: p.name, autocomplete: 'off' }), company: el('input', { value: p.company || '', autocomplete: 'off' }), birthday: el('input', { value: p.birthday || '', placeholder: '2008-03-04, or --03-04 without a year', autocomplete: 'off' }), tags: el('input', { value: p.tags.join(', '), placeholder: 'sailing, school', autocomplete: 'off' }), met: el('textarea', { value: p.met || '' }) };
-    const was = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value]));
-    ask(`Edit ${p.name}`, el('form', { onsubmit: guard(async () => { const patch = Object.fromEntries(Object.entries(f).filter(([k, i]) => i.value !== was[k]).map(([k, i]) => [k, i.value])); if (Object.keys(patch).length) await change(patch); else $('dialog').close(); }) },
-      el('label', {}, 'Name', f.name), el('label', {}, 'Company or school', f.company), el('label', {}, 'Birthday', f.birthday), el('label', {}, 'Tags, with commas between', f.tags), el('label', {}, 'How you met', f.met), el('div', { className: 'actions' }, cancel(), el('button', { className: 'main', textContent: 'Save' }))));
+
+  /** What happened together, by month. Messages and email are one quiet line, because the tabs hold them. */
+  let told, months = 12;
+  async function story() {
+    const [s, r] = await Promise.all([api(`story?id=${id}`), api(`replies?person=${id}`)]); told = s; draw(); if (tab !== 'overview') return;
+    const by = new Map(), at = (m) => by.get(m) || by.set(m, { items: [] }).get(m), last = s.latest;
+    for (const m of s.months) at(m.month).n = m; for (const e of s.entries) at(isoDay(new Date(e.at)).slice(0, 7)).items.push(e); const today = isoDay(new Date()), soon = [...s.coming, ...s.moments.filter((m) => m.day > today).map((m) => ({ ...m, kind: 'moment' }))]; for (const m of s.moments) if (m.day <= today) at(m.day.slice(0, 7)).items.push({ ...m, kind: 'moment' });
+    const all = [...by].sort((a, b) => (a[0] < b[0] ? 1 : -1)), words = (n) => [n?.messages && plural(n.messages, 'message'), n?.emails && plural(n.emails, 'email'), n?.calls && plural(n.calls, 'call')].filter(Boolean).join(', ');
+    const go = (n) => guard(() => open(n.messages ? 'message' : n.emails ? 'email' : 'call'));
+    const list = el('div', { className: 'months' }), drawMonths = () => list.replaceChildren(...all.slice(0, months).map(([m, { n, items }]) => el('section', {}, el('div', { className: 'mhead' }, el('h3', { textContent: fmt({ month: 'long', year: 'numeric' }).format(dateOf(m + '-01')) }), n && el('button', { className: 'quietline', textContent: words(n), onclick: go(n) })), items.length ? el('ul', { className: 'story' }, items.sort((a, b) => eventDay(b) - eventDay(a)).map((e) => momentRow(e, again))) : '')), all.length > months ? el('p', { className: 'empty' }, el('button', { textContent: 'Show older', onclick: () => { months += 24; drawMonths(); } })) : '');
+    drawMonths();
+    body.replaceChildren(r.threads.length ? el('div', { className: 'waiting' }, el('h3', { className: 'month', textContent: 'Waiting for your reply' }), r.threads.map((w) => waitingRow(w, again))) : '',
+      last ? el('button', { className: 'latest', onclick: guard(() => open(last.kind)) }, icon('wave'), el('span', { className: 'g' }, el('span', { className: 'small soft', textContent: `${last.mine ? 'You' : p.name}, ${ago(last.at).toLowerCase()} on ${appName(last.source)}` }), el('span', { className: 'cut', textContent: last.kind === 'email' ? last.title : (last.snippet || '').replace(/\s+/g, ' ') }))) : '',
+      soon.length ? el('section', {}, el('div', { className: 'mhead' }, el('h3', { textContent: 'Coming up' })), el('ul', { className: 'story' }, soon.map((e) => momentRow(e, again)))) : '', all.length ? list : el('p', { className: 'empty', textContent: 'Nothing with them yet. Add an event, or an email address or phone number to connect their messages.' }));
   }
 
   const q = el('input', { type: 'search', placeholder: `Search everything with ${p.name}`, 'aria-label': `Search everything with ${p.name}` }); let asked = 0, wait;
   q.oninput = () => { clearTimeout(wait); wait = setTimeout(guard(async () => { const text = q.value.trim(), n = ++asked; tabs.hidden = !!text; if (!text) return open(tab); const r = await api(`find?person=${id}&q=${encodeURIComponent(text)}`); if (n === asked) body.replaceChildren(...results(r)); }), 220); };
-  async function open(k) { tab = k; drawHead(); history.replaceState(null, '', `/people/${id}${k === 'overview' ? '' : `?tab=${k}`}`); if (k === 'details') details(); else if (k === 'message') await chats(); else await feed(k === 'overview' ? '' : k); }
+  async function open(k) { tab = k; draw(); history.replaceState(null, '', `/people/${id}${k === 'overview' ? '' : `?tab=${k}`}`); if (k === 'details') details(); else if (k === 'message') await chats(); else if (k === 'overview') await story(); else await feed(k); }
   /** The newest conversation in each app, ready to read. */
   async function chats() {
     const { entries } = await api(`timeline?id=${id}&kind=message&limit=100`), by = new Map(); for (const e of entries) if (!by.has(e.source)) by.set(e.source, e);
@@ -172,37 +262,24 @@ async function personPage(id) {
   async function feed(kind) {
     const list = el('div'), more = el('p', { className: 'empty' }); let month = '', panel, offset = 0;
     const next = async () => {
-      const r = await api(`timeline?id=${id}&offset=${offset}${kind ? `&kind=${kind}` : ''}`);
-      if (r.coming.length) list.append(el('h3', { className: 'month', textContent: 'Coming up' }), el('div', { className: 'panel' }, r.coming.map((e) => entry(e))));
+      const r = await api(`timeline?id=${id}&offset=${offset}&kind=${kind}`);
       for (const e of r.entries) { const m = fmt({ month: 'long', year: 'numeric' }).format(new Date(e.at)); if (m !== month) { month = m; panel = el('div', { className: 'panel' }); list.append(el('h3', { className: 'month', textContent: m }), panel); } panel.append(entry(e)); }
       offset = r.next; more.replaceChildren(r.next ? el('button', { textContent: 'Show older', onclick: guard(next) }) : ''); more.hidden = !r.next;
-      if (!list.children.length) list.append(el('div', { className: 'panel empty', textContent: 'Nothing with them yet. Add an email address or phone number in Details to connect their messages.' }));
+      if (!list.children.length) list.append(el('p', { className: 'empty', textContent: 'Nothing here.' }));
     };
-    await next();
-    const waiting = kind ? [] : (await api(`replies?person=${id}`)).threads;
-    body.replaceChildren(waiting.length ? el('div', { className: 'waiting' }, el('h3', { className: 'month', textContent: 'Waiting for your reply' }), waiting.map((w) => waitingRow(w, () => open(tab)))) : '', list, more);
-    // Start with the last conversation already open.
-    if (!kind && !waiting.length) requestAnimationFrame(() => list.querySelector('.panel .entry[data-kind=message]:first-child > button')?.click());
+    await next(); body.replaceChildren(list, more);
   }
   function details() {
     const line = (v, ...buttons) => el('div', {}, el('span', { className: 'v' }, v), el('span', { className: 'actions' }, buttons)), act = (t, fn) => el('button', { className: 'plain', textContent: t, onclick: guard(fn) });
     const lines = (rows, empty) => el('div', { className: 'panel lines' }, rows.length ? rows : el('div', { className: 'soft', textContent: empty }));
-    const note = el('textarea', { placeholder: 'Write a note', 'aria-label': 'New note' }), address = el('input', { placeholder: 'Email address or phone number', 'aria-label': 'New address or number' }), label = el('input', { placeholder: 'Name, such as Boat', 'aria-label': 'Detail name' }), value = el('input', { placeholder: 'Value', 'aria-label': 'Detail value' });
-    const form = (send, ...kids) => el('form', { className: 'addline', onsubmit: guard(send) }, kids, el('button', { textContent: 'Add' }));
-    const editNote = (n) => { const t = el('textarea', { value: n.body }); ask('Edit note', el('form', { onsubmit: guard(() => save('people/note', { id: n.id, body: t.value })) }, el('label', {}, 'Note', t), el('div', { className: 'actions' }, cancel(), el('button', { className: 'main', textContent: 'Save' })))); };
     const move = (i) => choosePerson(`Whose is ${addressText(i.key)}?`, id, (o) => save('people/address', { move: i.id, to: o.id }, `Moved to ${o.name}.`), el('div', { className: 'actions', style: 'justify-content:flex-start;margin-bottom:10px' }, el('button', { textContent: 'Someone new', onclick: guard(() => save('people/address', { move: i.id, to: 'new' }, 'Moved to a new person.')) }), el('button', { textContent: 'Nobody', onclick: guard(() => save('people/address', { move: i.id }, 'Taken off.')) })));
-    const relate = () => { const type = el('input', { placeholder: 'Brother, coach, flatmate', required: true }); choosePerson(`Who is connected to ${p.name}?`, id, (o) => { if (!type.value.trim()) { type.focus(); throw new Error('Say how they are connected.'); } return save('people/relate', { person: id, other: o.id, type: type.value }); }, el('label', {}, 'How they are connected', type)); };
     body.replaceChildren(
-      el('h2', { style: 'margin-top:0', textContent: 'Notes' }), lines(p.notes.map((n) => line([n.body, el('div', { className: 'small soft', textContent: fullDay(n.created_at) })], act('Edit', () => editNote(n)), act('Remove', () => save('people/note', { id: n.id, body: '' }, 'Note removed.')))), 'No notes yet.'), form(() => save('people/note', { person: id, body: note.value }), note),
-      p.met ? [el('h2', { textContent: 'How you met' }), el('p', { className: 'body', textContent: p.met })] : '',
-      el('h2', { textContent: 'Addresses and numbers' }), el('p', { className: 'small soft', textContent: 'These decide whose messages and emails show here. If one is wrong, move it.' }), lines(p.identities.map((i) => line([addressText(i.key), i.name && i.name !== p.name ? el('span', { className: 'soft', textContent: `  ${i.name}` }) : ''], act('Move', () => move(i)))), 'None yet.'), form(() => save('people/address', { person: id, value: address.value }), address),
-      el('h2', { textContent: 'Your own details' }), lines(p.fields.map((f) => line([el('span', { className: 'soft', textContent: `${f.label}  ` }), f.value], act('Remove', () => save('people/field', { person: id, id: f.id, label: f.label, value: '' }, 'Removed.')))), 'Anything you want to remember that has no place above.'), form(() => save('people/field', { person: id, label: label.value, value: value.value }), label, value),
-      el('h2', { textContent: 'Relationships' }), lines(p.relationships.map((r) => line([el('a', { href: `/people/${r.other_id}`, textContent: r.name }), el('span', { className: 'soft', textContent: `  ${r.type}` })], act('Remove', () => save('people/relate', { remove: r.id }, 'Removed.')))), 'None yet.'), el('p', { style: 'margin-top:10px' }, el('button', { textContent: 'Add a relationship', onclick: relate })),
-      el('h2', { textContent: 'Your changes' }), lines(p.history.map((h) => line([h.label, el('div', { className: 'small soft', textContent: `${ago(h.at)}${h.undone_at ? ', undone' : ''}` })], h.undone_at ? '' : act('Undo', async () => { await api('undo', { id: h.id }); p = await api(`person?id=${id}`); drawHead(); details(); say('Undone.'); }))), 'You have not changed anything here.'),
+      el('h2', { style: 'margin-top:0', textContent: 'Addresses and numbers' }), el('p', { className: 'small soft', textContent: 'These decide whose messages and emails show here. If one is wrong, move it.' }), lines(p.identities.map((i) => line([addressText(i.key), i.name && i.name !== p.name ? el('span', { className: 'soft', textContent: `  ${i.name}` }) : ''], act('Move', () => move(i)))), 'None yet.'),
+      el('h2', { textContent: 'Your changes' }), lines(p.history.map((h) => line([h.label, el('div', { className: 'small soft', textContent: `${ago(h.at)}${h.undone_at ? ', undone' : ''}` })], h.undone_at ? '' : act('Undo', async () => { await api('undo', { id: h.id }); await again(); say('Undone.'); }))), 'You have not changed anything here.'),
       el('h2', { textContent: 'More' }), el('div', { className: 'actions', style: 'justify-content:flex-start' }, el('button', { textContent: 'Merge with someone', onclick: () => choosePerson(`Who else is ${p.name}?`, id, (o) => save('people/merge', { keep: id, other: o.id }, `Merged with ${o.name}.`), el('p', { className: 'soft', textContent: `Their history joins ${p.name}. You can undo it.` })) }), el('button', { textContent: p.hidden ? 'Show in my list' : 'Hide from my list', onclick: guard(() => change({ hidden: !p.hidden }, p.hidden ? 'Back in your list.' : 'Hidden.')) }), el('button', { textContent: p.is_me ? 'This is not me' : 'This is me', onclick: guard(() => change({ is_me: !p.is_me }, p.is_me ? 'Back in your list.' : 'Marked as you.')) })));
   }
-  await open(TABS.some(([k]) => k === tab) ? tab : 'overview');
-  return [peopleTabs('/people'), el('div', { className: 'people one' }, listPane(), el('section', { className: 'main-pane' }, head, el('div', { className: 'find' }, q), tabs, body), side)];
+  await extras(); if (tab === 'meeting') tab = 'overview'; await open(TABS.some(([k]) => k === tab) ? tab : 'overview'); if (!told) api(`story?id=${id}`).then((s) => { told ||= s; draw(); }, () => {});
+  return [peopleTabs('/people'), el('section', { className: 'main-pane phero' }, head), el('div', { className: 'person' }, el('section', { className: 'main-pane' }, el('div', { className: 'ptools' }, tabs, q), body), side)];
 }
 
 /* ---------- entries, shared by every page ---------- */
@@ -233,7 +310,7 @@ function showItem(e, out) { out.append(el('p', { textContent: `${fullDay(e.at)},
 function results(r) {
   const names = (h) => h.people?.length ? el('div', { className: 'small', style: 'padding:0 16px 10px' }, h.people.slice(0, 4).map((p) => el('a', { className: 'tag', href: `/people/${p.id}`, textContent: p.name }))) : '';
   const part = (title, kids) => kids.length ? [el('h3', { className: 'month', textContent: title }), el('div', { className: 'panel', style: 'margin-bottom:22px' }, kids)] : [];
-  const all = [...part('People', (r.people || []).map((p) => personRow(p))), ...part('Your notes', r.notes.map((n) => el('a', { className: 'row', href: `/people/${n.person}?tab=details` }, face(n.name), el('span', { className: 'what' }, el('strong', { textContent: n.name }), el('span', { className: 'soft', textContent: n.value })), ''))), ...part(r.hits.length === 50 ? 'Best 50 matches' : plural(r.hits.length, 'match', 'matches'), r.hits.map((h) => el('div', { className: 'entry' }, ...entry(h).childNodes, names(h))))];
+  const all = [...part('People', (r.people || []).map((p) => personRow(p))), ...part('Your events', (r.moments || []).map((m) => el('a', { className: 'row', href: '/events' }, el('span', { className: 'dot own' }, icon('spark')), el('span', { className: 'what' }, el('strong', { textContent: m.title }), el('span', { className: 'small soft', textContent: [m.people && `With ${m.people}`, m.place].filter(Boolean).join(' \u00b7 ') })), el('span', { className: 'small soft', textContent: shortDate(m.day) })))), ...part('Your notes', r.notes.map((n) => el('a', { className: 'row', href: `/people/${n.person}` }, face(n.name), el('span', { className: 'what' }, el('strong', { textContent: n.name }), el('span', { className: 'soft', textContent: n.value })), ''))), ...part(r.hits.length === 50 ? 'Best 50 matches' : plural(r.hits.length, 'match', 'matches'), r.hits.map((h) => el('div', { className: 'entry' }, ...entry(h).childNodes, names(h))))];
   return all.length ? all : [el('div', { className: 'panel empty', textContent: 'Nothing matches that. Try fewer or different words.' })];
 }
 
@@ -320,7 +397,7 @@ function remind({ r, title = '', person, path }, after) {
     el('div', { className: 'half' }, el('label', {}, 'Day', f.day), el('label', {}, 'Time', f.time)), el('label', {}, 'Note', f.note), el('div', { className: 'actions' }, cancel(), el('button', { className: 'main', textContent: r ? 'Save' : 'Add' }))));
   f.title.focus();
 }
-const remindEmail = (e) => { const id = e.person || location.pathname.match(/^\/people\/(\d+)$/)?.[1]; remind({ title: `Reply to ${e.name ? `${e.name}: ` : ''}${(e.title || 'email').replace(/^((re|fwd?)\s*:\s*)+/i, '')}`, person: id && { id: Number(id), name: e.name || page.querySelector('.who h2')?.textContent || '' }, path: id ? `/people/${id}?tab=email` : '/replies' }); };
+const remindEmail = (e) => { const id = e.person || location.pathname.match(/^\/people\/(\d+)$/)?.[1]; remind({ title: `Reply to ${e.name ? `${e.name}: ` : ''}${(e.title || 'email').replace(/^((re|fwd?)\s*:\s*)+/i, '')}`, person: id && { id: Number(id), name: e.name || page.querySelector('.phead h1')?.textContent || '' }, path: id ? `/people/${id}?tab=email` : '/replies' }); };
 
 async function remindersPage() {
   const box = el('div'), pick = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'Show' }); let show = 'open';
@@ -345,7 +422,7 @@ function rhythmPicker(p, t, value, pick) {
   if (pick) s.onchange = guard(() => pick(s.value === '' ? null : s.value === 'never' ? 'never' : Number(s.value))); return s;
 }
 async function touchPage() {
-  const box = el('div');
+  const box = el('div'), filter = el('input', { type: 'search', placeholder: 'Filter people', 'aria-label': 'Filter people', oninput: () => drawBoard() }); let drawBoard;
   const draw = async () => {
     const t = await api('touch'), due = t.people.filter((p) => p.due), last = (p) => (p.last_at ? `${ago(p.last_at)}, ${appName(p.last_source)}` : 'Never talked'), named = (n) => t.rhythms.find((r) => r.days === n)?.name;
     const act = async (path, body, message) => { const { id } = await api(path, body); await draw(); say(message, undoing(id, draw)); };
@@ -353,26 +430,28 @@ async function touchPage() {
     const later = () => { const d = new Date(); d.setDate(d.getDate() + 7); d.setHours(8, 0, 0, 0); return d.toISOString(); };
     const who = (p, text) => el('a', { className: 'g', href: `/people/${p.id}` }, el('b', { className: 'cut' }, p.name, p.favourite && el('span', { className: 'star', textContent: ' ★', 'aria-label': 'favourite' })), el('span', { className: 'small soft cut', textContent: text }));
     const row = (p, text, ...more) => el('li', { className: 'touchrow' }, face(p.name), who(p, text), el('div', { className: 'actions' }, more));
-    const column = ({ days, name }) => {
-      const some = t.people.filter((p) => p.every === days), c = el('section', { className: 'panel col' + (some.length ? '' : ' none') }, el('h3', {}, name, el('span', { className: 'soft', textContent: some.length || '' })), some.map((p) => { const one = el('div', { className: 'mini', draggable: true }, who(p, last(p)), p.due && el('span', { className: 'count', textContent: 'Due' }), rhythmPicker(p, t, p.every, (every) => set(p, every))); one.ondragstart = (ev) => ev.dataTransfer.setData('text/plain', `touch:${p.id}`); return one; }));
+    const until = (p) => { const n = Math.round((new Date(p.snoozed_until > p.due_at ? p.snoozed_until : p.due_at) - Date.now()) / 864e5); return p.due ? 'Due' : n < 1 ? 'Next tomorrow' : n < 14 ? `Next in ${plural(n, 'day')}` : n < 60 ? `Next in ${Math.round(n / 7)} weeks` : `Next in ${Math.round(n / 30.4)} months`; };
+    const why = { favourite: 'A favourite', quiet: 'You used to talk often', often: 'You talk often' }, match = (p) => p.name.toLowerCase().includes(filter.value.trim().toLowerCase());
+    /** Drag a card, or use its menu. days is null for people nobody has decided about. */
+    const column = ({ days, name }, some, note) => {
+      const c = el('section', { className: 'panel col', 'aria-label': name }, el('h3', {}, name, el('span', { className: 'soft', textContent: some.length })), note && el('p', { className: 'small soft', textContent: note }), some.length ? some.map((p) => { const one = el('div', { className: 'mini', draggable: true }, face(p.name), who(p, last(p)), rhythmPicker(p, t, days ?? '', (every) => set(p, every)), el('span', { className: 'chip mini-chip' + (p.due ? ' on' : ''), textContent: days ? until(p) : why[p.why] })); one.ondragstart = (ev) => ev.dataTransfer.setData('text/plain', `touch:${p.id}`); return one; }) : el('p', { className: 'drop small soft', textContent: filter.value ? 'Nobody matches.' : days ? 'Nobody yet. Drag someone here to give them this rhythm.' : 'Everyone is decided.' }));
       c.ondragover = (ev) => { ev.preventDefault(); c.classList.add('over'); }; c.ondragleave = (ev) => { if (!c.contains(ev.relatedTarget)) c.classList.remove('over'); };
-      c.ondrop = guard(async (ev) => { c.classList.remove('over'); const p = t.people.find((x) => `touch:${x.id}` === ev.dataTransfer.getData('text/plain')); if (p && p.every !== days) await set(p, days); }); return c;
+      c.ondrop = guard(async (ev) => { ev.preventDefault(); c.classList.remove('over'); const p = [...t.people, ...t.suggestions].find((x) => `touch:${x.id}` === ev.dataTransfer.getData('text/plain')); if (p && (t.people.includes(p) ? p.every : null) !== days) await set(p, days); }); return c;
     };
-    const why = { favourite: 'A favourite', quiet: 'You used to talk often', often: 'You talk often' };
-    box.replaceChildren(...(due.length ? [el('h2', { textContent: `Due (${due.length})` }), el('ul', { className: 'panel' }, due.map((p) => row(p, `${named(p.every)}. ${last(p)}`, el('button', { textContent: 'Next week', onclick: guard(() => act('touch/snooze', { person: p.id, until: later() }, `${p.name} comes back in a week.`)) }), el('button', { textContent: 'Remind me', onclick: () => remind({ title: `Message ${p.name}`, person: p, path: `/people/${p.id}` }) }))))] : []),
-      ...(t.people.length ? [el('h2', { textContent: 'Your board' }), el('div', { className: 'board' }, t.rhythms.map(column))] : []),
-      ...(t.suggestions.length ? [el('h2', { textContent: 'Suggestions' }), el('ul', { className: 'panel' }, t.suggestions.map((p) => { const s = rhythmPicker(p, { rhythms: t.rhythms }, p.every); s.querySelector('[value=""]').remove(); s.querySelector('[value=never]').remove(); return row(p, `${why[p.why]}. ${last(p)}`, s, el('button', { className: 'main', textContent: 'Add', onclick: guard(() => set(p, Number(s.value))) }), el('button', { className: 'plain', textContent: 'Not them', onclick: guard(() => set(p, 'never')) })); }))] : []),
-      t.people.length + t.suggestions.length ? '' : el('div', { className: 'panel empty', textContent: 'Nobody yet. Open a person and choose how often to keep in touch.' }));
+    const boardAt = box.querySelector('.board')?.scrollLeft || 0;
+    drawBoard = () => { const b = el('div', { className: 'board' }, column({ days: null, name: 'Not decided yet' }, t.suggestions.filter(match), 'Suggested from who you talk to, or used to.'), t.rhythms.map((r) => column(r, t.people.filter((p) => p.every === r.days && match(p))))), old = box.querySelector('.board'); if (old) old.replaceWith(b); return b; };
+    box.replaceChildren(...(due.length ? [el('h2', { textContent: `Due (${due.length})` }), el('ul', { className: 'panel', style: 'margin-bottom:22px' }, due.map((p) => row(p, `${named(p.every)}. ${last(p)}`, el('button', { textContent: 'Next week', onclick: guard(() => act('touch/snooze', { person: p.id, until: later() }, `${p.name} comes back in a week.`)) }), el('button', { textContent: 'Remind me', onclick: () => remind({ title: `Message ${p.name}`, person: p, path: `/people/${p.id}` }) }))))] : []), drawBoard());
+    box.querySelector('.board').scrollLeft = boardAt;
   };
   await draw(); document.title = 'Keep in touch, Life Store';
-  return [peopleTabs('/touch'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Keep in touch' }), el('p', { textContent: 'Choose how often. Real messages, calls and emails count by themselves.' }))), box];
+  return [peopleTabs('/touch'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Keep in touch' }), el('p', { textContent: 'Drag people into a column to say how often. Real messages, calls and emails count by themselves.' })), el('div', { className: 'boardfilter' }, filter)), box];
 }
 
 /* ---------- home ---------- */
 
 /** Drawings are made from our own numbers. Nothing anyone else wrote may go in here. */
 const drawing = (markup) => { const t = document.createElement('template'); t.innerHTML = markup; return t.content.firstElementChild; };
-const ICON = { reply: 'M10 8V4l-7 7 7 7v-4c5 0 8 1.500 11 5-1-7-5-11-11-11z', cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', ring: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 16a4 4 0 100-8 4 4 0 000 8z', moon: 'M20 14.500A8.500 8.500 0 019.500 4 8.500 8.500 0 1020 14.500z', card: 'M3 6h18v12H3zM3 10h18M7 15h3', wave: 'M4 5h16v11H9l-5 4z', year: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4z', screen: 'M3 5h18v11H3zM9 20h6M12 16v4', sum: 'M5 20V11M12 20V4M19 20v-6' };
+const ICON = { reply: 'M10 8V4l-7 7 7 7v-4c5 0 8 1.500 11 5-1-7-5-11-11-11z', cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', ring: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 16a4 4 0 100-8 4 4 0 000 8z', moon: 'M20 14.500A8.500 8.500 0 019.500 4 8.500 8.500 0 1020 14.500z', card: 'M3 6h18v12H3zM3 10h18M7 15h3', wave: 'M4 5h16v11H9l-5 4z', year: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4z', screen: 'M3 5h18v11H3zM9 20h6M12 16v4', sum: 'M5 20V11M12 20V4M19 20v-6', doc: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5', spark: 'M12 3l2.500 6.500L21 12l-6.500 2.500L12 21l-2.500-6.500L3 12l6.500-2.500z', user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c.5-4.500 3.500-7 8-7s7.500 2.500 8 7', users: 'M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 010 6.300M18 14.500c2 .8 3.200 2.700 3.500 5.500', note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 9h8M8 13h4', bell: 'M6 17V11a6 6 0 0112 0v6l2 1H4zM10 21h4', gift: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7c-2 0-5-.5-5-2.500S10 2 12 7c2-5 5-4.500 5-2.500S14 7 12 7z', again: 'M20 12a8 8 0 11-2.500-5.800M20 3v4h-4' };
 const card = (n, size, icon, title, end, ...kids) => { const c = el('section', { className: `glass card ${size}` }, el('h2', {}, drawing(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[icon]}"/></svg>`), title, end && (end.nodeType ? end : el('span', { className: 'end', textContent: end }))), kids); c.style.setProperty('--n', n); return c; };
 const dateOf = (day) => { const [y, m, d] = day.split('-'); return new Date(y, m - 1, d); };
 const hm = (minutes) => { const m = Math.round(minutes); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
@@ -400,8 +479,8 @@ async function homePage() {
   const drawPlan = (day) => {
     const on = h.events.filter((e) => e.from <= day && e.to >= day).sort((a, b) => b.all_day - a.all_day), due = h.reminders.filter((r) => (day === h.today ? r.day <= day : r.day === day)).sort((a, b) => (a.day < b.day) - (a.day > b.day) || (a.due < b.due ? -1 : 1)), max = more ? 99 : 3;
     const at = strip.scrollLeft; strip.replaceChildren(...Array.from({ length: 14 }, (_, i) => { const d = next(i - 7), busy = h.events.some((e) => e.from <= d && e.to >= d) || h.reminders.some((r) => r.day === d); return el('button', { className: [busy && 'has', d < h.today && 'gone', i < 4 && 'far', d === h.today && 'today'].filter(Boolean).join(' '), 'aria-pressed': String(d === day), 'aria-label': shortDay(d), onclick: () => { more = false; drawPlan(d); } }, fmt({ weekday: 'short' }).format(dateOf(d)), el('b', { textContent: dateOf(d).getDate() }), el('i')); })); strip.scrollLeft = at;
-    const line = (when, title, cls = '', url) => el('li', { className: `li ${cls}` }, el('span', { className: 'when', textContent: when }), el(url ? 'a' : 'span', { className: 'g', textContent: title || 'No title', ...(url && { href: url, target: '_blank', rel: 'noopener noreferrer' }) }));
-    plan.replaceChildren(...on.slice(0, more ? 99 : 5).map((e) => line(e.all_day ? 'All day' : e.from < day ? 'Until ' + timeText(e.end_at) : timeText(e.at), e.title, e.all_day ? '' : new Date(e.end_at || e.at) < now ? 'past' : new Date(e.at) <= now ? 'now' : '', /^https:/.test(e.url || '') ? e.url : null)),
+    const line = (when, title, cls = '', e) => el('li', { className: `li ${cls}` }, el('span', { className: 'when', textContent: when }), e ? el('span', { className: 'g' }, el('button', { className: 'mtitle', textContent: title || 'No title', onclick: guard(() => eventDialog(e.ref, async () => { h.events = (await api('home')).events; drawPlan(day); })) }), withWho(e.people)) : el('span', { className: 'g', textContent: title || 'No title' }));
+    plan.replaceChildren(...on.slice(0, more ? 99 : 5).map((e) => line(e.all_day ? 'All day' : e.from < day ? 'Until ' + timeText(e.end_at) : timeText(e.at), e.title, e.all_day ? '' : new Date(e.end_at || e.at) < now ? 'past' : new Date(e.at) <= now ? 'now' : '', e)),
       ...(due.length ? [el('li', { className: 'sub small soft', textContent: 'Reminders' })] : []), ...due.slice(0, max).map((r) => { const row = line(r.day < h.today ? shortDate(r.day) : r.due.length > 10 ? timeText(r.due) : 'All day', r.title, r.day < h.today ? 'late' : ''); if (r.key) row.append(tick(r, async () => { h.reminders = (await api('home')).reminders; drawPlan(day); })); return row; }), ...(on.length > 5 && !more || due.length > max ? [el('li', { className: 'li' }, el('button', { className: 'plain', textContent: `Show ${Math.max(0, on.length - 5) + Math.max(0, due.length - max)} more`, onclick: () => { more = true; drawPlan(day); } }))] : []), ...(on.length + due.length ? [] : [el('li', { className: 'empty', textContent: day < h.today ? 'Nothing that day.' : 'Nothing planned.' })]));
   };
   drawPlan(h.today);

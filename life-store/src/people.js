@@ -100,10 +100,13 @@ export function makePeople(db, edits) {
 
   async function stats(q, ids = null) {
     await q('DELETE FROM life.person_stats WHERE $1::bigint[] IS NULL OR person_id = ANY($1)', [ids]);
-    await q(`INSERT INTO life.person_stats (person_id, last_at, last_source, messages, emails, calls, meetings, recent)
+    // An area counts when it is more than a stray record: three or more, and at least one in fifty.
+    await q(`WITH part AS (SELECT p.person_id, r.area, count(*) AS n FROM life.person_items p JOIN core.raw r ON r.id = p.raw_id WHERE p.at <= now() AND ($1::bigint[] IS NULL OR p.person_id = ANY($1)) GROUP BY 1, 2),
+        area AS (SELECT person_id, array_agg(area ORDER BY n DESC) AS areas FROM (SELECT *, sum(n) OVER (PARTITION BY person_id) AS total, max(n) OVER (PARTITION BY person_id) AS most FROM part) x WHERE n = most OR (n >= 3 AND n * 50 >= total) GROUP BY 1)
+      INSERT INTO life.person_stats (person_id, last_at, last_source, messages, emails, calls, meetings, recent, areas)
       SELECT person_id, max(at) FILTER (WHERE kind <> 'event'), (array_agg(source ORDER BY at DESC) FILTER (WHERE kind <> 'event'))[1], count(*) FILTER (WHERE kind = 'message'), count(*) FILTER (WHERE kind = 'email'), count(*) FILTER (WHERE kind = 'call'),
-        count(*) FILTER (WHERE kind IN ('meeting','event')), count(*) FILTER (WHERE at > now() - interval '90 days' AND kind <> 'event')
-      FROM life.person_items WHERE at <= now() AND ($1::bigint[] IS NULL OR person_id = ANY($1)) GROUP BY 1`, [ids]);
+        count(*) FILTER (WHERE kind IN ('meeting','event')), count(*) FILTER (WHERE at > now() - interval '90 days' AND kind <> 'event'), coalesce((SELECT areas FROM area a WHERE a.person_id = i.person_id), '{}')
+      FROM life.person_items i WHERE at <= now() AND ($1::bigint[] IS NULL OR person_id = ANY($1)) GROUP BY 1`, [ids]);
   }
   /** An edit that moves addresses changes the counts for everyone it touched. */
   async function edit(label, fn) {
@@ -116,19 +119,27 @@ export function makePeople(db, edits) {
   /* ---------- reading ---------- */
 
   const SORT = { last: 's.last_at DESC NULLS LAST, name', name: 'lower(name)', most: 'coalesce(s.recent, 0) DESC, s.last_at DESC NULLS LAST', added: 'p.created_at DESC' };
-  async function list({ q, sort = 'last', tag, show = 'talked' } = {}) {
-    const rows = await db.q(`SELECT * FROM (SELECT p.id, ${NAME} AS name, coalesce(p.company, p.auto_company) AS company, coalesce(p.birthday, p.auto_birthday::text) AS birthday, p.tags, p.favourite, p.created_at FROM mine.people p
+  /** What to call each part of life. The names are the owner's, from settings, such as {"work": "The Shop"}. */
+  async function areaNames() {
+    const [row] = await db.q("SELECT (SELECT array_agg(area ORDER BY n DESC) FROM (SELECT area, count(*) AS n FROM core.raw GROUP BY 1) x) AS ids, (SELECT value FROM core.settings WHERE key = 'area_names') AS names");
+    return [...new Set([...(row.ids || []), ...Object.keys(row.names || {})])].map((id) => ({ id, name: row.names?.[id] || id.replace(/^./, (c) => c.toUpperCase()) }));
+  }
+
+  async function list({ q, sort = 'last', tag, area, company, show = 'talked' } = {}) {
+    const rows = await db.q(`SELECT * FROM (SELECT p.id, ${NAME} AS name, coalesce(p.company, p.auto_company) AS company, coalesce(p.birthday, p.auto_birthday::text) AS birthday, p.tags, p.favourite, p.created_at, p.areas AS chosen,
+          (SELECT substr(min(key), 7) FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND key LIKE 'email:%') AS email, (SELECT substr(min(key), 7) FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND key LIKE 'phone:%') AS phone FROM mine.people p
         WHERE ${LIVE} AND (p.hidden OR p.is_me) = ($3 = 'hidden')) p LEFT JOIN life.person_stats s ON s.person_id = p.id
       WHERE ($1::text IS NULL OR strpos(lower(p.name), lower($1)) > 0 OR strpos(lower(coalesce(p.company, '')), lower($1)) > 0 OR EXISTS (SELECT 1 FROM mine.identities i WHERE i.person_id = p.id AND i.deleted_at IS NULL AND i.key ~ '^(email|phone):' AND strpos(i.key, lower($1)) > 0))
-        AND ($2::text IS NULL OR $2 = ANY(p.tags)) AND ($3 <> 'favourites' OR p.favourite)
+        AND ($2::text IS NULL OR $2 = ANY(p.tags)) AND ($4::text IS NULL OR $4 = ANY(coalesce(p.chosen, s.areas))) AND ($5::text IS NULL OR lower(p.company) = lower($5)) AND ($3 <> 'favourites' OR p.favourite)
         AND ($3 <> 'talked' OR $1::text IS NOT NULL OR s.last_at IS NOT NULL OR EXISTS (SELECT 1 FROM mine.history h WHERE h.people @> ARRAY[p.id] AND h.undone_at IS NULL))
-      ORDER BY ${SORT[sort] || SORT.last} LIMIT 3000`, [text(q), text(tag), show]);
+      ORDER BY ${SORT[sort] || SORT.last} LIMIT 3000`, [text(q), text(tag), show, text(area), text(company)]);
+    const companies = await db.q(`SELECT min(company) AS company, count(*) AS n FROM (SELECT coalesce(p.company, p.auto_company) AS company FROM mine.people p WHERE ${LIVE} AND NOT p.hidden) x WHERE company IS NOT NULL GROUP BY lower(company) HAVING count(*) > 1 ORDER BY 2 DESC, 1 LIMIT 60`);
     const tags = await db.q(`SELECT tag, count(*) AS n FROM mine.people p, unnest(p.tags) tag WHERE ${LIVE} GROUP BY 1 ORDER BY 1`);
-    return { people: rows.map(({ person_id, ...r }) => r), tags, waiting: (await matches()).length };
+    return { people: rows.map(({ person_id, chosen, areas, ...r }) => ({ ...r, areas: chosen || areas || [], guessed: !chosen })), tags, companies, areas: await areaNames(), waiting: (await matches()).length };
   }
 
   async function get(id) {
-    const [p] = await db.q(`SELECT p.id, ${NAME} AS name, p.auto_name, coalesce(p.birthday, p.auto_birthday::text) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite, p.hidden, p.is_me, p.merged_into, s.last_at, s.last_source,
+    const [p] = await db.q(`SELECT p.id, ${NAME} AS name, p.auto_name, coalesce(p.birthday, p.auto_birthday::text) AS birthday, coalesce(p.company, p.auto_company) AS company, p.met, p.tags, p.favourite, p.hidden, p.is_me, p.merged_into, coalesce(p.areas, s.areas, '{}') AS areas, p.areas IS NULL AS guessed, s.last_at, s.last_source,
         coalesce(s.messages, 0) AS messages, coalesce(s.emails, 0) AS emails, coalesce(s.calls, 0) AS calls, coalesce(s.meetings, 0) AS meetings, coalesce(s.recent, 0) AS recent
       FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
     if (!p) throw bad('Nobody with that id.', 404);
@@ -150,11 +161,11 @@ export function makePeople(db, edits) {
    * whose id is the series followed by the date. The same event seen from two calendars is one event.
    */
   async function timeline(id, { kind, offset = 0, limit = 40 } = {}) {
-    const n = Math.min(Math.max(1, Number(limit) || 40), 100), from = Math.max(0, Number(offset) || 0);
+    const n = Math.min(Math.max(1, Number(limit) || 40), 300), from = Math.max(0, Number(offset) || 0);
     if (kind && !KINDS[kind]) throw bad('Unknown kind.');
     const kinds = kind ? Object.keys(KINDS).filter((k) => KINDS[k] === KINDS[kind]) : Object.keys(KINDS);
     const hit = `WITH hit AS (SELECT p.raw_id, p.kind, p.source, p.at, CASE p.kind WHEN 'message' THEN p.source || life.local_day(p.at)
-        WHEN 'event' THEN CASE WHEN p.source = 'ics' THEN regexp_replace(r.ext_id, '/[^/]*$', '') ELSE regexp_replace(regexp_replace(r.ext_id, '^[^/]*/', ''), '(_R\\d{8}(T\\d{6})?)?_\\d{8}(T\\d{6}Z)?$', '') END ELSE p.raw_id::text END AS bunch
+        WHEN 'event' THEN life.series(r.source, r.ext_id) ELSE p.raw_id::text END AS bunch
       FROM life.person_items p JOIN core.raw r ON r.id = p.raw_id WHERE p.person_id = $1 AND p.kind = ANY($2) AND p.at IS NOT NULL)`;
     const full = `SELECT page.*, i.title, i.url, left(i.body, 240) AS snippet, i.area, i.end_at, coalesce((i.meta->>'sent')::boolean, (i.meta->>'mine')::boolean, (i.meta->>'outgoing')::boolean, false) AS mine, coalesce(i.meta->'labels' ? 'UNREAD', false) AS unread
       FROM page JOIN LATERAL (SELECT * FROM life.items x WHERE x.raw_id = page.ref AND x.kind = page.kind LIMIT 1) i ON true`;
@@ -192,7 +203,9 @@ export function makePeople(db, edits) {
 
   /* ---------- changing ---------- */
 
+  const areaList = (v) => (v === null ? null : [...new Set((Array.isArray(v) ? v : []).map((x) => text(x, 40)?.toLowerCase()).filter(Boolean))]);
   const RULES = {
+    areas: areaList,
     name: (v) => text(v), company: (v) => text(v), met: (v) => text(v, 2000), favourite: Boolean, hidden: Boolean, is_me: Boolean,
     birthday: (v) => { const s = text(v); if (s && !/^(\d{4}|-)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s)) throw bad('Write the birthday as year-month-day, or --month-day without a year.'); return s; },
     tags: (v) => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map((x) => text(x, 40)).filter(Boolean))],
@@ -201,6 +214,16 @@ export function makePeople(db, edits) {
     const values = Object.fromEntries(Object.entries(patch).map(([k, v]) => { if (!Object.hasOwn(RULES, k)) throw bad(`Unknown field ${k}.`); return [k, RULES[k](v)]; }));
     if (!Object.keys(values).length) throw bad('Nothing to change.');
     return edit(`Changed ${Object.keys(values).join(', ')}`, async (w) => { w.about(id); await w.update('people', id, values); });
+  }
+  /** The same tag or part of life, put on or taken off several people as one change. */
+  async function group(ids, { tag, area, on = true }) {
+    // "sailing" and "Sailing" are one group. The spelling already in use wins.
+    const typed = text(tag, 40), t = typed && ((await db.q('SELECT tag FROM mine.people p, unnest(p.tags) tag WHERE p.deleted_at IS NULL AND lower(tag) = lower($1) GROUP BY 1 ORDER BY count(*) DESC LIMIT 1', [typed]))[0]?.tag || typed), a = text(area, 40)?.toLowerCase(), all = [...new Set(ids)];
+    if (!all.length || all.length > 1000) throw bad('Choose some people.'); if (!t === !a) throw bad('Choose a group.');
+    return edit(`${on ? 'Added' : 'Took'} ${all.length === 1 ? 'someone' : `${all.length} people`} ${on ? 'to' : 'out of'} ${t || a}`, async (w) => {
+      const rows = await w.q(`SELECT p.id, p.tags, coalesce(p.areas, s.areas, '{}') AS areas FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.id = ANY($1) AND ${LIVE}`, [all]); if (rows.length !== all.length) throw bad('Nobody with that id.', 404);
+      for (const p of rows) { const had = t ? p.tags : p.areas, x = t || a, now = on ? [...new Set([...had, x])] : had.filter((y) => y !== x); if (now.length !== had.length || a) { w.about(p.id); await w.update('people', p.id, t ? { tags: now } : { areas: now }); } }
+    });
   }
   const add = async (name) => {
     if (!text(name)) throw bad('A name is needed.');
@@ -258,14 +281,14 @@ export function makePeople(db, edits) {
     const load = async (id) => { const [p] = await w.q(`SELECT p.*, ${NAME} AS shown FROM mine.people p WHERE p.id = $1 AND ${LIVE}`, [id]); if (!p) throw bad('Nobody with that id.', 404); return p; };
     const a = await load(keep), b = await load(other);
     w.about(keep, other);
-    for (const t of ['identities', 'notes', 'fields']) for (const r of await w.q(`SELECT id FROM mine.${t} WHERE person_id = $1 AND deleted_at IS NULL`, [other])) await w.update(t, r.id, { person_id: keep });
+    for (const t of ['identities', 'notes', 'fields', 'guests']) for (const r of await w.q(`SELECT id FROM mine.${t} WHERE person_id = $1 AND deleted_at IS NULL`, [other])) await w.update(t, r.id, { person_id: keep });
     const rhythms = await w.q('SELECT id, person_id FROM mine.rhythms WHERE person_id IN ($1, $2) AND deleted_at IS NULL', [keep, other]), theirs = rhythms.find((r) => r.person_id === Number(other));
     if (theirs) await (rhythms.length > 1 ? w.remove('rhythms', theirs.id) : w.update('rhythms', theirs.id, { person_id: keep }));
     for (const r of await w.q('SELECT id, person_id, other_id FROM mine.relationships WHERE $1 IN (person_id, other_id) AND deleted_at IS NULL', [other])) {
       const [x, y] = [r.person_id, r.other_id].map((p) => (p === Number(other) ? Number(keep) : p));
       await (x === y ? w.remove('relationships', r.id) : w.update('relationships', r.id, { person_id: x, other_id: y }));
     }
-    await w.update('people', keep, { name: a.shown, birthday: a.birthday ?? b.birthday, company: a.company ?? b.company, met: [a.met, b.met].filter(Boolean).join('\n') || null, tags: [...new Set([...a.tags, ...b.tags])], favourite: a.favourite || b.favourite });
+    await w.update('people', keep, { name: a.shown, birthday: a.birthday ?? b.birthday, company: a.company ?? b.company, met: [a.met, b.met].filter(Boolean).join('\n') || null, tags: [...new Set([...a.tags, ...b.tags])], favourite: a.favourite || b.favourite, ...((a.areas || b.areas) && { areas: [...new Set([...(a.areas || []), ...(b.areas || [])])] }) });
     await w.update('people', other, { merged_into: keep });
   }
   const merge = (keep, other) => edit('Merged two people', (w) => join(w, keep, other));
@@ -282,5 +305,5 @@ export function makePeople(db, edits) {
 
   async function undo(id) { const r = await edits.undo(id); await stats(db.q, r.people); return r; }
 
-  return { match, list, get, timeline, thread, chat, matches, change, add, addNote, changeNote, setField, relate, unrelate, addIdentity, moveIdentity, merge, decide, undo };
+  return { match, areaNames, group, list, get, timeline, thread, chat, matches, change, add, addNote, changeNote, setField, relate, unrelate, addIdentity, moveIdentity, merge, decide, undo };
 }

@@ -13,6 +13,7 @@ import { makeMcp } from './mcp.js';
 import { makeFind } from './find.js';
 import { makeHome } from './home.js';
 import { makePeople } from './people.js';
+import { makeMoments } from './moments.js';
 import { makeQueries } from './query.js';
 import { makeReminders } from './reminders.js';
 import { makeReplies } from './replies.js';
@@ -26,7 +27,7 @@ const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./u
 const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
 const HOME = file('app.html', 'text/html', lock("'self'"));
 const keep = (name, type) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': type, 'cache-control': 'max-age=604800' } });
-const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), '/look.js': file('look.js', 'text/javascript'), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), '/look.js': file('look.js', 'text/javascript'), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
 
 async function readJson(req, max = 64 * 1024 * 1024) {
   const parts = [];
@@ -43,7 +44,7 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), home = makeHome(db, { reminders, touch });
+  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), moments = makeMoments(db, edits, people), home = makeHome(db, { reminders, touch, moments });
   const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
@@ -86,7 +87,7 @@ export async function createApp(config, deps = {}) {
   const done = ({ id }) => ({ id }); // the id of the change, for undo
   const api = {
     'GET /api/home': async () => home.get(),
-    'GET /api/people': async (_, url) => { const p = ask(url); return people.list({ q: p('q'), sort: p('sort'), tag: p('tag'), show: p('show') }); },
+    'GET /api/people': async (_, url) => { const p = ask(url); return people.list({ q: p('q'), sort: p('sort'), tag: p('tag'), area: p('area'), company: p('company'), show: p('show') }); },
     'GET /api/person': async (_, url) => people.get(need(ask(url)('id'))),
     'GET /api/timeline': async (_, url) => { const p = ask(url); return people.timeline(need(p('id')), { kind: p('kind'), offset: p('offset'), limit: p('limit') }); },
     'GET /api/thread': async (_, url) => people.thread(need(ask(url)('ref'), 'ref')),
@@ -100,11 +101,18 @@ export async function createApp(config, deps = {}) {
     'GET /api/touch': async (_, url) => { const p = ask(url)('person'); return touch.list({ person: p && need(p, 'person') }); },
     'POST /api/touch/set': async (b) => done(await touch.set(need(b.person, 'person'), b.every ?? null)),
     'POST /api/touch/snooze': async (b) => done(await touch.snooze(need(b.person, 'person'), b.until)),
+    'GET /api/events': async (_, url) => { const p = ask(url); return moments.list({ when: p('when'), person: p('person') && need(p('person'), 'person'), q: p('q'), all: p('all') === '1', offset: p('offset') }); },
+    'GET /api/areas': async () => people.areaNames(),
+    'GET /api/story': async (_, url) => moments.story(need(ask(url)('id'))),
+    'GET /api/event': async (_, url) => moments.event(need(ask(url)('ref'), 'ref')),
+    'POST /api/event/people': async (b) => done(b.remove ? await moments.leave(need(b.remove, 'remove')) : await moments.join({ ref: need(b.ref, 'ref'), person: need(b.person, 'person') })),
+    'POST /api/moment': async (b) => (b.remove ? done(await moments.remove(need(b.remove, 'remove'))) : moments.save({ ...b, id: b.id ? need(b.id) : undefined, people: b.people?.map((p) => need(p, 'people')) })),
     'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
     'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length, reminders: await reminders.due() }),
     'GET /api/matches': async () => people.matches(),
     'POST /api/matches/decide': async (b) => done(await people.decide(need(b.id), b.same === true)),
+    'POST /api/people/group': async (b) => done(await people.group((b.ids || []).map((x) => need(x, 'ids')), { tag: b.tag, area: b.area, on: b.on !== false })),
     'POST /api/people/add': async (b) => ({ id: await people.add(b.name) }),
     'POST /api/people/change': async (b) => done(await people.change(need(b.id), b.patch || {})),
     'POST /api/people/note': async (b) => { if (b.id) return done(await people.changeNote(need(b.id), b.body)); return { note: await people.addNote(need(b.person, 'person'), b.body) }; },
@@ -186,6 +194,10 @@ export async function createApp(config, deps = {}) {
     'POST /api/tokens/remove': async (b) => { await db.q('DELETE FROM core.tokens WHERE id = $1', [b.id]); return { ok: true }; },
     'POST /api/settings': async (b) => {
       if (b.currency) { if (!/^[A-Z]{3}$/.test(b.currency)) throw bad('Use a three-letter currency.'); await db.q("INSERT INTO core.settings VALUES ('currency', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(b.currency)]); }
+      if (b.area_names) {
+        const names = Object.fromEntries(Object.entries(b.area_names).slice(0, 20).map(([k, v]) => [k.toLowerCase().slice(0, 40), String(v || '').trim().slice(0, 40)]).filter(([k, v]) => k && v));
+        await db.q("INSERT INTO core.settings VALUES ('area_names', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(names)]);
+      }
       if (b.timezones) {
         for (const z of b.timezones) { try { new Intl.DateTimeFormat('en', { timeZone: z.tz }); } catch { throw bad(`Unknown time zone ${z.tz}`); } if (Number.isNaN(Date.parse(z.from))) throw bad('Each time zone needs a start date.'); }
         const c = await db.pool.connect();

@@ -89,8 +89,32 @@ test('Discord channels and threads are not people, and ones already added are ta
     await t.db.q("INSERT INTO life.links (raw_id, key, name, at, kind, source, mine) SELECT id, $1, $2, now(), 'message', 'discord', true FROM core.raw WHERE payload->>'chat_id' = $3", [`chat:discord:${chat}`, name, chat]);
     if (chat === '99') await people.addNote(id, 'Keep this');
   }
-  await t.db.pool.query(MIGRATIONS.at(-1)); await people.match();
+  await t.db.pool.query(MIGRATIONS.find((m) => /Channels and threads on Discord/.test(m))); await people.match();
   assert.deepEqual(await names(), ['Our Server #general', 'annie']);
+});
+
+test('part of life is guessed from the accounts, and can be chosen instead', async () => {
+  const at = (area, i) => ({ ...text('imessage', '+64215550101', 'Ann Doe', i % 2 === 0, `2026-12-01T00:0${i}:00Z`), area });
+  await load(card('Ann Doe', { phones: ['021 555 0101'], company: 'Acme' }), card('Bo Poe', { phones: ['021 555 0102'], company: 'acme' }), ...[0, 1, 2, 3].map((i) => at('work', i)), at('personal', 5));
+  const ann = async () => (await people.list({ show: 'all', q: 'ann' })).people[0];
+  assert.deepEqual([(await ann()).areas, (await ann()).guessed, (await ann()).phone], [['work'], true, '+64215550101']);
+  assert.deepEqual(await names({ area: 'work' }), ['Ann Doe']);
+  const { id } = await people.group([(await ann()).id, (await byName('Bo Poe')).id], { area: 'personal' });
+  assert.deepEqual([(await ann()).areas, (await ann()).guessed], [['work', 'personal'], false]);
+  assert.deepEqual(await names({ area: 'personal' }), ['Ann Doe', 'Bo Poe']);
+  await people.undo(id);
+  assert.equal((await ann()).guessed, true);
+  await people.group([(await ann()).id, (await byName('Bo Poe')).id], { tag: 'Crew' });
+  assert.deepEqual(await names({ tag: 'Crew' }), ['Ann Doe', 'Bo Poe']);
+  await people.group([(await ann()).id], { tag: 'crew' });
+  assert.deepEqual((await ann()).tags, ['Crew']);
+  await people.group([(await ann()).id], { tag: 'Crew', on: false });
+  assert.deepEqual(await names({ tag: 'Crew' }), ['Bo Poe']);
+  const l = await people.list({ company: 'ACME' });
+  assert.deepEqual(l.companies.map((c) => [c.company.toLowerCase(), c.n]), [['acme', 2]]);
+  assert.deepEqual(l.areas.map((a) => a.id).sort(), ['personal', 'work']);
+  await assert.rejects(people.group([], { tag: 'x' }), /some people/);
+  await assert.rejects(people.group([1], {}), /group/);
 });
 
 test('someone I email becomes a person, and I do not', async () => {

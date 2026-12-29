@@ -4,7 +4,7 @@ name: Life Store
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg
 category: ai
-version: "1.4.0"
+version: "1.5.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Reminders, kept the same as Apple Reminders both ways once the small Mac app in agent/reminders is installed. Remind me on people and emails. Keep in touch, where you choose how often and real messages do the rest. Your week now looks back as well as ahead. Same person? has moved into People, Discord channels no longer show up as people, and Settings opens quickly.
+  A new page for each person: who they are first, then what you have done together, with everyone who was there linked. Add notes, birthdays, relationships and anything else from the page itself. People is now a table with groups, companies and the part of life they are from, and you can sort several people at once. A new Events page, and people can be added to any calendar event. Keep in touch is a board you can drag people around.
 dependencies: []
 path: ""
 defaultUsername: ""

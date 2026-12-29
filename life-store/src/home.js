@@ -13,7 +13,7 @@ const add = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toI
 const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
 const LATELY = 7; // days a figure stays worth showing
 
-export function makeHome(db, { reminders, touch }) {
+export function makeHome(db, { reminders, touch, moments }) {
   async function get(now = new Date()) {
     const at = now.toISOString();
     const [{ tz, today, hour }] = await db.q("SELECT tz, to_char($1::timestamptz AT TIME ZONE tz, 'YYYY-MM-DD') AS today, extract(hour FROM $1::timestamptz AT TIME ZONE tz)::int AS hour FROM (SELECT life.tz_at($1::timestamptz) AS tz) z", [at]);
@@ -64,12 +64,13 @@ export function makeHome(db, { reminders, touch }) {
       }
     }
 
+    const shown = [...one.values()].filter((e) => e.rsvp !== 'declined'), there = await moments.present(shown.map((e) => e.ref));
     // A few at a time, and different ones tomorrow.
     const turn = Math.floor(Date.parse(today) / 864e5) * 3, quiet = keep.suggestions.filter((p) => p.why === 'quiet'), short = ({ id, name, last_at, last_source, every }, due) => ({ id, name, last_at, last_source, every: due ? every : null });
     const due = keep.people.filter((p) => p.due).slice(0, 3).map((p) => short(p, true));
     return {
       now: at, tz, today, hour,
-      events: [...one.values()].filter((e) => e.rsvp !== 'declined').map(({ rsvp, ...e }) => e),
+      events: shown.map(({ rsvp, ...e }) => ({ ...e, people: there.get(e.ref).map(({ id, name }) => ({ id, name })) })),
       reminders: todo.reminders.filter((r) => r.day && r.day <= week && r.day >= add(today, -21)).map(({ key, title, due, day, waiting }) => ({ key, title, due, day, waiting })),
       metrics, days: days.filter((d) => d.messages || d.commits || d.spent || d.steps !== null || d.sleep_hours !== null).map((d) => [d.day, d.messages || 0, d.steps === null ? null : Math.round(d.steps), d.sleep_hours === null ? null : Math.round(d.sleep_hours * 100) / 100, d.spent || 0, d.commits || 0]),
       sleep: slept ? { day: slept.day, old: slept.day < last, hours: slept.sleep_hours, start: slept.sleep_start, end: slept.sleep_end, usual: metrics.find((m) => m.key === 'sleep')?.usual ?? null } : null,
