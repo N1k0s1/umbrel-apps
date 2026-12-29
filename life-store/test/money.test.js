@@ -88,6 +88,21 @@ test('budgets say what is left, and show before anything is spent', async () => 
   assert.deepEqual((await t.db.reader.query("SELECT category, spent, budget FROM life.budgets WHERE month = '2026-12'")).rows, [{ category: 'Eating out', spent: 30, budget: 60 }]);
 });
 
+test('each month and the comparison are kept by account, so a filter can follow', async () => {
+  await tx('2026-12-02T00:00:00Z', -20); await tx('2026-12-02T00:00:00Z', -7, { account: 'a2' }); await tx('2026-11-02T00:00:00Z', -4, { account: 'a2' });
+  const m = await month();
+  assert.deepEqual([m.months.at(-1).by, m.months.at(-2).by, m.before_by], [{ a1: 20, a2: 7 }, { a2: 4 }, { a2: 4 }]);
+  assert.deepEqual((await month({ month: '2025-03' })).months.at(-1).month, '2025-03');
+});
+
+test('a category knows its usual month once there is enough to go on', async () => {
+  for (const [d, a] of [['2026-09-05', 10], ['2026-10-05', 30], ['2026-11-05', 20], ['2026-12-05', 90]]) await tx(`${d}T00:00:00Z`, -a, { category: 'Eats' });
+  await tx('2026-12-05T00:00:00Z', -5, { category: 'Fun' });
+  const usual = Object.fromEntries((await month()).categories.map((c) => [c.name, c.usual]));
+  assert.deepEqual(usual, { 'Eating out': 20, Fun: 0 });
+  assert.equal((await month({ month: '2026-11' })).categories[0].usual, null);
+});
+
 test('nonsense is refused', async () => {
   await assert.rejects(money.budget({ category: 'x', amount: -4 }), /amount/);
   await assert.rejects(money.budget({ category: ' ', amount: 4 }), /category/);

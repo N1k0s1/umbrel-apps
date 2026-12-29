@@ -7,31 +7,41 @@ const tidy = (v) => { const s = String(v ?? '').trim().slice(0, 40); if (!s) thr
 /**
  * Where the money went. Payments are collected and never changed. What the owner decides sits beside them:
  * mine.tx_edits for one payment, mine.tx_rules for a shop from now on, mine.budgets, and mine.accounts for what an account is and whether it counts.
- * life.spending puts them together, so the page and an assistant see the same numbers. Nothing here can move money.
+ * life.spending puts them together, and life.my_spending takes off what other people owe (see features/ledger.js), so the page and an assistant see the same numbers. Nothing here can move money.
  */
 export function makeMoney(db, edits) {
   const currencyOf = async () => (await db.q("SELECT value FROM core.settings WHERE key = 'currency'"))[0]?.value || 'NZD';
 
   async function month({ month: want, now = new Date() } = {}) {
     if (want && !/^\d{4}-(0[1-9]|1[0-2])$/.test(want)) throw bad('Choose a month.');
-    const currency = await currencyOf(), [{ today }] = await db.q('SELECT life.local_day($1)::text AS today', [now]), at = want || today.slice(0, 7), last = new Date(Date.UTC(+at.slice(0, 4), +at.slice(5) - 2, 1)).toISOString().slice(0, 7), sofar = at === today.slice(0, 7) ? +today.slice(8) : 31;
-    const [tx, months, budgets, accounts, [before], [upto], history] = await Promise.all([
-      db.q(`SELECT raw_id AS ref, at, day::text AS day, amount, currency, who, category, filed, left_out, is_transfer, account FROM life.spending WHERE month = $1 ORDER BY at DESC, raw_id DESC`, [at]),
-      db.q(`SELECT to_char(m, 'YYYY-MM') AS month, coalesce((SELECT -sum(amount) FROM life.spending s WHERE s.month = to_char(m, 'YYYY-MM') AND s.counts AND s.currency = $2 AND NOT s.income), 0) AS spent FROM generate_series(date_trunc('month', $1::date) - interval '11 months', date_trunc('month', $1::date), '1 month') m ORDER BY 1`, [today, currency]),
+    const currency = await currencyOf(), [{ today }] = await db.q('SELECT life.local_day($1)::text AS today', [now]), at = want || today.slice(0, 7), moved = (m, n) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).toISOString().slice(0, 7), last = moved(at, -1), sofar = at === today.slice(0, 7) ? +today.slice(8) : 31;
+    // The year of bars ends now, or at the month being looked at when that is longer ago. Six months before it say what is usual.
+    const end = at < moved(today.slice(0, 7), -11) ? at : today.slice(0, 7), year = Array.from({ length: 12 }, (_, i) => moved(end, i - 11)), from = [year[0], moved(at, -6)].sort()[0];
+    // life.spending works out each day's time zone, so the index on time narrows it down first.
+    const around = (a, b) => `at >= (${a} || '-01')::date - 2 AND at < (${b} || '-01')::date + 34`;
+    const [tx, sums, budgets, accounts, before, [upto], history, filed, [start]] = await Promise.all([
+      db.q(`SELECT raw_id AS ref, at, day::text AS day, amount, mine, theirs, currency, who, category, filed, left_out, is_transfer, account, source, (SELECT count(*) FROM mine.receipts r WHERE r.raw_id = s.raw_id AND r.deleted_at IS NULL) AS receipts FROM life.my_spending s WHERE month = $1 AND ${around('$1', '$1')} ORDER BY at DESC, raw_id DESC`, [at]),
+      db.q(`SELECT month, account, category, income, sum(-mine) FILTER (WHERE counts AND currency = $3) AS spent FROM life.my_spending WHERE ${around('$1', '$2')} GROUP BY 1, 2, 3, 4`, [from, end > at ? end : at, currency]),
       db.q('SELECT category, amount FROM mine.budgets WHERE deleted_at IS NULL'),
-db.q(`SELECT a.account_id AS id, a.name, a.institution, a.kind, a.balance, a.currency, a.updated_at, NOT a.left_out AS counted, (SELECT b.balance FROM life.balance_days b WHERE b.account_id = a.account_id AND b.day <= $1::date - 30 ORDER BY b.day DESC LIMIT 1) AS month_ago, CASE WHEN a.kind = 'stocks' THEN (SELECT r.payload->'meta' FROM core.raw r JOIN life.money_accounts m ON m.raw_id = r.id WHERE m.account_id = a.account_id LIMIT 1) END AS meta FROM life.accounts a`, [today]),
-      db.q('SELECT coalesce(-sum(amount), 0) AS spent FROM life.spending WHERE month = $1 AND counts AND NOT income AND currency = $2 AND extract(day FROM day) <= $3', [last, currency, sofar]),
-      db.q('SELECT max(day)::text AS day FROM life.spending WHERE day <= $1::date', [today]),
+      db.q(`SELECT a.account_id AS id, a.name, a.institution, a.kind, a.balance, a.currency, a.updated_at, NOT a.left_out AS counted, (SELECT b.balance FROM life.balance_days b WHERE b.account_id = a.account_id AND b.day <= $1::date - 30 ORDER BY b.day DESC LIMIT 1) AS month_ago, CASE WHEN a.kind = 'stocks' THEN (SELECT r.payload->'meta' FROM core.raw r JOIN life.money_accounts m ON m.raw_id = r.id WHERE m.account_id = a.account_id LIMIT 1) END AS meta FROM life.accounts a`, [today]),
+      db.q(`SELECT account, -sum(mine) AS spent FROM life.my_spending WHERE month = $1 AND ${around('$1', '$1')} AND counts AND NOT income AND currency = $2 AND extract(day FROM day) <= $3 GROUP BY 1`, [last, currency, sofar]),
+      db.q('SELECT max(life.local_day(at))::text AS day FROM (SELECT at FROM life.money_tx WHERE at < $1::date + 2 ORDER BY at DESC LIMIT 300) x WHERE life.local_day(at) <= $1::date', [today]),
       db.q('SELECT b.day::text AS day, sum(b.balance) AS total FROM life.balance_days b JOIN life.accounts a USING (account_id) WHERE NOT a.left_out AND b.currency = $1 AND b.day > $2::date - 365 GROUP BY 1 ORDER BY 1', [currency, today]),
+      db.q('SELECT category FROM mine.tx_edits WHERE deleted_at IS NULL AND category IS NOT NULL UNION SELECT category FROM mine.tx_rules WHERE deleted_at IS NULL'),
+      db.q("SELECT to_char(life.local_day(min(at)), 'YYYY-MM') AS month FROM life.money_tx"),
     ]);
     const counted = tx.filter((x) => !x.left_out && !x.is_transfer), mine = counted.filter((x) => x.currency === currency), income = (x) => x.category === 'Income', by = new Map(budgets.map((b) => [b.category, { name: b.category, spent: 0, n: 0, budget: b.amount }])), other = new Map();
-    for (const x of mine) if (!income(x)) { const c = by.get(x.category) || by.set(x.category, { name: x.category, spent: 0, n: 0, budget: null }).get(x.category); c.spent -= x.amount; c.n++; }
-    for (const x of counted) if (x.currency !== currency && x.amount < 0) other.set(x.currency, (other.get(x.currency) || 0) - x.amount);
+    for (const x of mine) if (!income(x)) { const c = by.get(x.category) || by.set(x.category, { name: x.category, spent: 0, n: 0, budget: null }).get(x.category); c.spent -= x.mine; c.n++; }
+    for (const x of counted) if (x.currency !== currency && x.amount < 0) other.set(x.currency, (other.get(x.currency) || 0) - x.mine);
+    const accountsIn = (m) => { const o = {}; for (const r of sums) if (r.month === m && !r.income && r.spent) o[r.account] = round((o[r.account] || 0) + r.spent); return o; }, add = (o) => round(Object.values(o).reduce((a, b) => a + b, 0));
+    // The middle of the last six whole months, once there are three. One big month does not move it.
+    const past = Array.from({ length: 6 }, (_, i) => moved(at, -1 - i)).filter((m) => start?.month && m >= start.month && m < today.slice(0, 7)), usual = (name) => { if (past.length < 3) return null; const l = past.map((m) => sums.reduce((n, r) => (r.month === m && r.category === name ? n + (r.spent || 0) : n), 0)).sort((a, b) => a - b), k = l.length >> 1; return round(l.length % 2 ? l[k] : (l[k - 1] + l[k]) / 2); };
+    const before_by = Object.fromEntries(before.map((b) => [b.account, round(b.spent)]));
     return {
-      month: at, today, currency, upto: upto?.day || null, spent: round(mine.filter((x) => !income(x)).reduce((n, x) => n - x.amount, 0)), earned: round(mine.filter(income).reduce((n, x) => n + x.amount, 0)), before: round(before.spent),
-      categories: [...by.values()].map((c) => ({ ...c, spent: round(c.spent) })).sort((a, b) => b.spent - a.spent || (a.name < b.name ? -1 : 1)), months: months.map((m) => ({ ...m, spent: round(m.spent) })), other: [...other].map(([c, spent]) => ({ currency: c, spent: round(spent) })),
+      month: at, today, currency, upto: upto?.day || null, spent: round(mine.filter((x) => !income(x)).reduce((n, x) => n - x.mine, 0)), earned: round(mine.filter(income).reduce((n, x) => n + x.mine, 0)), theirs: round(mine.filter((x) => !income(x)).reduce((n, x) => n + x.theirs, 0)), before: add(before_by), before_by,
+      categories: [...by.values()].map((c) => ({ ...c, spent: round(c.spent), usual: usual(c.name) })).sort((a, b) => b.spent - a.spent || (a.name < b.name ? -1 : 1)), months: year.map((m) => { const o = accountsIn(m); return { month: m, spent: add(o), by: o }; }), other: [...other].map(([c, spent]) => ({ currency: c, spent: round(spent) })),
       accounts: accounts.sort((a, b) => b.counted - a.counted || b.balance - a.balance), total: round(accounts.filter((a) => a.counted && a.currency === currency).reduce((n, a) => n + Number(a.balance || 0), 0)), history, tx,
-      names: (await db.q("SELECT category FROM life.spending WHERE category <> 'Income' GROUP BY 1 UNION SELECT category FROM mine.budgets WHERE deleted_at IS NULL ORDER BY 1")).map((r) => r.category),
+      names: [...new Set([...sums, ...budgets, ...filed].map((r) => r.category))].filter((c) => c !== 'Income').sort(),
     };
   }
 
