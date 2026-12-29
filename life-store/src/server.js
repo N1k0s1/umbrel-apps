@@ -13,6 +13,7 @@ import { makeMcp } from './mcp.js';
 import { makeFind } from './find.js';
 import { makeHome } from './home.js';
 import { makePeople } from './people.js';
+import { makeMoney } from './money.js';
 import { makeMoments } from './moments.js';
 import { makeQueries } from './query.js';
 import { makeReminders } from './reminders.js';
@@ -27,7 +28,7 @@ const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./u
 const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
 const HOME = file('app.html', 'text/html', lock("'self'"));
 const keep = (name, type) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': type, 'cache-control': 'max-age=604800' } });
-const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), '/look.js': file('look.js', 'text/javascript'), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/money': HOME, '/more': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), '/look.js': file('look.js', 'text/javascript'), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
 
 async function readJson(req, max = 64 * 1024 * 1024) {
   const parts = [];
@@ -44,7 +45,7 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), moments = makeMoments(db, edits, people), home = makeHome(db, { reminders, touch, moments });
+  const edits = makeEdits(db), people = makePeople(db, edits), replies = makeReplies(db, edits), reminders = makeReminders(db, edits, store), touch = makeTouch(db, edits), find = makeFind(db, people), moments = makeMoments(db, edits, people), money = makeMoney(db, edits), home = makeHome(db, { reminders, touch, moments });
   const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
@@ -107,6 +108,11 @@ export async function createApp(config, deps = {}) {
     'GET /api/event': async (_, url) => moments.event(need(ask(url)('ref'), 'ref')),
     'POST /api/event/people': async (b) => done(b.remove ? await moments.leave(need(b.remove, 'remove')) : await moments.join({ ref: need(b.ref, 'ref'), person: need(b.person, 'person') })),
     'POST /api/moment': async (b) => (b.remove ? done(await moments.remove(need(b.remove, 'remove'))) : moments.save({ ...b, id: b.id ? need(b.id) : undefined, people: b.people?.map((p) => need(p, 'people')) })),
+    'GET /api/money': async (_, url) => money.month({ month: ask(url)('month') }),
+    'POST /api/money/file': async (b) => done(await money.file({ ref: need(b.ref, 'ref'), category: b.category, always: b.always === true })),
+    'POST /api/money/leave-out': async (b) => done(await money.leaveOut({ ref: need(b.ref, 'ref'), on: b.on !== false })),
+    'POST /api/money/budget': async (b) => done(await money.budget({ category: b.category, amount: b.amount ?? null })),
+    'POST /api/money/account': async (b) => done(await money.account({ account: b.account, on: b.on === true })),
     'GET /api/find': async (_, url) => { const p = ask(url); return find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }); },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
     'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => !x.unread).length, matches: (await people.matches()).length, reminders: await reminders.due() }),

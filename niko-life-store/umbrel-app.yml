@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  A new page for each person: who they are first, then what you have done together, with everyone who was there linked. Add notes, birthdays, relationships and anything else from the page itself. People is now a table with groups, companies and the part of life they are from, and you can sort several people at once. A new Events page, and people can be added to any calendar event. Keep in touch is a board you can drag people around.
+  A new page for each person: who they are first, then what you have done together, with everyone who was there linked. Add notes, birthdays, relationships and anything else from the page itself. People is now a table with groups, companies and the part of life they are from, and you can sort several people at once. A new Events page, and people can be added to any calendar event. Keep in touch is a board you can drag people around. Money shows what you spent and where, with budgets, your own categories, and accounts you can leave out.
 dependencies: []
 path: ""
 defaultUsername: ""

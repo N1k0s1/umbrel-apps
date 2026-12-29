@@ -237,4 +237,31 @@ CREATE OR REPLACE VIEW life.people AS
     s.last_at, s.last_source, coalesce(s.messages, 0) AS messages, coalesce(s.emails, 0) AS emails, coalesce(s.calls, 0) AS calls, coalesce(s.meetings, 0) AS meetings, coalesce(s.recent, 0) AS last_90_days, coalesce(p.areas, s.areas, '{}') AS areas
   FROM mine.people p LEFT JOIN life.person_stats s ON s.person_id = p.id WHERE p.deleted_at IS NULL AND p.merged_into IS NULL AND NOT p.is_me AND NOT p.hidden;
 `,
+  `
+CREATE TABLE mine.budgets (id bigserial PRIMARY KEY, category text NOT NULL, amount numeric NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.budgets (category) WHERE deleted_at IS NULL;
+CREATE TABLE mine.tx_edits (id bigserial PRIMARY KEY, raw_id bigint NOT NULL, category text, left_out boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.tx_edits (raw_id) WHERE deleted_at IS NULL;
+CREATE TABLE mine.tx_rules (id bigserial PRIMARY KEY, shop text NOT NULL, category text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.tx_rules (shop) WHERE deleted_at IS NULL;
+CREATE TABLE mine.money_out (id bigserial PRIMARY KEY, account_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz);
+CREATE UNIQUE INDEX ON mine.money_out (account_id) WHERE deleted_at IS NULL;
+
+-- Banks add a branch or trip number to the shop, so digits and what follows them are dropped.
+CREATE FUNCTION life.shop(merchant text, description text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT coalesce(nullif(btrim(regexp_replace(lower(coalesce(nullif(merchant, ''), description, '')), '[^[:alpha:]]*[0-9#*].*$', '')), ''), lower(coalesce(nullif(merchant, ''), description, ''))) $$;
+CREATE FUNCTION life.tidy_category(category text, shop text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE WHEN shop ~ '(burger|mcdonald|subway|kfc|domino|pizza|sushi|takeaway|cafe|coffee|bakery|kebab|dunkin|donut|churro|starbucks|restaurant|chicken|noodle|eatclub|uber eats|doordash)' THEN 'Eating out'
+    WHEN lower(category) IN ('eats', 'eating out', 'restaurants', 'dining') THEN 'Eating out' WHEN lower(category) IN ('food', 'groceries') THEN 'Groceries' WHEN lower(category) IN ('lifestyle', 'entertainment') THEN 'Fun'
+    WHEN category IS NULL OR lower(category) IN ('general', 'bank', 'services', 'uncategorised', 'uncategorized', '') THEN 'Other' ELSE upper(left(category, 1)) || substr(category, 2) END $$;
+CREATE VIEW life.spending AS
+  SELECT x.*, NOT x.left_out AND NOT x.is_transfer AS counts, x.category = 'Income' AS income FROM (
+    SELECT t.raw_id, t.at, life.local_day(t.at) AS day, to_char(life.local_day(t.at), 'YYYY-MM') AS month, t.amount, t.currency, coalesce(nullif(t.merchant, ''), t.description) AS who, life.shop(t.merchant, t.description) AS shop,
+      coalesce(e.category, r.category, CASE WHEN t.amount > 0 AND t.category IS NULL THEN 'Income' WHEN t.amount > 0 AND lower(t.category) IN ('income', 'salary', 'wages', 'tax', 'bank', 'general') THEN 'Income' ELSE life.tidy_category(t.category, life.shop(t.merchant, t.description)) END) AS category,
+      CASE WHEN e.category IS NOT NULL THEN 'one' WHEN r.category IS NOT NULL THEN 'always' END AS filed, t.is_transfer, coalesce(e.left_out, false) OR o.id IS NOT NULL AS left_out, t.account_id AS account, t.source
+    FROM life.money_tx t LEFT JOIN mine.tx_edits e ON e.raw_id = t.raw_id AND e.deleted_at IS NULL LEFT JOIN mine.tx_rules r ON r.shop = life.shop(t.merchant, t.description) AND r.deleted_at IS NULL LEFT JOIN mine.money_out o ON o.account_id = t.account_id AND o.deleted_at IS NULL) x;
+CREATE VIEW life.budgets AS
+  SELECT m.month, b.category, b.amount AS budget, coalesce((SELECT -sum(s.amount) FROM life.spending s WHERE s.month = m.month AND s.category = b.category AND s.counts AND s.currency = coalesce((SELECT value #>> '{}' FROM core.settings WHERE key = 'currency'), 'NZD')), 0) AS spent
+  FROM mine.budgets b, (SELECT DISTINCT month FROM life.spending) m WHERE b.deleted_at IS NULL;
+`,
 ];

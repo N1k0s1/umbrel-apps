@@ -78,7 +78,7 @@ test('bad ids and unknown fields are refused with a reason', async () => {
 });
 
 test('pages are served, setup moved to /settings, and nothing outside the page folder is', async () => {
-  for (const [path, type] of [['/', 'text/html'], ['/people/3', 'text/html'], ['/replies', 'text/html'], ['/reminders', 'text/html'], ['/touch', 'text/html'], ['/search', 'text/html'], ['/settings', 'text/html'], ['/people', 'text/html'], ['/app.js', 'text/javascript'], ['/look.js', 'text/javascript'], ['/app.css', 'text/css'], ['/text.woff2', 'font/woff2'], ['/dots.woff2', 'font/woff2']]) { const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.ok(r.headers.get('content-type').startsWith(type), path); }
+  for (const [path, type] of [['/', 'text/html'], ['/people/3', 'text/html'], ['/replies', 'text/html'], ['/reminders', 'text/html'], ['/touch', 'text/html'], ['/events', 'text/html'], ['/money', 'text/html'], ['/more', 'text/html'], ['/search', 'text/html'], ['/settings', 'text/html'], ['/people', 'text/html'], ['/app.js', 'text/javascript'], ['/look.js', 'text/javascript'], ['/app.css', 'text/css'], ['/text.woff2', 'font/woff2'], ['/dots.woff2', 'font/woff2']]) { const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.ok(r.headers.get('content-type').startsWith(type), path); }
   assert.match(await (await fetch(base + '/settings')).text(), /Connect something/);
   assert.ok(!(await fetch(base + '/')).headers.get('content-security-policy').includes("script-src 'unsafe-inline'"));
   for (const path of ['/server.js', '/..%2fserver.js', '/ui/app.js', '/nope.js']) assert.equal((await fetch(base + path)).status, 404, path);
