@@ -81,6 +81,7 @@ export function makeBridge(settings, log = () => {}) {
     res.on('close', () => { if (!over) stop('left'); });
 
     const read = (m) => {
+      if (code) return; // it is being stopped, so whatever still comes out is not an answer
       if (m.type === 'system' && m.subtype === 'init') {
         id = m.session_id; send({ type: 'start', session: id });
         const life = m.mcp_servers?.find((x) => x.name === 'life'); if (life && ['failed', 'needs-auth', 'disabled'].includes(life.status)) stop('store');
@@ -98,7 +99,7 @@ export function makeBridge(settings, log = () => {}) {
 
     const finish = (exit) => {
       if (over) return; clearTimeout(limit); clearInterval(ping); running.delete(run);
-      const fine = result && !result.is_error, said = fine ? '' : [result?.result, ...(result?.errors || []), errors].join(' ');
+      const fine = !code && result && !result.is_error, said = fine ? '' : [result?.result, ...(result?.errors || []), errors].join(' ');
       if (!fine && !code) code = /no conversation found/i.test(said) ? 'gone' : /\blimit\b/i.test(said) ? 'limit' : /log ?in|sign ?in|authenticat|oauth|credential|api key/i.test(said) ? 'signin' : 'failed';
       const seconds = Math.round((Date.now() - began) / 100) / 10, resets = code === 'limit' && said.match(/\bresets?\s[^.\n]{1,40}/i)?.[0].trim();
       send(fine ? { type: 'done', session: id, seconds } : { type: 'error', code, session: id, ...(resets && { resets }) });
