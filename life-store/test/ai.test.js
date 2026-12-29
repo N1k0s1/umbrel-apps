@@ -55,6 +55,15 @@ test('one-sided chats are not read, and long ones come in stretches that join up
   assert.equal(new Set(seen).size, seen.length); assert.equal(seen.length, 212);
 });
 
+test('a group chat gives things to do once, and nothing about anyone', async () => {
+  const g = (d, mine, text) => ({ source: 'imessage', kind: 'message', id: `g${++n}`, payload: { chat: 'Family', chat_id: 'chat77', mine, from: mine ? null : 'Dad', text, at: ago(d) } });
+  await load(...Array.from({ length: 12 }, (_, i) => g(3 - i * 0.1, i % 2 === 0, `g${i}`)), g(1, false, 'can you book the table for Sunday?'));
+  const j = await ai.next({ only: 'groups' }); assert.match(j.prompt, /called "Family"/); assert.match(j.prompt, /13 [\d: -]+ Dad: can you book/);
+  await ai.done({ id: j.id, result: { loops: [{ title: 'Book the table for Sunday, Dad asked', line: 13, due: '' }] } });
+  assert.deepEqual(await t.db.q('SELECT title, detail, person_id FROM mine.insights'), [{ title: 'Book the table for Sunday, Dad asked', detail: 'In Family', person_id: null }]);
+  assert.equal((await ai.next({ only: 'groups' })).id, null);
+});
+
 test('everyone is checked once, and only the ones asked about can be marked', async () => {
   await load(chat(A), chat(B));
   const j = await ai.next({ only: 'people' }), ids = (await people.list({ show: 'all' })).people.map((p) => p.id);

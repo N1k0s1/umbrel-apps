@@ -35,7 +35,7 @@ export async function personPage(id) {
   let more = false;
   /** The message something came from, with the chat around it. */
   async function source(ref) { const box = el('div'); await showChat({ ref }, box); ask(p.name, box, el('div', { className: 'actions', style: 'margin-top:14px' }, cancel('Close'))); box.querySelector('.chat')?.scrollTo(0, 1e6); }
-  const notPerson = () => ['business', 'bot', 'group'].includes(p.about?.verdict);
+  const notPerson = () => !!p.about?.out;
   function draw() {
     const born = p.birthday?.match(/^(\d{4})-(\d\d)-(\d\d)$/), now = new Date(), age = born && now.getFullYear() - born[1] - (now < new Date(now.getFullYear(), born[2] - 1, born[3]) ? 1 : 0);
     const fact = (name, k, v) => v && el('span', { className: 'fact' }, icon(name), el('span', { className: 'soft', textContent: k }), el('b', {}, v)), mine = p.areas || [];

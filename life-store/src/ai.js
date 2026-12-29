@@ -17,6 +17,8 @@ const RULES = {
 - loops: things still open at the END of this chat: something I promised, they promised, or we said we would do and did not. Skip anything already done, small talk, and anything stale. title starts with a verb, such as "Send Ann the photos". who is who has to act. due is YYYY-MM-DD or "".
 - reply: needed is true only if their last message really expects an answer from me. title says what they want, in under 12 words. Do not put the same thing in loops as well.
 - summary: who they are to me and what we mostly talk about, in 1 to 3 sentences, building on the summary so far.`,
+  groups: `You read the latest part of one group chat for the person who owns it, called "me". ${SAFE}
+- loops: only what still needs doing at the END of it: something I was asked for or promised, or a plan with a date that includes me. Skip banter, things already settled, and what others will do among themselves. title starts with a verb and makes sense alone, naming who asked, such as "Tell Dad if you are free on Sunday". line is the number at the start of the message it came from. due is YYYY-MM-DD or "". Usually 0 to 3. An empty list is a good answer.`,
   people: `You check a contact list built from someone's email and messages. For each entry say what it is. ${SAFE}
 - person: a real individual. business: a company, shop, team inbox or service, even with a human tone. bot: automated senders, codes, trackers, AI assistants. group: a chat or list of several people. unsure: only when the evidence really does not say.
 - A first name alone, a nickname or a bare phone number is still a person when the messages read like someone talking.
@@ -30,6 +32,7 @@ const RULES = {
 };
 const SHAPES = {
   texts: obj({ summary: s, facts: arr(obj({ kind: one(...KINDS), text: s, line: n, day: s })), loops: arr(obj({ title: s, who: one('me', 'them', 'both'), line: n, due: s })), reply: obj({ needed: b, title: s }) }),
+  groups: obj({ loops: arr(obj({ title: s, line: n, due: s })) }),
   people: obj({ people: arr(obj({ id: n, verdict: one(...VERDICTS), reason: s, name: s })) }),
   mail: obj({ mail: arr(obj({ n, needs: b, ask: s, weight: n, by: s })) }),
   meetings: obj({ tasks: arr(obj({ title: s, who: s, due: s })) }),
@@ -95,7 +98,20 @@ export function makeAi(db, { replies, now = () => new Date() } = {}) {
     return hand('meetings', ['meeting' + m.raw_id], `Today is ${await today()}. The meeting "${text(m.title, 120)}" was on ${new Date(m.at).toISOString().slice(0, 10)}.${who.length ? ` Others there: ${who.join(', ')}.` : ''}\n${f}\n${m.body.slice(0, 14_000)}\n${f}`, { ref: m.raw_id, title: m.title, at: m.at });
   }
 
-  const JOBS = { people, mail, meetings, texts };
+  /** Group chats the owner takes part in: only what is new, and only the last two weeks. Nobody in particular is learned about. */
+  async function groups() {
+    const [c] = await db.q(`WITH g AS (SELECT i.source, i.meta->>'chat_id' AS chat, i.title, i.at, (i.meta->>'mine')::boolean AS mine FROM life.items i WHERE i.kind = 'message' AND i.at BETWEEN $2::timestamptz - interval '120 days' AND $2 AND i.meta->>'chat_id' IS NOT NULL
+        AND coalesce(i.title, '') !~ '(^|\\s)#\\S' AND NOT EXISTS (SELECT 1 FROM life.links l WHERE l.raw_id = i.raw_id)),
+      c AS (SELECT source, chat, max(title) AS title, max(at) AS last, count(*) FILTER (WHERE mine) AS mine FROM g GROUP BY 1, 2)
+      SELECT c.*, d.at AS read_to FROM c LEFT JOIN mine.ai_done d ON d.key = 'group|' || c.source || '|' || c.chat WHERE c.mine >= 5 AND NOT ('group' || c.source || c.chat = ANY($1))
+        AND (SELECT count(*) FROM g WHERE g.source = c.source AND g.chat = c.chat AND g.at > greatest(coalesce(d.at, '-infinity'), $2::timestamptz - interval '14 days')) >= 3 ORDER BY c.last DESC LIMIT 1`, [busy(), now()]);
+    if (!c) return null;
+    const rows = (await db.q(`SELECT i.raw_id, i.at, i.body, CASE WHEN (i.meta->>'mine')::boolean THEN 'me' ELSE coalesce(i.meta->>'from', 'someone') END AS who, to_char(i.at AT TIME ZONE life.tz_at(i.at), 'YYYY-MM-DD HH24:MI') AS t FROM life.items i WHERE i.kind = 'message' AND i.source = $1 AND i.meta->>'chat_id' = $2 AND i.at > greatest(coalesce($3::timestamptz, '-infinity'), $4::timestamptz - interval '14 days') AND i.at <= $4 ORDER BY i.at DESC LIMIT 350`, [c.source, c.chat, c.read_to, now()])).reverse();
+    const f = FENCE(), lines = rows.map((r, i) => `${i + 1} ${r.t} ${text(r.who, 40)}: ${text(r.body, 300) || ''}`);
+    return hand('groups', ['group' + c.source + c.chat], `Today is ${await today()}. The group is called "${text(c.title, 100)}".\n${f}\n${lines.join('\n')}\n${f}`, { key: `group|${c.source}|${c.chat}`, title: c.title, to: c.last, refs: rows.map((r) => r.raw_id) });
+  }
+
+  const JOBS = { people, mail, meetings, groups, texts };
   /** One at a time, or two that ask together are given the same job. */
   let turn = Promise.resolve();
   const next = (o) => (turn = turn.catch(() => {}).then(() => pick(o)));
@@ -120,6 +136,10 @@ export function makeAi(db, { replies, now = () => new Date() } = {}) {
       if (j.end && r.reply?.needed && now() - j.to < 21 * 864e5) await suggest({ key: `text|${j.person}|${+new Date(j.to)}`, kind: 'text', title: text(r.reply.title, 160) || 'Text them back', person: j.person, ref: j.refs.at(-1), weight: 3 });
       await about(j.person, { summary: text(r.summary, 700), read_to: j.to });
       return { facts };
+    },
+    async groups(j, r) {
+      let k = 0; for (const x of list(r.loops, 5)) { const t = text(x.title, 160), ref = j.refs[x.line - 1]; if (!t || !ref) continue; k++; await suggest({ key: `${j.key}|${sha256(t.toLowerCase()).slice(0, 16)}`, kind: 'promise', title: t, detail: `In ${text(j.title, 80) || 'a group chat'}`, ref, due: day(x.due) }); }
+      await db.q('INSERT INTO mine.ai_done (key, at) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET at = $2', [j.key, j.to]); return { loops: k };
     },
     async people(j, r) {
       const ok = list(r.people, 60).filter((x) => j.ids.includes(x.id) && VERDICTS.includes(x.verdict));

@@ -5,7 +5,7 @@
  *
  *   ai.mjs                 do everything that is waiting, then stop
  *   ai.mjs --max 20        at most 20 jobs
- *   ai.mjs --only people   one kind: people, mail, meetings or texts
+ *   ai.mjs --only people   one kind: people, mail, meetings, groups or texts
  *
  * Address and token: LIFE_URL and LIFE_TOKEN, or the files url and admin-token in ~/.config/life-store.
  * LIFE_MODEL picks another model. LIFE_AT_ONCE says how many jobs run side by side (3).

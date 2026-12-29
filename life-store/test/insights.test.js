@@ -35,6 +35,7 @@ test('what is not a person leaves the list, unless the owner says otherwise', as
   assert.deepEqual(await names('talked'), ['Shop']);
   await t.db.q("INSERT INTO mine.about (person_id, verdict) VALUES ($1, 'business')", [shop]);
   assert.deepEqual([await names('talked'), await names('other'), await names('all')], [[], ['Shop'], ['Shop']]);
+  await t.db.q('UPDATE life.person_stats SET calls = 2 WHERE person_id = $1', [shop]); assert.deepEqual(await names('talked'), ['Shop'], 'someone who gets called stays'); await t.db.q('UPDATE life.person_stats SET calls = 0 WHERE person_id = $1', [shop]);
   await people.real([shop], true);
   assert.deepEqual([await names('talked'), await names('other')], [['Shop'], []]);
   assert.equal((await people.get(shop)).about.by_me, true);
