@@ -8,15 +8,19 @@ import { loadConfig } from './config.js';
 import { CONNECTORS, PROVIDERS } from './connectors/index.js';
 import { encrypt } from './crypto.js';
 import { openDb } from './db.js';
+import { makeEdits } from './edits.js';
 import { makeMcp } from './mcp.js';
+import { makePeople } from './people.js';
 import { makeQueries } from './query.js';
 import { makeScheduler } from './scheduler.js';
 import { makeStore } from './store.js';
 import { setZones } from './util.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
-const UI = fs.readFileSync(new URL('./ui/index.html', import.meta.url));
-const ICON = fs.readFileSync(new URL('./ui/icon.svg', import.meta.url));
+const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': `${type}; charset=utf-8`, ...headers } });
+const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
+const HOME = file('app.html', 'text/html', lock("'self'"));
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/settings': file('settings.html', 'text/html', lock("'unsafe-inline'")), '/app.js': file('app.js', 'text/javascript'), '/app.css': file('app.css', 'text/css'), '/icon.svg': { body: fs.readFileSync(new URL('./ui/icon.svg', import.meta.url)), headers: { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400' } } };
 
 async function readJson(req, max = 64 * 1024 * 1024) {
   const parts = [];
@@ -33,7 +37,8 @@ export async function createApp(config, deps = {}) {
   const store = makeStore(db);
   const queries = makeQueries(db);
   const auth = makeAuth({ db, config });
-  const scheduler = makeScheduler({ db, store, config, connectors: deps.connectors });
+  const people = makePeople(db, makeEdits(db));
+  const scheduler = makeScheduler({ db, store, people, config, connectors: deps.connectors });
   const connectors = deps.connectors || CONNECTORS;
   const mcp = makeMcp(queries);
   const pending = new Map();
@@ -70,7 +75,25 @@ export async function createApp(config, deps = {}) {
     return { p, services, label: b.label.trim() };
   };
 
+  const need = (v, what = 'id') => { if (!/^\d{1,15}$/.test(String(v ?? ''))) throw bad(`${what} must be a number.`); return Number(v); };
+  const ask = (url) => (k) => url.searchParams.get(k) || undefined;
+  const done = ({ id }) => ({ id }); // the id of the change, for undo
   const api = {
+    'GET /api/people': async (_, url) => { const p = ask(url); return people.list({ q: p('q'), sort: p('sort'), tag: p('tag'), show: p('show') }); },
+    'GET /api/person': async (_, url) => people.get(need(ask(url)('id'))),
+    'GET /api/timeline': async (_, url) => { const p = ask(url); return people.timeline(need(p('id')), { kind: p('kind'), offset: p('offset'), limit: p('limit') }); },
+    'GET /api/thread': async (_, url) => people.thread(need(ask(url)('ref'), 'ref')),
+    'GET /api/chat': async (_, url) => { const p = ask(url), before = p('before'); if (before && Number.isNaN(Date.parse(before))) throw bad('before must be a time.'); return people.chat(need(p('ref'), 'ref'), { before }); },
+    'GET /api/matches': async () => people.matches(),
+    'POST /api/matches/decide': async (b) => done(await people.decide(need(b.id), b.same === true)),
+    'POST /api/people/add': async (b) => ({ id: await people.add(b.name) }),
+    'POST /api/people/change': async (b) => done(await people.change(need(b.id), b.patch || {})),
+    'POST /api/people/note': async (b) => { if (b.id) return done(await people.changeNote(need(b.id), b.body)); return { note: await people.addNote(need(b.person, 'person'), b.body) }; },
+    'POST /api/people/field': async (b) => ({ field: await people.setField(need(b.person, 'person'), b.id ? need(b.id) : null, b.label, b.value) }),
+    'POST /api/people/relate': async (b) => (b.remove ? done(await people.unrelate(need(b.remove))) : { relationship: await people.relate(need(b.person, 'person'), need(b.other, 'other'), b.type) }),
+    'POST /api/people/address': async (b) => done(b.move ? await people.moveIdentity(need(b.move), b.to === 'new' ? 'new' : b.to ? need(b.to, 'to') : null) : await people.addIdentity(need(b.person, 'person'), b.value)),
+    'POST /api/people/merge': async (b) => done(await people.merge(need(b.keep, 'keep'), need(b.other, 'other'))),
+    'POST /api/undo': async (b) => people.undo(need(b.id)),
     'GET /api/status': async () => ({
       sources: await queries.status(), running: scheduler.running(),
       connections: await db.q('SELECT id, source, label, area, config, enabled, created_at FROM core.connections ORDER BY source, label'),
@@ -195,8 +218,8 @@ export async function createApp(config, deps = {}) {
       const path = url.pathname.replace(/\/+$/, '') || '/';
       const key = `${req.method} ${path}`;
       if (key === 'GET /health') { await db.q('SELECT 1'); return send(200, { ok: true }); }
-      if (key === 'GET /icon.svg') return send(200, ICON, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400' });
-      if (key === 'GET /') return send(200, UI, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; form-action 'none'; frame-ancestors 'self'; base-uri 'none'" });
+      const page = req.method === 'GET' && (FILES[path] || (/^\/people\/\d+$/.test(path) && HOME));
+      if (page) return send(200, page.body, page.headers);
       if (path === '/mcp') {
         if (!await auth.token(req, ['read'])) return send(401, { error: 'A read token is needed.' }, { 'www-authenticate': 'Bearer' });
         if (req.method !== 'POST') return send(405, { error: 'POST only.' }, { allow: 'POST' });
@@ -226,7 +249,7 @@ export async function createApp(config, deps = {}) {
   server.keepAliveTimeout = 65_000;
 
   return {
-    server, db, store, scheduler, auth, queries,
+    server, db, store, scheduler, auth, queries, people,
     async listen() { await new Promise((r) => server.listen(config.port, r)); if (config.scheduler) await scheduler.start(); return server.address().port; },
     async close() { await scheduler.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); if (!deps.db) await db.close(); },
   };

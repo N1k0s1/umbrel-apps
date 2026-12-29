@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Life Store</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<a class="skip" href="#page">Skip to the page</a>
+<nav id="nav" aria-label="Main" hidden>
+  <a class="brand" href="/people"><img src="/icon.svg" alt="" width="24" height="24">Life Store</a>
+  <a href="/people" data-nav="people">People</a>
+  <a href="/matches" data-nav="matches">Same person? <span class="count" id="waiting" hidden></span></a>
+  <a href="/settings" data-full>Settings</a>
+</nav>
+<main id="page" tabindex="-1"></main>
+<div id="toast" role="status" hidden></div>
+<dialog id="dialog"></dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
