@@ -59,12 +59,17 @@ export function makeInsights(db, edits, { replies, money, now = () => new Date()
     const less = r.nights >= 4 && r.usual ? Math.round((r.usual - r.week) * 60) : 0;
     return less >= 40 ? [{ key: `sleep|${today.slice(0, 7)}|${Math.floor(+today.slice(8) / 8)}`, kind: 'health', title: `You are sleeping ${less} minutes less than usual`, detail: `${Math.floor(r.week)}h ${String(Math.round(r.week % 1 * 60)).padStart(2, '0')}m a night this week`, weight: 2 }] : [];
   }
+  /** Hours on the phone after midnight, when it was most nights. Said once a week. */
+  async function late(today) {
+    const [r] = await db.q(`SELECT count(DISTINCT night)::int AS nights, round(sum(seconds) / 60)::int AS mins, mode() WITHIN GROUP (ORDER BY app) AS app FROM (SELECT life.local_day(at) AS night, app, seconds, extract(hour FROM at AT TIME ZONE life.tz_at(at)) AS h, sum(seconds) OVER (PARTITION BY life.local_day(at)) FROM life.app_usage WHERE method = 'phone' AND at > $1::timestamptz - interval '9 days' AND at <= $1 AND extract(hour FROM at AT TIME ZONE life.tz_at(at)) < 5) x WHERE night > $2::date - 7`, [now(), today]);
+    return r.nights >= 4 && r.mins / r.nights >= 30 ? [{ key: `late|${today.slice(0, 7)}|${Math.floor(+today.slice(8) / 8)}`, kind: 'health', title: `On your phone after midnight ${r.nights} nights this week`, detail: `About ${Math.round(r.mins / r.nights)} minutes a night, mostly ${r.app}`, url: '/days?what=phone', weight: 2 }] : [];
+  }
   /** A source that stopped is why other things go quiet, so it is said once, in plain words. */
   const stopped = () => db.q("SELECT source, account, status, last_ok, last_error FROM life.source_status WHERE status IN ('failing', 'stale') AND (last_ok IS NULL OR last_ok < now() - interval '2 days') ORDER BY source").then((rows) => rows.map((r) => ({ key: `source|${r.source}|${r.account}|${r.last_ok ? new Date(r.last_ok).toISOString().slice(0, 10) : 'never'}`, kind: 'source', title: `${r.source.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())} has stopped coming in`, detail: r.last_error ? String(r.last_error).slice(0, 140) : r.last_ok ? `Nothing since ${new Date(r.last_ok).toISOString().slice(0, 10)}` : 'It has never worked', url: '/settings', weight: 1 })));
 
   async function list({ most = 30 } = {}) {
     const [{ today }] = await db.q('SELECT life.local_day($1)::text AS today', [now()]);
-    const parts = await Promise.all([found(), mail(), birthdays(today), spending(today), sleep(today), owed(), stopped()].map((p) => p.catch((e) => { console.error('insights:', e.message); return []; })));
+    const parts = await Promise.all([found(), mail(), birthdays(today), spending(today), sleep(today), late(today), owed(), stopped()].map((p) => p.catch((e) => { console.error('insights:', e.message); return []; })));
     const all = parts.flat(), dealt = new Set((await db.q("SELECT key FROM mine.insights WHERE key = ANY($1) AND deleted_at IS NULL AND (status <> 'new' OR until > $2)", [all.map((x) => x.key), now()])).map((r) => r.key));
     const soon = (x) => (x.due ? (Date.parse(x.due) - Date.parse(today)) / DAY : 99), score = (x) => x.weight * 10 + (soon(x) < -9 ? -6 : soon(x) < 0 ? 12 : soon(x) <= 2 ? 15 : soon(x) <= 7 ? 6 : 0) + (x.kind === 'text' ? 4 : 0) - Math.min(20, x.at ? (now() - x.at) / DAY / (x.kind === 'promise' || x.kind === 'waiting' ? 1.5 : 3) : 0);
     // A promise nobody has mentioned for weeks, with no date still to come, has usually been dealt with or dropped.

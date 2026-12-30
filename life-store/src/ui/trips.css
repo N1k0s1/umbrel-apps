@@ -1,3 +1,4 @@
 .saved { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; } .savedpost { padding: 16px 18px; display: grid; gap: 6px; align-content: start; } .savedpost:hover { box-shadow: inset 0 0 0 1px var(--edge); } .savedtext { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; } input[type=search] + p { margin: 12px 0; }
 textarea.report { width: 100%; min-height: 60vh; border: 0; background: none; font-size: 15px; line-height: 1.55; } .head input[type=month] { width: auto; background: var(--solid); }
 .before { max-height: 34dvh; overflow-y: auto; } .before li { padding: 3px 0; overflow-wrap: anywhere; } .before h3 { margin-top: 14px; }
+.yearnums { margin: 0; }
