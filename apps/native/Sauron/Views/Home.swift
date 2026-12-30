@@ -12,11 +12,11 @@ struct HomeView: View {
       QuickLinks()
       Load(path: "home") { h in
         VStack(spacing: 16) {
-          Row { WorthCard().layoutPriority(1); WeekCard(h: h).frame(maxWidth: wide ? 380 : .infinity) }
+          Row { WorthCard(); WeekCard(h: h).frame(width: wide ? 400 : nil) }
           Row { if !h.metrics.list.isEmpty { RingsCard(h: h) }; if h.sleep.exists && !h.sleep.old.on { SleepCard(s: h.sleep, today: h.today.str) }; if h.spending.exists { SpendingCard(s: h.spending) } }
           Row { GoalsCard(); PastCard(day: h.today.str) }
-          Row { TouchCard(h: h).frame(maxWidth: wide ? 380 : .infinity); YearCard(h: h) }
-          Row { if h.screen.exists && !h.screen.old.on { ScreenCard(s: h.screen).frame(maxWidth: wide ? 380 : .infinity) }; NumbersCard(t: h.totals) }
+          Row { TouchCard(h: h).frame(width: wide ? 340 : nil); YearCard(h: h) }
+          Row { if h.screen.exists && !h.screen.old.on { ScreenCard(s: h.screen).frame(width: wide ? 340 : nil) }; NumbersCard(t: h.totals) }
         }
       }
     }

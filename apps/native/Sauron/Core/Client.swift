@@ -8,6 +8,7 @@ struct Fail: LocalizedError { let message: String; var status = 0; var errorDesc
   private(set) var base: URL?
   var signedIn = true
   private(set) var version: String?
+  @ObservationIgnored private var since = Date.distantPast // when this sign-in began, so an answer to something asked before it does not end it
   @ObservationIgnored private let session: URLSession = {
     let c = URLSessionConfiguration.default; c.httpCookieStorage = .shared; c.httpShouldSetCookies = true; c.timeoutIntervalForRequest = 30; c.requestCachePolicy = .reloadIgnoringLocalCacheData; c.waitsForConnectivity = false
     return URLSession(configuration: c)
@@ -38,10 +39,10 @@ struct Fail: LocalizedError { let message: String; var status = 0; var errorDesc
     if let body { r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "content-type"); r.httpBody = try JSONSerialization.data(withJSONObject: body.mapValues { $0 ?? NSNull() }) }
     return r
   }
-  private func check(_ res: URLResponse, _ data: Data?, path: String) throws {
+  private func check(_ res: URLResponse, _ data: Data?, path: String, asked: Date) throws {
     guard let h = res as? HTTPURLResponse else { return }
     if let v = h.value(forHTTPHeaderField: "x-version") { version = v }
-    if h.statusCode == 401, path != "login" { signedIn = false; throw Fail(message: "Sign in first.", status: 401) }
+    if h.statusCode == 401, path != "login" { if asked > since { signedIn = false }; throw Fail(message: "Sign in first.", status: 401) }
     guard (200..<300).contains(h.statusCode) else { throw Fail(message: data.flatMap { try? J.read($0) }?.error.text ?? "Sauron said \(h.statusCode).", status: h.statusCode) }
   }
   private func plain(_ e: Error) -> Error {
@@ -56,15 +57,15 @@ struct Fail: LocalizedError { let message: String; var status = 0; var errorDesc
   func get(_ path: String, _ query: [String: String?] = [:]) async throws -> J { try await send(request(path, query), path) }
   @discardableResult func post(_ path: String, _ body: [String: Any?] = [:]) async throws -> J { try await send(request(path, body: body), path) }
   private func send(_ r: URLRequest, _ path: String) async throws -> J {
-    do { let (data, res) = try await session.data(for: r); try check(res, data, path: path); return data.isEmpty ? .none : try J.read(data) } catch { throw plain(error) }
+    let asked = Date.now; do { let (data, res) = try await session.data(for: r); try check(res, data, path: path, asked: asked); return data.isEmpty ? .none : try J.read(data) } catch { throw plain(error) }
   }
-  func login(_ password: String) async throws { try await post("login", ["password": password]); signedIn = true }
+  func login(_ password: String) async throws { try await post("login", ["password": password]); since = .now; signedIn = true }
   func signOut() { if let base { for c in HTTPCookieStorage.shared.cookies(for: base) ?? [] { HTTPCookieStorage.shared.deleteCookie(c) } }; signedIn = false }
-  func data(_ path: String, _ query: [String: String?] = [:]) async throws -> Data { do { let (d, res) = try await session.data(for: request(path, query)); try check(res, nil, path: path); return d } catch { throw plain(error) } }
+  func data(_ path: String, _ query: [String: String?] = [:]) async throws -> Data { let asked = Date.now; do { let (d, res) = try await session.data(for: request(path, query)); try check(res, nil, path: path, asked: asked); return d } catch { throw plain(error) } }
   /// An answer that arrives a line at a time.
   func lines(_ path: String, _ body: [String: Any?]) async throws -> AsyncThrowingStream<J, Error> {
-    let (bytes, res) = try await { do { return try await session.bytes(for: request(path, body: body)) } catch { throw plain(error) } }()
-    if let h = res as? HTTPURLResponse, h.statusCode != 200 { var d = Data(); for try await b in bytes { d.append(b) }; try check(res, d, path: path) }
+    let asked = Date.now, (bytes, res) = try await { do { return try await session.bytes(for: request(path, body: body)) } catch { throw plain(error) } }()
+    if let h = res as? HTTPURLResponse, h.statusCode != 200 { var d = Data(); for try await b in bytes { d.append(b) }; try check(res, d, path: path, asked: asked) }
     return AsyncThrowingStream { c in
       let t = Task { do { for try await l in bytes.lines { if let j = try? J.read(Data(l.utf8)) { c.yield(j) } }; c.finish() } catch { c.finish(throwing: error) } }
       c.onTermination = { _ in t.cancel() }

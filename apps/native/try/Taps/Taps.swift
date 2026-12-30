@@ -29,7 +29,8 @@ final class Taps: XCTestCase {
     more("Briefing"); see("Today"); see("ring the boat shop"); sleep(1); shot("16 briefing"); press("The Club"); sleep(2); shot("17 briefing one part")
     more("Money"); see("Where it went"); sleep(2); shot("18 money"); app.swipeUp(); sleep(1); shot("19 money further down"); app.swipeUp(); app.swipeUp(); sleep(1); shot("20 payments")
     more("Goals"); see("Meet a hundred"); press("One more"); see("35 of 100"); shot("21 goals")
-    more("Journal"); press("Follow the outline"); let words = app.textViews["Journal entry"]; XCTAssert(words.waitForExistence(timeout: 10)); sleep(2); words.typeText("sailing with Mia"); see("Saved", 15); sleep(1); shot("22 journal")
+    more("Journal"); press("Follow the outline"); let words = app.textViews["Journal entry"]; XCTAssert(words.waitForExistence(timeout: 10)); sleep(2); words.typeText("sailing with Mia"); sleep(2); shot("22 journal typing"); press("Done"); see("Saved", 15); shot("22 journal")
+    more("Trips"); see("Los Angeles"); see("Passport"); shot("32 trips"); press("Wellington"); see("Flights"); sleep(1); shot("33 trip"); more("Saved posts"); see("A few to come back to"); type(app.textFields["Search what you saved"], "rope"); see("1 post"); shot("34 saved"); app.swipeDown(); more("Monthly report"); see("In short"); shot("35 report")
     more("Notes"); see("Rigging list"); shot("23 notes"); more("Events"); sleep(2); shot("24 events"); more("Links"); see("Mentoring whiteboard"); shot("25 links"); more("Keep in touch"); sleep(2); shot("26 keep in touch"); more("Needs reply"); sleep(2); shot("27 needs reply")
     more("Search"); type(app.textFields.firstMatch, "photos"); see("Photos from Saturday"); sleep(1); shot("28 search"); more("Charts"); see("a day"); sleep(1); shot("29 charts"); tab("More"); tab("More"); sleep(1); shot("30 more")
 

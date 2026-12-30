@@ -9,6 +9,8 @@ import UIKit
   @State private var app = Sauron.shared
   #if os(iOS)
   @UIApplicationDelegateAdaptor(Delegate.self) private var delegate
+  #else
+  @NSApplicationDelegateAdaptor(MacDelegate.self) private var delegate
   #endif
   var body: some Scene {
     #if os(macOS)
@@ -29,6 +31,17 @@ import UIKit
 extension Sauron { static let shared = Sauron() }
 
 #if os(macOS)
+/// Clicking the Dock icon brings the window back after it was closed.
+final class MacDelegate: NSObject, NSApplicationDelegate {
+  private var held: NSWindow?
+  func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
+  /// With SAURON_SHOT set to a file, draws a page into it and stops, so pages can be looked at on a Mac that is locked.
+  func applicationDidFinishLaunching(_ n: Notification) {
+    let e = ProcessInfo.processInfo.environment; guard let to = e["SAURON_SHOT"] else { return }
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Double(e["SAURON_WIDE"] ?? "") ?? 1280, height: 860), styleMask: [.titled], backing: .buffered, defer: false); w.contentView = NSHostingView(rootView: Root().environment(Sauron.shared)); held = w; w.orderBack(nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if let v = w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(filePath: to)) }; exit(0) }
+  }
+}
 struct MenuBar: View {
   @Environment(Sauron.self) private var app; @Environment(\.openWindow) private var open
   private func show(_ p: Page) { app.go(p); open(id: "main"); NSApp.activate(ignoringOtherApps: true) }
@@ -77,7 +90,11 @@ struct Root: View {
     #endif
     .sheet(isPresented: Bindable(app).finding) { QuickFind().environment(\.paint, paint).environment(app) }
     .onOpenURL { u in app.open(address: u.absoluteString) }
-    .task { await app.refresh() }
+    .task {
+      // For trying the app out against a server of made-up people.
+      let e = ProcessInfo.processInfo.environment; if let w = e["SAURON_PASSWORD"] { try? await app.client.login(w) }; if let a = e["SAURON_OPEN"] { app.open(address: a) }
+      await app.refresh()
+    }
     .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now = $0 }
     .onChange(of: phase) { _, p in
       if p == .active { now = .now; if locked { unlock() }; if let left, Date.now.timeIntervalSince(left) > 60 { app.turn += 1; Task { await app.refresh() } }; left = nil }
