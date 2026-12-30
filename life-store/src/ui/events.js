@@ -1,5 +1,5 @@
 import { go } from './app.js';
-import { $, api, appName, ask, cancel, dateOf, el, fmt, fullDay, guard, icon, isoDay, say, timeText, undoing } from './core.js';
+import { $, ago, api, appName, ask, cancel, dateOf, el, fmt, fullDay, guard, icon, isoDay, say, timeText, undoing } from './core.js';
 import { choosePerson, peopleTabs, whoPicker, withWho } from './people.js';
 import { remind } from './reminders.js';
 
@@ -15,8 +15,11 @@ export function momentRow(e, again, { dated } = {}) {
 export async function eventDialog(ref, again = async () => {}) {
   const e = await api(`event?ref=${ref}`), text = (e.body || '').trim();
   const who = whoPicker(e.people.map((p) => ({ ...p, fixed: !p.guest })), async (p, added) => { if (added) { await api('event/people', { ref, person: p.id }); p.guest = (await api(`event?ref=${ref}`)).people.find((x) => x.id === p.id)?.guest; } else await api('event/people', { remove: p.guest }); await again(); });
+  // What to know before seeing them, for anything still to come.
+  const before = el('div', { className: 'before' }); if (e.people.length && new Date(e.end_at || e.at) > new Date()) api(`brief?ref=${ref}`).then((b) => before.replaceChildren(...b.people.flatMap((p) => { const last = p.last[0], lines = [p.about, ...p.open.map((o) => `${o.kind === 'waiting' ? 'Waiting on them' : 'You said'}: ${o.title}`), p.met && `Last met ${ago(p.met.at).toLowerCase()}: ${p.met.title}`, last && `${last.mine ? 'You' : 'They'}, ${ago(last.at).toLowerCase()}: ${last.kind === 'email' ? last.title : last.text}`, ...p.notes.map((x) => `${x.label ? `${x.label}: ` : ''}${x.value}`)].filter(Boolean); return lines.length ? [el('h3', { textContent: p.name }), el('ul', {}, lines.map((l) => el('li', { className: 'small', textContent: l })))] : []; })), () => {});
   ask(e.title || 'No title', el('p', { className: 'soft', textContent: `${fullDay(e.at)}${e.all_day ? '' : `, ${timeText(e.at)}${e.end_at ? ` to ${timeText(e.end_at)}` : ''}`}` }), text ? el('p', { className: 'body eventbody', textContent: text.length > 3000 ? text.slice(0, 3000) + '...' : text }) : '',
     e.kind === 'event' ? [el('h3', { textContent: 'Who was there' }), el('p', { className: 'small soft', textContent: 'People you add here show on their page too. For something that repeats, they are added to all of it.' }), who.node] : e.people.length ? el('p', {}, withWho(e.people)) : '',
+    before,
     el('div', { className: 'actions', style: 'margin-top:18px' }, /^https:/.test(e.url || '') && el('a', { className: 'button', href: e.url, target: '_blank', rel: 'noopener noreferrer', textContent: `Open in ${appName(e.source)}` }), el('button', { type: 'button', textContent: 'Remind me', onclick: () => remind({ title: e.title || '', path: '/events' }, again) }), cancel('Close')));
 }
 

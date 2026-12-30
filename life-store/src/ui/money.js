@@ -26,13 +26,13 @@ const asked = () => { const m = new URLSearchParams(location.search).get('month'
 export async function moneyPage() {
   if (popped && open?.box.isConnected) { popped = false; const y = scrollY; await open.show(asked()); requestAnimationFrame(() => scrollTo(0, y)); return open.nodes; }
   popped = false;
-  const box = el('div', { className: 'money' }), kept = new Map(), f = { account: '', category: '', q: '' }, opened = new Set(); let m, owed = { people: [], maybe: [] }, subs = [], found = [], n = 0, shown = 40;
+  const box = el('div', { className: 'money' }), kept = new Map(), f = { account: '', category: '', q: '' }, opened = new Set(); let m, owed = { people: [], maybe: [] }, subs = [], bought = [], found = [], n = 0, shown = 40;
   const cash = (v, c = m.currency, full = true) => new Intl.NumberFormat(undefined, { style: 'currency', currency: c, currencyDisplay: c === m.currency ? 'narrowSymbol' : 'code', minimumFractionDigits: full ? 2 : 0, maximumFractionDigits: full ? 2 : 0 }).format(v);
 
   /* ---------- loading ---------- */
 
   const get = (month) => { const k = month || 'now'; if (!kept.has(k)) { const p = Promise.all([api('money' + (month ? `?month=${month}` : '')), month && api(`receipts?month=${month}`)]); kept.set(k, p); p.catch(() => kept.delete(k)); } return kept.get(k); };
-  const extras = async () => { [owed, subs] = await Promise.all([api('owed'), api('subscriptions')]); };
+  const extras = async () => { [owed, subs, bought] = await Promise.all([api('owed'), api('subscriptions'), api('bought').then((b) => b.receipts, () => [])]); };
   /** The name changes at once, and the figures dim until the new ones are here. */
   async function show(month) {
     const mine = ++n, to = month || m?.today.slice(0, 7); if (to) { name.textContent = monthName(to); next.disabled = !!m && to >= m.today.slice(0, 7); } box.setAttribute('aria-busy', 'true'); pick.classList.add('busy');
@@ -166,6 +166,12 @@ export async function moneyPage() {
   }
   const choose = (k, v) => { f[k] = v; shown = 40; const was = tools.getBoundingClientRect().top; draw(); scrollBy(0, tools.getBoundingClientRect().top - was); };
 
+  /** What the money went on, from the emails shops send. */
+  function boughtLine() {
+    const here = bought.filter((b) => b.day.startsWith(m.month)); if (!here.length || f.account) return '';
+    return el('details', { className: 'panel subs', open: opened.has('bought'), ontoggle: (ev) => opened[ev.currentTarget.open ? 'add' : 'delete']('bought') }, el('summary', {}, icon('gift'), el('b', { textContent: `${plural(here.length, 'receipt')} from shops` }), el('span', { className: 'grow' }), el('span', { className: 'small soft cut', textContent: [...new Set(here.map((b) => b.shop || b.vendor))].slice(0, 3).join(', ') })),
+      here.map((b) => el('div', { className: 'sub-row' }, el('span', { className: 'g' }, el('b', { className: 'cut', textContent: b.shop && b.shop !== b.vendor ? `${b.vendor}, ${b.shop}` : b.vendor }), b.items.slice(0, 6).map((i) => el('span', { className: 'small', style: 'display:block', textContent: (i.n > 1 ? `${i.n} x ` : '') + i.name })), el('span', { className: 'small soft', textContent: shortDate(b.day) })), el('span', { className: 'right' }, el('b', { textContent: cash(b.total, b.currency || m.currency) })))));
+  }
   function subsLine() {
     if (!subs.length || f.account) return '';
     const here = subs.filter((s) => s.currency === m.currency), up = subs.filter((s) => s.was), about = { week: 'Every week', month: 'Every month', year: 'Every year' };
@@ -187,7 +193,7 @@ export async function moneyPage() {
       card(1, 'c3', 'sum', 'In and out', null, el('dl', { className: 'key plainkey' }, [['Came in', cash(s.earned)], ['Went out', cash(s.spent)], ['Difference', `${s.earned - s.spent < 0 ? '-' : ''}${cash(Math.abs(s.earned - s.spent))}`], ...(set.length ? [[left < 0 ? 'Over budget' : 'Left in budgets', cash(Math.abs(left))]] : []), ...s.other.map((o) => [`Also spent in ${o.currency}`, cash(o.spent, o.currency)])].map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', {}, el('b', { textContent: v })))))),
       card(2, 'c4', 'ring', 'Where it went', null, donut())),
     el('div', { className: 'mhead bycat' }, el('h2', { className: 'loose', textContent: 'By category' }), el('span', { className: 'grow' }), el('button', { className: 'onscene', textContent: 'New budget', onclick: () => budgetFor() })),
-    el('div', { className: 'panel cats' }, high.map((c) => el('p', { className: 'high' }, icon('trend'), el('span', {}, el('b', { textContent: c.name }), ` is well above usual: ${cash(c.spent, m.currency, false)}, when a whole month is about ${cash(c.usual, m.currency, false)}.`))), s.categories.length ? s.categories.map(line) : el('p', { className: 'empty', textContent: 'Nothing spent this month.' })), subsLine()];
+    el('div', { className: 'panel cats' }, high.map((c) => el('p', { className: 'high' }, icon('trend'), el('span', {}, el('b', { textContent: c.name }), ` is well above usual: ${cash(c.spent, m.currency, false)}, when a whole month is about ${cash(c.usual, m.currency, false)}.`))), s.categories.length ? s.categories.map(line) : el('p', { className: 'empty', textContent: 'Nothing spent this month.' })), boughtLine(), subsLine()];
   }
 
   /* ---------- the list ---------- */
