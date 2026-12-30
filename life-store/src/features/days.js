@@ -9,7 +9,7 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 
 
 /** counts: a day with nothing in it is a real nought. For the others it means nothing was recorded, so it is left out of averages. */
 const WHAT = {
-  sleep: { col: 'sleep_hours' }, steps: { col: 'steps' }, screen: { col: 'screen_minutes / 60' }, code: { col: 'coding_minutes / 60' },
+  sleep: { col: 'sleep_hours' }, steps: { col: 'steps' }, screen: { col: 'screen_minutes / 60' }, phone: { col: 'phone_minutes / 60' }, code: { col: 'coding_minutes / 60' },
   messages: { col: 'messages', counts: true }, sent: { col: 'emails_sent', counts: true }, commits: { col: 'commits', counts: true }, songs: { col: 'songs', counts: true },
 };
 const SPAN = { week: 7, month: 30, year: 365 };
@@ -26,8 +26,8 @@ export async function cutShort(db, now, today) {
 function make({ db, ask, bad }) {
   /** What it was made of: the apps, people or artists behind the number. */
   async function most(what, from, to) {
-    if (what === 'screen') {
-      const sum = new Map(); for (const { top_apps } of await db.q('SELECT top_apps FROM life.days WHERE day BETWEEN $1 AND $2 AND top_apps IS NOT NULL', [from, to])) for (const [app, m] of Object.entries(top_apps)) sum.set(APPS[app] || app, (sum.get(APPS[app] || app) || 0) + m / 60);
+    if (what === 'screen' || what === 'phone') {
+      const sum = new Map(); for (const { top_apps } of await db.q(`SELECT ${what === 'phone' ? 'phone_apps' : 'top_apps'} AS top_apps FROM life.days WHERE day BETWEEN $1 AND $2 AND ${what === 'phone' ? 'phone_apps' : 'top_apps'} IS NOT NULL`, [from, to])) for (const [app, m] of Object.entries(top_apps)) sum.set(APPS[app] || app, (sum.get(APPS[app] || app) || 0) + m / 60);
       return [...sum].filter(([, v]) => v >= 0.02).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, value]) => ({ name, value: round(value) }));
     }
     if (what === 'messages') return db.q(`SELECT p.id, p.name, x.n AS value FROM (SELECT person_id, count(DISTINCT raw_id)::int AS n FROM life.person_items WHERE kind = 'message' AND at >= $1::date - 1 AND at < $2::date + 2 AND life.local_day(at) BETWEEN $1 AND $2 GROUP BY 1) x JOIN life.people p ON p.id = x.person_id ORDER BY 3 DESC, 2 LIMIT 8`, [from, to]);

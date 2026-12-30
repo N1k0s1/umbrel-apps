@@ -3,6 +3,7 @@
  * always be rebuilt from core.raw. A row is [table, columns]. Return [] to store nothing.
  */
 import { chatKey, emailKeys, whoKey } from './keys.js';
+import { flightsOf, receiptOf } from './receipts.js';
 import { cleanText, htmlToText, iso, num, toDate } from './util.js';
 
 const item = (kind, o) => ['items', { kind, ...o }];
@@ -30,20 +31,11 @@ function email(p) {
     at, title: p.subject || '(no subject)', body: p.text, people: people(p.from, p.to, p.cc), url: p.url,
     meta: { from: p.from, to: p.to, sent: !!p.sent, thread: p.thread, labels: p.labels, attachments: p.attachments },
   })];
-  const receipt = at && uberReceipt(p);
+  const receipt = at && receiptOf(p);
   rows.push(...emailLinks(p, at));
-  if (receipt) rows.push(['receipts', { vendor: 'Uber', at, title: p.subject, ...receipt }]);
+  if (receipt) rows.push(['receipts', { at, title: p.subject, ...receipt }]);
+  rows.push(...flightsOf(p).map((f) => ['flights', f]));
   return rows;
-}
-
-/** Uber sends no API for riders, but every trip and order is emailed. */
-export function uberReceipt(p) {
-  if (!/@([\w-]+\.)*uber\.com/i.test(p.from || '') || !/\b(trip|order|receipt)\b/i.test(p.subject || '')) return null;
-  const m = String(p.text || '').match(/\bTotal\b[\s:]*((?:[A-Z]{2,3})?\s?[$£€]|[A-Z]{3})\s?([\d,]+\.\d{2})/i);
-  if (!m) return null;
-  const sign = m[1].replace(/\s/g, '').toUpperCase();
-  const currency = { 'NZ$': 'NZD', 'US$': 'USD', 'A$': 'AUD', 'AU$': 'AUD', 'CA$': 'CAD', '£': 'GBP', '€': 'EUR' }[sign] || (/^[A-Z]{3}$/.test(sign) ? sign : null);
-  return { total: num(m[2]), currency, meta: { type: /eats|order/i.test(p.subject) ? 'food' : 'trip' } };
 }
 
 function googleEvent(p) {

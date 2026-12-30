@@ -160,9 +160,23 @@ function browsing() {
 
 const prettyApp = (id) => cursor('app-names', {})[id] || id.split('.').pop().replace(/^./, (c) => c.toUpperCase());
 
+/** App use on the owner's own iPhone and iPad, which Apple passes to this Mac when they share an account. It keeps about four weeks. */
+function otherScreens() {
+  const root = path.join(HOME, 'Library/Biome/streams/restricted/App.InFocus/remote'); if (!fs.existsSync(root)) return 0;
+  const kinds = { 1: 'iPad', 2: 'iPhone' }, list = (p) => { try { return fs.readdirSync(p); } catch (e) { if (noAccess(e)) throw e; return []; } }, fresh = [];
+  for (const id of list(root)) { const files = list(path.join(root, id)).filter((f) => /^\d+$/.test(f)).map((f) => path.join(root, id, f)); if (files.length) { const mark = Math.max(...files.map((f) => fs.statSync(f).mtimeMs)); if (mark > cursor(`front/${id}`, 0)) fresh.push({ id, files, mark }); } }
+  if (!fresh.length) return 0; // the list of devices is a big file, so it is only opened when there is something new
+  const which = withDb(path.join(HOME, 'Library/Biome/sync/sync.db'), (db) => Object.fromEntries(db.all('SELECT device_identifier AS id, platform AS p, me FROM DevicePeer').filter((r) => !r.me && kinds[r.p]).map((r) => [r.id, kinds[r.p]]))); let n = 0;
+  for (const { id, files, mark } of fresh) {
+    if (which[id]) n += emit('screen-time', P.inFront(files.flatMap((f) => P.segb(fs.readFileSync(f)))).map((u) => ({ kind: 'usage', id: `${id}/${u.app}/${u.a}`, payload: { app: u.app, name: P.phoneApp(u.app), at: P.appleTime(u.a), end: P.appleTime(u.b), device: which[id], method: 'phone' } })));
+    setCursor(`front/${id}`, mark);
+  }
+  return n;
+}
+
 /** What macOS itself records about app use. It keeps a few weeks. */
 function screenTime() {
-  return withDb(lib('Application Support/Knowledge/knowledgeC.db'), (db) => {
+  return otherScreens() + withDb(lib('Application Support/Knowledge/knowledgeC.db'), (db) => {
     const from = cursor('screen-time', 0);
     const rows = db.all(`SELECT o.ZVALUESTRING AS app, o.ZSTARTDATE AS a, o.ZENDDATE AS b, s.ZDEVICEID AS dev FROM ZOBJECT o LEFT JOIN ZSOURCE s ON s.Z_PK = o.ZSOURCE
       WHERE o.ZSTREAMNAME = '/app/usage' AND o.ZVALUESTRING IS NOT NULL AND o.ZENDDATE > o.ZSTARTDATE AND o.ZSTARTDATE > ? ORDER BY o.ZSTARTDATE`, from - 2 * 86400);

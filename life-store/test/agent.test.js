@@ -127,3 +127,13 @@ test('Google Takeout: times, places, AI answers, and no ads', () => {
   assert.deepEqual([r[0].payload.query, r[0].payload.lat, r[0].payload.at_place, r[0].payload.at], ['good & coffee', -36.8, 'Home', '2026-12-27T12:49:58.000Z']);
   assert.equal(r[1].payload.url, 'https://site.com/p'); assert.equal(r[2].payload.detail, 'Channel'); assert.equal(r[3].payload.text, 'Me: what is 2+2\n\nAI: It is 4.');
 });
+
+test('app use from a phone: records are read out of the file, and the time in front is worked out', () => {
+  const varint = (n) => { const o = []; do { o.push((n & 127) | (n > 127 ? 128 : 0)); n >>>= 7; } while (n); return Buffer.from(o); }, dbl = (x) => { const b = Buffer.alloc(8); b.writeDoubleLE(x); return b; };
+  const rec = (app, on, at) => Buffer.concat([varint(3 << 3), varint(on ? 1 : 0), varint(4 << 3 | 1), dbl(at), varint(6 << 3 | 2), varint(app.length), Buffer.from(app)]);
+  const file = (recs) => { const head = Buffer.alloc(32); head.write('SEGB'); head.writeInt32LE(recs.length, 4); const body = [], index = []; let at = 0; for (const [r, state] of recs) { const x = Buffer.concat([Buffer.alloc(8), r]), end = at + x.length, pad = (4 - (end % 4)) % 4, t = Buffer.alloc(16); t.writeInt32LE(end, 0); t.writeInt32LE(state, 4); index.unshift(t); body.push(x, Buffer.alloc(pad)); at = end + pad; } return Buffer.concat([head, ...body, Buffer.alloc(64), ...index]); };
+  const f = file([[rec('com.burbn.instagram', true, 100), 1], [rec('com.example.gone', true, 105), 3], [rec('com.burbn.instagram', false, 160), 1], [rec('com.apple.springboard', true, 160), 1], [rec('com.example.ios.TideTimes', true, 170), 1], [rec('com.burbn.instagram', true, 200), 1], [rec('com.burbn.instagram', false, 200.4), 1], [rec('com.example.left', true, 300), 1], [rec('com.example.left', false, 300 + 5 * 3600), 1]]);
+  assert.equal(P.segb(f).length, 8); assert.deepEqual(P.inFront(P.segb(f)), [{ app: 'com.burbn.instagram', a: 100, b: 160 }, { app: 'com.example.ios.TideTimes', a: 170, b: 200 }]);
+  assert.deepEqual(P.segb(Buffer.from('nothing like it')), []); assert.deepEqual(P.segb(f.subarray(0, 60)), []); assert.deepEqual(P.inFront([Buffer.from([255])]), []);
+  assert.deepEqual(['com.burbn.instagram', 'com.example.ios.TideTimes'].map(P.phoneApp), ['Instagram', 'Tide Times']);
+});

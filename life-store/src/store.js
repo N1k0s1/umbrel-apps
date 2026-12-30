@@ -9,6 +9,7 @@ const COLUMNS = {
   money_accounts: 'raw_id bigint, account_id text, name text, institution text, type text, balance numeric, currency text, updated_at timestamptz, source text',
   money_tx: 'raw_id bigint, account_id text, at timestamptz, amount numeric, currency text, description text, merchant text, category text, is_transfer boolean, source text',
   receipts: 'raw_id bigint, vendor text, at timestamptz, total numeric, currency text, title text, meta jsonb',
+  flights: 'raw_id bigint, ref text, number text, "from" text, "to" text, leaves timestamp, lands timestamp, who text',
   app_usage: 'raw_id bigint, app text, at timestamptz, end_at timestamptz, seconds float8, device text, method text',
   plays: 'raw_id bigint, at timestamptz, track text, artist text, album text, seconds float8, url text, source text',
   coding: 'raw_id bigint, day date, project text, seconds float8, source text',
@@ -154,7 +155,8 @@ tx AS (SELECT life.local_day(at) AS day, currency, coalesce(-sum(amount) FILTER 
   FROM life.money_tx, b WHERE at >= b.lo AND at < b.hi AND NOT is_transfer GROUP BY 1, 2),
 mo AS (SELECT day, coalesce(sum(spent) FILTER (WHERE currency = $3), 0) spent, coalesce(sum(earned) FILTER (WHERE currency = $3), 0) earned, jsonb_object_agg(currency, spent) spent_by_currency FROM tx GROUP BY 1),
 au AS (SELECT life.local_day(at) AS day, device, method, app, sum(seconds) s FROM life.app_usage, b WHERE at >= b.lo AND at < b.hi GROUP BY 1, 2, 3, 4),
-best AS (SELECT DISTINCT ON (day, device) day, device, method FROM (SELECT day, device, method, sum(s) t FROM au GROUP BY 1, 2, 3) x ORDER BY day, device, (method = 'system') DESC, t DESC),
+ph AS (SELECT day, sum(s) / 60 phone_minutes, jsonb_object_agg(app, round((s / 60)::numeric)) FILTER (WHERE n <= 6) phone_apps FROM (SELECT day, app, sum(s) s, row_number() OVER (PARTITION BY day ORDER BY sum(s) DESC) n FROM au WHERE method = 'phone' GROUP BY 1, 2) x GROUP BY 1),
+best AS (SELECT DISTINCT ON (day, device) day, device, method FROM (SELECT day, device, method, sum(s) t FROM au WHERE method <> 'phone' GROUP BY 1, 2, 3) x ORDER BY day, device, (method = 'system') DESC, t DESC),
 apps AS (SELECT day, app, sum(s) s, row_number() OVER (PARTITION BY day ORDER BY sum(s) DESC) n FROM au JOIN best USING (day, device, method) GROUP BY 1, 2),
 sc AS (SELECT day, sum(s) / 60 screen_minutes, jsonb_object_agg(app, round((s / 60)::numeric)) FILTER (WHERE n <= 6) top_apps FROM apps GROUP BY 1),
 site AS (SELECT day, coalesce(meta->>'site', '?') site, count(*) c, row_number() OVER (PARTITION BY day ORDER BY count(*) DESC) n FROM it WHERE kind = 'page' GROUP BY 1, 2),
@@ -166,9 +168,9 @@ so AS (SELECT life.local_day(at) AS day, count(*) songs FROM life.plays, b WHERE
 co AS (SELECT day, sum(seconds) / 60 coding_minutes FROM life.coding GROUP BY 1),
 d AS (SELECT day FROM it UNION SELECT day FROM h UNION SELECT day FROM wo UNION SELECT day FROM mo UNION SELECT day FROM sc UNION SELECT day FROM so UNION SELECT day FROM co)
 INSERT INTO life.days (day, sleep_hours, sleep_start, sleep_end, steps, resting_hr, hrv, active_kj, workouts, workout_minutes, spent, earned, spent_by_currency, screen_minutes, top_apps, pages, top_sites,
-  meetings, meeting_minutes, emails_received, emails_sent, commits, messages, songs, coding_minutes)
+  meetings, meeting_minutes, emails_received, emails_sent, commits, messages, songs, coding_minutes, phone_minutes, phone_apps)
 SELECT day, sleep_hours, sleep_start, sleep_end, steps, resting_hr, hrv, active_kj, workouts, workout_minutes, spent, earned, spent_by_currency, screen_minutes, top_apps, pages, top_sites,
-  meetings, meeting_minutes, emails_received, emails_sent, commits, messages, songs, coding_minutes
+  meetings, meeting_minutes, emails_received, emails_sent, commits, messages, songs, coding_minutes, phone_minutes, phone_apps
 FROM d LEFT JOIN sl USING (day) LEFT JOIN steps USING (day) LEFT JOIN energy USING (day) LEFT JOIN hr USING (day) LEFT JOIN wo USING (day) LEFT JOIN mo USING (day) LEFT JOIN sc USING (day)
-  LEFT JOIN pg USING (day) LEFT JOIN ev USING (day) LEFT JOIN cnt USING (day) LEFT JOIN so USING (day) LEFT JOIN co USING (day)
+  LEFT JOIN pg USING (day) LEFT JOIN ev USING (day) LEFT JOIN cnt USING (day) LEFT JOIN so USING (day) LEFT JOIN co USING (day) LEFT JOIN ph USING (day)
 WHERE day BETWEEN $1 AND $2`;
