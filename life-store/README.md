@@ -43,3 +43,7 @@ Use your Tailscale address, not the public internet. The connection is plain HTT
 - Whatever an assistant looks up is sent to the company that runs it.
 
 To look after or extend it, see [AGENTS.md](AGENTS.md).
+
+## Credits
+
+Place names are from [GeoNames](https://www.geonames.org), under CC BY 4.0.
