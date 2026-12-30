@@ -318,3 +318,31 @@ export function takeoutActivity(html, { product, blocked = [] } = {}) {
   }
   return out;
 }
+
+/* ---------- app use on the owner's other Apple devices ---------- */
+
+/** One of Apple's SEGB files: the newest kind keeps an index at the end, saying where each record stops. Gives the bytes of every record still there. */
+export function segb(b) {
+  if (b.length < 32 || b.toString('latin1', 0, 4) !== 'SEGB') return [];
+  const n = b.readInt32LE(4), index = b.length - 16 * n, out = []; if (n <= 0 || index < 32) return [];
+  const ends = Array.from({ length: n }, (_, i) => ({ end: b.readInt32LE(index + i * 16), state: b.readInt32LE(index + i * 16 + 4) })).filter((x) => x.end > 0 && 32 + x.end <= index).sort((x, y) => x.end - y.end);
+  let at = 32; for (const { end, state } of ends) { if (state === 1 && 32 + end > at + 8) out.push(b.subarray(at + 8, 32 + end)); at = (32 + end + 3) & ~3; }
+  return out;
+}
+/** The numbered fields of a protobuf message, one deep. */
+export function fields(b) {
+  const out = {}; let i = 0; const varint = () => { let r = 0n, s = 0n, c; do { c = b[i++]; if (c === undefined) throw new Error('cut short'); r |= BigInt(c & 127) << s; s += 7n; } while (c > 127); return Number(r); };
+  while (i < b.length) { const k = varint(), f = k >>> 3, w = k & 7; if (w === 0) out[f] = varint(); else if (w === 1) { out[f] = b.readDoubleLE(i); i += 8; } else if (w === 5) { out[f] = b.readFloatLE(i); i += 4; } else if (w === 2) { const n = varint(); out[f] = b.subarray(i, i += n); } else throw new Error('not a message'); }
+  return out;
+}
+/** Not something anyone uses: the lock screen, the home screen, and things that sit on top of the app in front. */
+const NOT_USE = /^com\.apple\.(springboard|SleepLockScreen|ScreenSaver|LocalAuthentication|LocalAuthenticationUIService|ScreenshotServicesService|SpringBoard\.|InCallService\.lock|PosterBoard|loginwindow|ClockAngel|AccessibilityUIServer|control-center|siri\.parsec)/i;
+/** Which app was in front and for how long, from "came forward" and "went back" records: [{app, a, b}] in Apple's seconds. */
+export function inFront(records) {
+  const seen = records.flatMap((r) => { try { const f = fields(r); return f[4] && f[6] ? [{ at: f[4], app: f[6].toString('utf8'), on: f[3] === 1 }] : []; } catch { return []; } }).sort((x, y) => x.at - y.at || x.on - y.on), out = []; let now = null;
+  const close = (at) => { if (now && at - now.at >= 1 && at - now.at < 4 * 3600 && !NOT_USE.test(now.app)) out.push({ app: now.app, a: now.at, b: at }); now = null; };
+  for (const e of seen) { if (e.on) { if (now?.app === e.app) continue; close(e.at); now = e; } else if (now?.app === e.app) close(e.at); }
+  return out;
+}
+export const PHONE_APPS = { 'com.burbn.instagram': 'Instagram', 'com.google.ios.youtube': 'YouTube', 'com.zhiliaoapp.musically': 'TikTok', 'com.toyopagroup.picaboo': 'Snapchat', 'net.whatsapp.WhatsApp': 'WhatsApp', 'com.apple.mobilesafari': 'Safari', 'com.apple.MobileSMS': 'Messages', 'com.apple.mobilephone': 'Phone', 'com.apple.InCallService': 'Phone', 'com.apple.mobileslideshow': 'Photos', 'com.apple.camera': 'Camera', 'com.apple.Preferences': 'Settings', 'com.apple.mobilenotes': 'Notes', 'com.apple.mobilemail': 'Mail', 'com.apple.mobilecal': 'Calendar', 'com.apple.Music': 'Music', 'com.apple.Maps': 'Maps', 'com.apple.AppStore': 'App Store', 'com.apple.reminders': 'Reminders', 'com.google.Gmail': 'Gmail', 'com.google.Maps': 'Google Maps', 'com.google.chrome.ios': 'Chrome', 'org.mozilla.ios.Firefox': 'Firefox', 'com.hammerandchisel.discord': 'Discord', 'com.tinyspeck.chatlyio': 'Slack', 'com.linkedin.LinkedIn': 'LinkedIn', 'com.atebits.Tweetie2': 'X', 'com.reddit.Reddit': 'Reddit', 'com.burbn.barcelona': 'Threads', 'com.apple.iBooks': 'Books', 'com.apple.sidecar': 'Sidecar', 'com.facebook.Facebook': 'Facebook', 'com.facebook.Messenger': 'Messenger', 'com.spotify.client': 'Spotify', 'com.openai.chat': 'ChatGPT', 'com.anthropic.claude': 'Claude', 'com.ubercab.UberClient': 'Uber', 'com.ubercab.UberEats': 'Uber Eats', 'com.netflix.Netflix': 'Netflix', 'io.robbie.HomeAssistant': 'Home Assistant', 'com.supercell.magic': 'Clash of Clans' };
+export const phoneApp = (id) => PHONE_APPS[id] || id.split('.').filter((x) => !/^(ios|app|iphone|mobile|prod|release)$/i.test(x)).at(-1).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());

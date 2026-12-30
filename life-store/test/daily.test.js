@@ -77,5 +77,6 @@ test('a push is not sent hours late, or once the day is written, and either can 
   await t.db.q("INSERT INTO mine.journal (day, body) VALUES ('2026-12-31', 'Wrote it at lunch')"); await app.daily.tick(at('19:30')); assert.equal(got.length, 0);
   await ok('/api/daily', { morning: '', evening: '' }); await app.daily.tick(at('08:00', '2027-01-01')); await app.daily.tick(at('19:30', '2027-01-01')); assert.equal(got.length, 0);
   const d = await ok('/api/daily'); assert.deepEqual([d.morning, d.evening, d.site], ['', '', 'http://s.example']); assert.ok(d.outline.length >= 4);
+  await ok('/api/daily', { site: 'sauron://open' }); assert.equal((await ok('/api/daily')).site, 'sauron://open');
   for (const bad of [{ evening: '25:00' }, { morning: 'soon' }, { site: 'ftp://x' }, { outline: 'x' }]) await no(400, '/api/daily', bad);
 });

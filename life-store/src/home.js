@@ -78,5 +78,11 @@ export function makeHome(db, { reminders, touch, moments }) {
       totals: { messages: total('messages'), people: met.n, sent: total('emails_sent'), steps: Math.round(total('steps')), commits: total('commits'), sleep: nights.length ? nights.reduce((n, d) => n + d.sleep_hours, 0) / nights.length : null },
     };
   }
-  return { get };
+  /** Every event between two days, each once, without other people's free time. */
+  async function on(from, to) {
+    const rows = await db.q(`SELECT raw_id AS ref, at, end_at, title, area, coalesce((meta->>'all_day')::boolean, false) AS all_day, meta->>'rsvp' AS rsvp, life.local_day(at)::text AS day FROM life.items WHERE kind = 'event' AND at >= $1::date - 1 AND at < $2::date + 2 AND life.local_day(at) BETWEEN $1 AND $2 ORDER BY at, raw_id`, [from, to]), seen = new Set();
+    const kept = rows.filter((e) => { const t = String(e.title || '').trim(), key = `${t.toLowerCase()}|${+e.at}`; return e.rsvp !== 'declined' && !AVAILABILITY.test(t) && !seen.has(key) && seen.add(key); }), there = await moments.present(kept.map((e) => e.ref));
+    return kept.map(({ rsvp, ...e }) => ({ ...e, people: (there.get(e.ref) || []).map(({ id, name }) => ({ id, name })) }));
+  }
+  return { get, on };
 }

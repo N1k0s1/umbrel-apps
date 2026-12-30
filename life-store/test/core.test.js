@@ -105,3 +105,9 @@ test('a failing source produces a warning, a snapshot does not', async () => {
   assert.match(w.join('\n'), /gmail \[me\] \(never updated\): failing, login expired/);
   assert.match(w.join('\n'), /akahu \(last updated .*\): stale/);
 });
+
+test('time on a phone is kept apart from time on the Mac', async () => {
+  const u = (id, method, device, name, mins) => ({ source: 'screen-time', kind: 'usage', id, payload: { app: name, name, at: '2026-11-22T00:00:00Z', end: new Date(Date.parse('2026-11-22T00:00:00Z') + mins * 6e4).toISOString(), device, method } });
+  await t.store.putRecords([u('p1', 'phone', 'iPhone', 'Chat', 30), u('p2', 'phone', 'iPhone', 'Maps', 5), u('m9', 'system', 'mac9', 'Editor', 60)]); await t.store.refreshDays();
+  const [d] = await t.db.q("SELECT screen_minutes, top_apps, phone_minutes, phone_apps FROM life.days WHERE day = '2026-11-22'"); assert.deepEqual(d, { screen_minutes: 60, top_apps: { Editor: 60 }, phone_minutes: 35, phone_apps: { Chat: 30, Maps: 5 } });
+});

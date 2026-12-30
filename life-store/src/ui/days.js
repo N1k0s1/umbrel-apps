@@ -5,10 +5,10 @@ const few = (v) => (v < 10 ? Number(v.toFixed(1)) : Math.round(v)).toLocaleStrin
 const count = (one, many = one + 's') => (v) => `${few(v)} ${few(v) === '1' ? one : many}`, hours = (v) => hm(v * 60);
 /** name, colour, words for an amount, words for a cap or an axis, what one day is called, and what the list under it is. */
 const WHAT = {
-  sleep: ['Sleep', 'sleep', hours, null, 'a night'], steps: ['Steps', 'steps', count('step'), null, 'a day'], screen: ['Screen time', 'screen', hours, null, 'a day', 'What you used most'], code: ['Coding', 'code', hours, null, 'on days you coded'],
+  sleep: ['Sleep', 'sleep', hours, null, 'a night'], steps: ['Steps', 'steps', count('step'), null, 'a day'], screen: ['Mac screen time', 'screen', hours, null, 'a day', 'What you used most'], phone: ['Phone time', 'spend', hours, null, 'a day', 'What you used most'], code: ['Coding', 'code', hours, null, 'on days you coded'],
   messages: ['Messages', 'hot', count('message'), null, 'a day', 'Who with'], songs: ['Music', 'spend', count('song'), null, 'a day', 'Who you played most'], sent: ['Emails sent', 'screen', count('email'), null, 'a day'], commits: ['Commits', 'code', count('commit'), null, 'a day'],
 };
-const short = (what, v) => (['sleep', 'screen', 'code'].includes(what) ? `${Math.floor(v + 1 / 120)}:${String(Math.round(v * 60) % 60).padStart(2, '0')}` : v >= 10_000 ? `${(v / 1000).toFixed(v % 1000 >= 50 ? 1 : 0)}k` : few(v));
+const short = (what, v) => (['sleep', 'screen', 'phone', 'code'].includes(what) ? `${Math.floor(v + 1 / 120)}:${String(Math.round(v * 60) % 60).padStart(2, '0')}` : v >= 10_000 ? `${(v / 1000).toFixed(v % 1000 >= 50 ? 1 : 0)}k` : few(v));
 /** Three or four lines at round numbers, with room above the tallest bar. */
 function scale(top, isTime) { const raw = Math.max(top, isTime ? 1 : 3) * 1.08 / 3, p = 10 ** Math.floor(Math.log10(raw)), step = (isTime ? [0.5, 1, 2, 3, 4, 6, 8] : [1, 2, 2.5, 5, 10].map((x) => x * p)).find((x) => x >= raw) || 12, s = isTime ? step : Math.max(1, step), n = Math.max(1, Math.ceil(top * 1.08 / s)); return { max: s * n, lines: Array.from({ length: n + 1 }, (_, i) => i * s) }; }
 const monthName = (m, long) => fmt({ month: long ? 'long' : 'short', ...(long && { year: 'numeric' }) }).format(dateOf(m + '-01'));
@@ -22,7 +22,7 @@ export async function daysPage() {
   const to = (d, o) => { const next = { what: d.what, by: d.by, to: d.to, ...o }; history.pushState(null, '', '/days?' + new URLSearchParams({ what: next.what, ...(next.by !== 'week' && { by: next.by }), ...(next.to < d.today && { to: next.to }) })); return load(); };
 
   function draw(d) {
-    const [name, colour, words, , each, listName] = WHAT[d.what], time = ['sleep', 'screen', 'code'].includes(d.what), span = { week: 7, month: 30, year: 365 }[d.by], length = { week: 'week', month: '30 days', year: '12 months' }[d.by]; document.title = `${name}, Sauron`;
+    const [name, colour, words, , each, listName] = WHAT[d.what], time = ['sleep', 'screen', 'phone', 'code'].includes(d.what), span = { week: 7, month: 30, year: 365 }[d.by], length = { week: 'week', month: '30 days', year: '12 months' }[d.by]; document.title = `${name}, Sauron`;
     const scroller = el('div', { className: 'dscroll' }, Object.entries(WHAT).map(([k, [t]]) => el('a', { href: '/days?' + new URLSearchParams({ what: k, ...(d.by !== 'week' && { by: d.by }), ...(d.to < d.today && { to: d.to }) }), 'aria-current': k === d.what ? 'page' : null, textContent: t }))), tabs = el('div', { className: 'glass pick sub daytabs', role: 'navigation', 'aria-label': 'What to look at' }, scroller);
     const edges = () => { scroller.classList.toggle('more-left', scroller.scrollLeft > 4); scroller.classList.toggle('more-right', scroller.scrollLeft < scroller.scrollWidth - scroller.clientWidth - 4); }; scroller.onscroll = edges;
     const seg = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'How long' }, [['week', 'Week'], ['month', 'Month'], ['year', 'Year']].map(([k, t]) => el('button', { textContent: t, 'aria-pressed': String(k === d.by), onclick: guard(() => to(d, { by: k })) })));
