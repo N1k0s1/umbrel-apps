@@ -1,0 +1,40 @@
+// Goes through the app on a simulated iPhone the way somebody would, and keeps a picture of each page.
+import XCTest
+
+final class Taps: XCTestCase {
+  let app = XCUIApplication(bundleIdentifier: "store.life.phone")
+  func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+  func see(_ words: String, _ time: TimeInterval = 20, line: UInt = #line) { XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", words, words)).firstMatch.waitForExistence(timeout: time), "cannot see \(words)", line: line) }
+  func press(_ name: String, line: UInt = #line) { let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch; XCTAssert(b.waitForExistence(timeout: 20), "no button \(name)", line: line); for _ in 0..<8 where !b.isHittable { app.swipeUp() }; b.tap() }
+  func tab(_ name: String) { let b = app.tabBars.buttons[name]; XCTAssert(b.waitForExistence(timeout: 20)); b.tap() }
+  func more(_ name: String) { tab("More"); if !app.staticTexts["More"].exists || !app.buttons[name].exists { tab("More") }; press(name) }
+  func type(_ box: XCUIElement, _ words: String) { XCTAssert(box.waitForExistence(timeout: 20)); box.tap(); if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { box.tap() }; box.typeText(words) }
+
+  func testEverything() throws {
+    continueAfterFailure = false
+    app.launchArguments = ["-scene", "dusk"]; app.launch()
+
+    // Signing in: a wrong password is refused in words, then the right one opens Home.
+    type(app.textFields.firstMatch, "127.0.0.1:18099"); shot("01 address"); press("Continue")
+    let password = app.secureTextFields.firstMatch; type(password, "wrong\n"); see("password"); sleep(1); shot("02 wrong password")
+    type(password, String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "setup-password\n")
+    see("Worth doing"); see("Against a usual day"); sleep(2); shot("03 home"); app.swipeUp(); sleep(1); shot("04 home further down"); app.swipeUp(); sleep(1); shot("05 home further still"); app.swipeUp(); sleep(1); shot("06 home end")
+
+    tab("Home"); tab("Ask"); see("It reads what"); type(app.textFields["Question"].exists ? app.textFields["Question"] : app.textViews["Question"], "What did I say I would do?"); press("Send"); see("bring the bag", 30); see("Mia is coming"); sleep(1); shot("07 ask"); press("Save"); see("Undo"); shot("08 ask saved")
+
+    tab("People"); see("Mia Tane"); sleep(1); shot("09 people"); type(app.textFields["Search people"], "ruby"); see("Ruby Ngata"); sleep(1); shot("10 people search"); press("Ruby Ngata"); see("Last talked"); sleep(2); shot("11 person"); press("Messages"); sleep(2); shot("12 messages"); app.scrollViews.firstMatch.swipeDown(); press("Change the picture"); see("Choose from your photos"); sleep(1); shot("13 picture"); press("Close")
+
+    tab("To do"); see("Renew the library card"); shot("14 reminders"); type(app.textFields["Add one, and press return"], "Buy sunscreen\n"); see("Buy sunscreen"); see("Undo"); sleep(1); shot("15 reminder added")
+
+    more("Briefing"); see("Today"); see("ring the boat shop"); sleep(1); shot("16 briefing"); press("The Club"); sleep(2); shot("17 briefing one part")
+    more("Money"); see("Where it went"); sleep(2); shot("18 money"); app.swipeUp(); sleep(1); shot("19 money further down"); app.swipeUp(); app.swipeUp(); sleep(1); shot("20 payments")
+    more("Goals"); see("Meet a hundred"); press("One more"); see("35 of 100"); shot("21 goals")
+    more("Journal"); press("Follow the outline"); let words = app.textViews["Journal entry"]; XCTAssert(words.waitForExistence(timeout: 10)); sleep(2); words.typeText("sailing with Mia"); see("Saved", 15); sleep(1); shot("22 journal")
+    more("Notes"); see("Rigging list"); shot("23 notes"); more("Events"); sleep(2); shot("24 events"); more("Links"); see("Mentoring whiteboard"); shot("25 links"); more("Keep in touch"); sleep(2); shot("26 keep in touch"); more("Needs reply"); sleep(2); shot("27 needs reply")
+    more("Search"); type(app.textFields.firstMatch, "photos"); see("Photos from Saturday"); sleep(1); shot("28 search"); more("Charts"); see("a day"); sleep(1); shot("29 charts"); tab("More"); tab("More"); sleep(1); shot("30 more")
+
+    // It is still signed in after being closed, and a link in a push opens the right page.
+    app.terminate(); app.launch(); see("Worth doing"); XCUIDevice.shared.system.open(URL(string: "sauron://open/briefing")!)
+    let ok = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]; if ok.waitForExistence(timeout: 5) { ok.tap() }; see("Your briefing"); shot("31 opened from a link")
+  }
+}

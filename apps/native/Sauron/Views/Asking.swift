@@ -1,0 +1,175 @@
+import Charts
+import SwiftUI
+
+struct AskView: View {
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
+  @State private var turns: [Said] = []; @State private var chat: Int?; @State private var title = ""; @State private var text = ""; @State private var deeper = false; @State private var busy = false; @State private var doing: String?; @State private var starters: [String] = []; @State private var state: J = .none; @State private var listing = false; @State private var work: Task<Void, Never>?; @FocusState private var typing: Bool
+  struct Said: Identifiable { let id = UUID(); let me: Bool; var text: String; var turn: Int?; var wrong: String?; var offers: [J] = [] }
+  var body: some View {
+    VStack(spacing: 0) {
+      ScrollViewReader { r in ScrollView { VStack(alignment: .leading, spacing: 14) {
+        if turns.isEmpty { VStack(alignment: .leading, spacing: 14) {
+          Text("Ask").font(.system(size: 38, weight: .bold)).tracking(-1); Text(state.exists && !state.set.on ? "Your assistant is not set up yet. Do it once on the Ask page in a browser." : "It reads what Sauron has collected. It can offer to save things, and saves nothing until you say so.").foregroundStyle(p.soft)
+          ForEach(starters, id: \.self) { s in Button { send(s) } label: { Text(s).multilineTextAlignment(.leading).padding(14).frame(maxWidth: .infinity, alignment: .leading).panel(16) }.buttonStyle(.quiet) }
+        } }
+        ForEach(turns) { t in
+          if t.me { HStack { Spacer(minLength: 50); Text(t.text).textSelection(.enabled).padding(.horizontal, 16).padding(.vertical, 11).background(RoundedRectangle(cornerRadius: 20).fill(p.mine)) } }
+          else { VStack(alignment: .leading, spacing: 10) {
+            if !t.text.isEmpty { Written(text: t.text) } else if busy, t.id == turns.last?.id { HStack { ProgressView().controlSize(.small); Text(doing ?? "Thinking").soft() } }
+            if let w = t.wrong { Text(w).foregroundStyle(p.bad) }
+            ForEach(Array(t.offers.enumerated()), id: \.offset) { i, o in Offer(o: o) { save(t, o.n.int ?? i, undo: $0) } }
+          }.padding(16).frame(maxWidth: .infinity, alignment: .leading).panel() }
+        }; Color.clear.frame(height: 1).id("end")
+      }.padding(16).frame(maxWidth: 820).frame(maxWidth: .infinity) }.onChange(of: turns.last?.text) { r.scrollTo("end", anchor: .bottom) }.onChange(of: turns.count) { withAnimation { r.scrollTo("end", anchor: .bottom) } }.scrollDismissesKeyboard(.interactively) }
+      HStack(alignment: .bottom, spacing: 8) {
+        TextField("Ask anything", text: $text, axis: .vertical).lineLimit(1...6).textFieldStyle(Field()).focused($typing).onSubmit { send(text) }.submitLabel(.send).accessibilityLabel("Question")
+        Menu { Picker("How", selection: $deeper) { Label("Quick", systemImage: "hare").tag(false); Label("Deeper", systemImage: "brain").tag(true) } } label: { Image(systemName: deeper ? "brain" : "hare").frame(width: 40, height: 40).background(Circle().fill(p.lift)) }.menuIndicator(.hidden).fixedSize()
+        Button(busy ? "Stop" : "Send", systemImage: busy ? "stop.fill" : "arrow.up") { busy ? stop() : send(text) }.labelStyle(.iconOnly).buttonStyle(.main).disabled(!busy && text.trimmingCharacters(in: .whitespaces).isEmpty)
+      }.padding(12).frame(maxWidth: 820).glass(26).padding(.horizontal, 12).padding(.bottom, 10)
+    }
+    .toolbar { ToolbarItemGroup { Button("Chats", systemImage: "clock") { listing = true }; Button("New chat", systemImage: "square.and.pencil") { begin() } } }
+    .sheet(isPresented: $listing) { Chats { open($0) } }
+    .task { state = (try? await app.client.get("ask")) ?? .none; starters = (try? await app.client.get("ask/starters"))?.starters.list.map(\.str) ?? []; if let q = app.question { app.question = nil; if q.isEmpty { typing = true } else { begin(); send(q) } } }
+    .onChange(of: app.question) { _, q in if let q, !q.isEmpty { app.question = nil; begin(); send(q) } }
+  }
+  private func begin() { work?.cancel(); turns = []; chat = nil; busy = false; doing = nil }
+  private func stop() { if let chat { app.client.quietly("ask/stop", ["chat": chat]) }; work?.cancel(); busy = false }
+  private func open(_ id: Int) {
+    begin(); Task { do { let j = try await app.client.get("ask/chat", ["id": String(id)]); chat = id; turns = j.turns.list.map { Said(me: $0.role.str == "me", text: $0["text"].str, turn: $0.id.int, wrong: $0.error.text) }; for i in turns.indices where !turns[i].me { await offers(i) } } catch { app.fail(error) } }
+  }
+  private func send(_ q: String) {
+    let q = q.trimmingCharacters(in: .whitespacesAndNewlines); guard !q.isEmpty, !busy else { return }; text = ""; typing = false; busy = true; doing = nil; turns.append(Said(me: true, text: q)); turns.append(Said(me: false, text: "")); let at = turns.count - 1
+    work = Task {
+      do {
+        for try await e in try await app.client.lines("ask/send", ["text": q, "chat": chat, "model": deeper ? "deeper" : "quick"]) { guard turns.indices.contains(at) else { return }
+          switch e.type.str {
+          case "chat": chat = e.chat.int; turns[at].turn = e.answer.int
+          case "text": turns[at].text += e["text"].str
+          case "tool": doing = "Looking through your data"
+          case "error": turns[at].wrong = e.error.str
+          default: break
+          } }
+        await offers(at)
+      } catch { if !(error is CancellationError), turns.indices.contains(at) { turns[at].wrong = error.localizedDescription } }
+      busy = false
+    }
+  }
+  private func offers(_ i: Int) async { guard turns.indices.contains(i), let t = turns[i].turn, turns[i].text.contains("```save") else { return }; if let j = try? await app.client.get("ask/offers", ["turn": String(t)]) { turns[i].offers = j.offers.list.isEmpty ? j.list : j.offers.list } }
+  private func save(_ t: Said, _ n: Int, undo: Bool) { Task { if await app.act("ask/save", ["turn": t.turn, "n": n, "undo": undo], undo ? "Undone." : "Saved.") != nil, let i = turns.firstIndex(where: { $0.id == t.id }) { await offers(i) } } }
+}
+extension Client { func quietly(_ path: String, _ body: [String: Any?]) { Task { _ = try? await post(path, body) } } }
+struct Offer: View { @Environment(\.paint) private var p; let o: J, act: (Bool) -> Void; var body: some View { let saved = o.saved.exists; HStack { VStack(alignment: .leading, spacing: 1) { Text(o.title.text ?? o.what.str).fontWeight(.semibold); if let d = o.detail.text ?? o.about.text { Text(d).soft() }; if let e = o.problem.text { Text(e).font(.system(size: 13)).foregroundStyle(p.bad) } }; Spacer(); if !o.problem.exists { Button(saved ? "Undo" : "Save") { act(saved) }.buttonStyle(Pill(main: !saved, small: true)) } }.padding(12).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)) } }
+/// Headings, lists and bold, as the assistant writes them.
+struct Written: View {
+  let text: String
+  var body: some View {
+    let clean = text.replacingOccurrences(of: "(?ms)^[ \\t]*```save.*?(^[ \\t]*```[ \\t]*$|\\z)", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+    VStack(alignment: .leading, spacing: 7) { ForEach(Array(clean.components(separatedBy: "\n").enumerated()), id: \.offset) { _, l in
+      let t = l.trimmingCharacters(in: .whitespaces)
+      if t.isEmpty { EmptyView() } else if t.hasPrefix("#") { Text(line(String(t.drop { $0 == "#" || $0 == " " }))).font(.system(size: 17, weight: .bold)).padding(.top, 4) }
+      else if t.hasPrefix("- ") || t.hasPrefix("* ") { HStack(alignment: .firstTextBaseline, spacing: 8) { Text("\u{2022}"); Text(line(String(t.dropFirst(2)))) }.padding(.leading, CGFloat(l.prefix { $0 == " " }.count) * 5) } else { Text(line(t)) }
+    } }.textSelection(.enabled).font(.system(size: 16)).fixedSize(horizontal: false, vertical: true)
+  }
+  private func line(_ s: String) -> AttributedString { (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s) }
+}
+struct Chats: View {
+  @Environment(Sauron.self) private var app; @Environment(\.dismiss) private var close; let pick: (Int) -> Void; @State private var all: [J] = []
+  var body: some View { NavigationStack { List { ForEach(all, id: \.self) { c in Button { if let i = c.id.int { pick(i) }; close() } label: { VStack(alignment: .leading) { Text(c.title.str).lineLimit(1); Text(Day.ago(c.at.date)).font(.caption).foregroundStyle(.secondary) } }.swipeActions { Button("Delete", role: .destructive) { app.do("ask/delete", ["id": c.id.int], "Chat deleted."); all.removeAll { $0 == c } } } }; if all.isEmpty { Text("No chats yet.") } }.navigationTitle("Chats").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { close() } } } }.frame(minWidth: 340, minHeight: 420).task { all = (try? await app.client.get("ask", ["only": "chats"]))?.chats.list ?? [] } }
+}
+
+/// Everything at once.
+struct SearchView: View {
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var q = ""; @State private var asked = ""; @State private var kind = ""; @FocusState private var typing: Bool
+  var body: some View {
+    Sheet(title: "Search", most: 900) {
+      TextField("Messages, emails, people, notes, places", text: $q).textFieldStyle(Field()).focused($typing).autocorrectionDisabled().task(id: q) { try? await Task.sleep(for: .milliseconds(300)); if !Task.isCancelled { asked = q.trimmingCharacters(in: .whitespaces) } }.onAppear { typing = q.isEmpty }
+      if !asked.isEmpty {
+        Seg(all: [("", "Everything"), ("message", "Messages"), ("email", "Emails"), ("event", "Events"), ("meeting", "Meetings"), ("note", "Notes"), ("page", "Web"), ("post", "Posts"), ("photo", "Photos")], on: $kind)
+        Load(path: "find", query: ["q": asked, "kind": kind.isEmpty ? nil : kind]) { d in
+          if !d.people.list.isEmpty { Heading("People"); VStack(spacing: 0) { Lines(d.people.list, pad: 7) { PersonLine(id: $0.id.int, name: $0.name.str, about: $0.company.text) } }.padding(.horizontal, 14).panel() }
+          if !d.days.list.isEmpty { Heading("Journal"); VStack(spacing: 0) { Lines(d.days.list) { x in Button { app.open(.journal(x.day.str)) } label: { VStack(alignment: .leading) { Text(Day.long(x.day.str)).fontWeight(.semibold); Text(marked(x.snippet.str)).soft(14).lineLimit(2) } }.buttonStyle(.quiet) } }.padding(.horizontal, 14).panel() }
+          if !d.pages.list.isEmpty { Heading("Notes"); VStack(spacing: 0) { Lines(d.pages.list) { x in Button { if let i = x.id.int { app.open(.note(i)) } } label: { VStack(alignment: .leading) { Text(x.title.str).fontWeight(.semibold); Text(marked(x.snippet.str)).soft(14).lineLimit(2) } }.buttonStyle(.quiet) } }.padding(.horizontal, 14).panel() }
+          if d.hits.list.isEmpty && d.people.list.isEmpty && d.days.list.isEmpty && d.pages.list.isEmpty { Empty("Nothing found. Try other words.").panel() }
+          if !d.hits.list.isEmpty { Heading("Found"); VStack(spacing: 0) { Lines(d.hits.list) { Hit(h: $0) } }.padding(.horizontal, 14).panel() }
+        }
+      }
+    }
+  }
+}
+struct Hit: View {
+  @Environment(Sauron.self) private var app; @Environment(\.openURL) private var web; let h: J
+  var body: some View {
+    Button { guard let r = h.ref.int else { return }; switch h.kind.str { case "message": app.open(.chat(r, h.people.list.first?.name.str ?? h.title.str)); case "email": app.open(.email(r)); case "event", "meeting": app.open(.event(r)); default: if let u = h.url.text.flatMap(URL.init), ["http", "https"].contains(u.scheme) { web(u) } } } label: { VStack(alignment: .leading, spacing: 2) { HStack { Text(h.title.text ?? "No title").fontWeight(.semibold).lineLimit(1); Spacer(); Text(Day.ago(h.at.date)).soft() }; Text(marked((h.mine.on ? "You: " : "") + h.snippet.str)).soft(14).lineLimit(3).multilineTextAlignment(.leading); Text([appName(h.source.str), h.people.list.isEmpty ? nil : h.people.list.map(\.name.str).joined(separator: ", ")].compactMap { $0 }.joined(separator: " \u{b7} ")).soft(12).lineLimit(1) } }.buttonStyle(.quiet)
+  }
+}
+/// Go anywhere, find someone, or ask. Cmd K on a Mac.
+struct QuickFind: View {
+  @Environment(Sauron.self) private var app; @Environment(\.dismiss) private var close; @State private var q = ""; @State private var people: [J] = []; @FocusState private var typing: Bool
+  var body: some View {
+    NavigationStack { List {
+      ForEach(people, id: \.id) { x in Button { close(); if let i = x.id.int { app.open(.person(i)) } } label: { HStack { Face(id: x.id.int, name: x.name.str, size: 30); Text(x.name.str) } } }
+      ForEach(Page.allCases.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) }) { x in Button { close(); app.go(x) } label: { Label(x.name, systemImage: x.icon) } }
+      if !q.isEmpty { Button { close(); app.question = q; app.go(.ask) } label: { Label("Ask: \(q)", systemImage: "bubble.left") }; Button { close(); app.do("reminders/add", ["title": q], "Reminder added.") } label: { Label("Remind me: \(q)", systemImage: "bell") } }
+    }.searchable(text: $q, placement: placement, prompt: "Go to, find, ask or remind").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { close() } } }.navigationTitle("Go to") }.frame(minWidth: 460, minHeight: 440)
+      .task(id: q) { try? await Task.sleep(for: .milliseconds(160)); guard !Task.isCancelled else { return }; people = q.count < 2 ? [] : Array(((try? await app.client.get("people", ["q": q, "show": "all"]))?.people.list ?? []).prefix(6)) }
+  }
+  private var placement: SearchFieldPlacement {
+    #if os(iOS)
+    .navigationBarDrawer(displayMode: .always)
+    #else
+    .automatic
+    #endif
+  }
+}
+
+/// One thing about every day, by week, month or year.
+struct DaysView: View {
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; let what: String; @State private var on = ""; @State private var by = "week"; @State private var to: String?; @State private var at: String?
+  private let names = [("sleep", "Sleep"), ("steps", "Steps"), ("screen", "Mac screen time"), ("phone", "Phone screen time"), ("code", "Coding"), ("messages", "Messages"), ("sent", "Emails sent"), ("commits", "Commits"), ("songs", "Music")]
+  private func words(_ v: Double) -> String { ["sleep", "screen", "phone", "code"].contains(on) ? hm(v * 60) : Int(v.rounded()).formatted() }
+  var body: some View {
+    Sheet(title: names.first { $0.0 == on }?.1 ?? "Charts", most: 1000) {
+      Seg(all: names, on: $on); HStack { Seg(all: [("week", "Week"), ("month", "Month"), ("year", "Year")], on: $by); Spacer() }
+      if !on.isEmpty { Load(path: "days", query: ["what": on, "by": by, "to": to]) { d in
+        let rows: [(String, Double?)] = d.months.exists ? d.months.list.map { ($0[0].str, $0[1].num) } : d.days.list.map { ($0[0].str, $0[1].num) }, tint = p.colour(on)
+        Card("chart.bar", at.flatMap { a in rows.first { $0.0 == a } }.map { "\($0.0.count == 7 ? $0.0 : Day.short($0.0)): \($0.1.map(words) ?? "nothing recorded")" } ?? "\(Day.dayMonth(d.from.str)) to \(Day.dayMonth(d.to.str))") {
+          HStack(alignment: .firstTextBaseline) { Text(words(d.average.num ?? 0)).font(.system(size: 38, weight: .bold)).tracking(-1); Text("a day").foregroundStyle(p.soft) }
+          Chart { ForEach(rows, id: \.0) { k, v in BarMark(x: .value("Day", k), y: .value("Value", v ?? 0)).foregroundStyle(k == at ? p.hot : tint).cornerRadius(5) }; if by != "year", let u = d.usual.num { RuleMark(y: .value("Usual", u)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4])).foregroundStyle(p.soft) } }
+            .chartXSelection(value: $at).chartXAxis { AxisMarks(values: .automatic(desiredCount: by == "week" ? 7 : 6)) { v in AxisValueLabel { if let s = v.as(String.self) { Text(s.count == 7 ? Day.read(s + "-01")?.formatted(.dateTime.month(.abbreviated)) ?? "" : by == "week" ? Day.read(s)?.formatted(.dateTime.weekday(.abbreviated)) ?? "" : Day.dayMonth(s)).foregroundStyle(p.soft) } } } }.chartYAxis { AxisMarks { _ in AxisGridLine().foregroundStyle(p.line); AxisValueLabel().foregroundStyle(p.soft) } }.frame(height: 240)
+          HStack { Button("Earlier", systemImage: "chevron.left") { to = Day.add(d.from.str, -1); at = nil }.buttonStyle(.smallPill); Spacer(); if to != nil { Button("Now") { to = nil; at = nil }.buttonStyle(.smallPill) } }
+          if let u = d.usual.num, let a = d.average.num { Text("\(words(abs(a - u))) \(a > u ? "more" : "less") than usual.").soft(14) }
+          if let b = d.best[0].text { Text("Most: \(words(d.best[1].num ?? 0)) on \(Day.short(b))").soft(14) }
+        }
+        if !d.nights.list.isEmpty && by == "week" { Card("moon", "When you slept") { ForEach(d.nights.list.reversed(), id: \.self) { n in HStack { Text(Day.short(n.day.str)).soft().frame(width: 92, alignment: .leading); GeometryReader { g in let a = part(n.start.date), b = part(n.end.date); Capsule().fill(p.track).overlay(alignment: .leading) { Capsule().fill(p.sleep).frame(width: max(4, g.size.width * (b - a))).offset(x: g.size.width * a) } }.frame(height: 9); Text("\(Day.time(n.start.date)) to \(Day.time(n.end.date))").soft(12).frame(width: 130, alignment: .trailing).lineLimit(1).minimumScaleFactor(0.8) } } } }
+        if !d.most.list.isEmpty { Card("list.number", "Most") { let top = d.most.list.first?.value.num ?? 1; ForEach(d.most.list, id: \.self) { m in Button { if let i = m.id.int { app.open(.person(i)) } } label: { VStack(spacing: 5) { HStack { Text(m.name.str); Spacer(); Text(words(m.value.num ?? 0)).fontWeight(.semibold) }.font(.system(size: 14)); Bar(part: (m.value.num ?? 0) / max(0.01, top), colour: tint) } }.buttonStyle(.quiet) } } }
+      } }
+    }.onAppear { if on.isEmpty { on = what == "spending" ? "steps" : what } }.onChange(of: on) { to = nil; at = nil }.onChange(of: by) { to = nil; at = nil }
+  }
+  /// From six in the evening to noon.
+  private func part(_ d: Date?) -> CGFloat { guard let d else { return 0 }; let c = Calendar.current.dateComponents([.hour, .minute], from: d), m = ((c.hour ?? 0) * 60 + (c.minute ?? 0) - 18 * 60 + 1440) % 1440; return min(1, CGFloat(m) / (18 * 60)) }
+}
+
+struct SettingsView: View {
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; var bare = false
+  @AppStorage("scene") private var scene = Scenery.auto; @AppStorage("lock") private var lock = false
+  var body: some View { if bare { inside } else { Sheet(title: "Settings", most: 760) { inside } } }
+  @ViewBuilder private var inside: some View {
+    Card("paintpalette", "Background") { Seg(all: Scenery.allCases.map { ($0, $0.rawValue.capitalized) }, on: $scene) }
+    #if os(iOS)
+    Card("faceid", "Lock") { Toggle("Ask for Face ID when it opens", isOn: $lock) }
+    #endif
+    Load(path: "status") { s in
+      let wrong = s.sources.list.filter { ["failing", "stale"].contains($0.status.str) || $0.notice.exists }
+      Card("antenna.radiowaves.left.and.right", "Sources") {
+        Text(wrong.isEmpty ? "All \(s.sources.list.filter { $0.live.on }.count) live sources are fine." : "\(plural(wrong.count, "source")) to look at.").fontWeight(.semibold)
+        Lines(wrong, pad: 7) { x in VStack(alignment: .leading, spacing: 1) { Text("\(appName(x.source.str)) \(x.account.str)"); Text(x.notice.text ?? x.last_error.text ?? "Nothing since \(Day.ago(x.last_ok.date).lowercased())").font(.system(size: 13)).foregroundStyle(p.bad) } }
+        DisclosureGroup("Every source") { Lines(s.sources.list, pad: 6) { x in HStack { VStack(alignment: .leading, spacing: 0) { Text(appName(x.source.str)); Text(x.account.str).soft(12) }; Spacer(); Text(x.live.on ? Day.ago(x.last_ok.date) : "A copy").soft() } } }
+        Text("\((s.totals.records.int ?? 0).formatted()) records").soft()
+      }
+    }
+    Card("server.rack", "This app") {
+      LabeledContent("Address", value: app.client.base?.absoluteString ?? ""); LabeledContent("Sauron", value: app.client.version ?? ""); LabeledContent("App", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+      Flow { if let u = app.client.base?.appending(path: "settings") { Link("Sources and alerts", destination: u).buttonStyle(.pill) }; Button("Sign out") { app.client.signOut() }.buttonStyle(.pill); Button("Change address") { app.client.signOut(); app.client.forget() }.buttonStyle(.pill) }
+    }
+  }
+}

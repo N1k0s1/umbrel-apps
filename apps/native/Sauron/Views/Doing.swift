@@ -1,0 +1,142 @@
+import SwiftUI
+
+struct RemindersView: View {
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p
+  @State private var show = "open"; @State private var adding = false; @State private var editing: J?; @State private var quick = ""
+  var body: some View {
+    Sheet(title: "Reminders", most: 900, side: { Button("New reminder", systemImage: "plus") { adding = true }.buttonStyle(.main) }) {
+      HStack { Seg(all: [("open", "To do"), ("done", "Done")], on: $show); Button("Needs reply\((app.counts.replies.int ?? 0) > 0 ? " (\(app.counts.replies.int!))" : "")") { app.go(.replies) }.buttonStyle(.smallPill) }
+      if show == "open" { HStack { TextField("Add one, and press return", text: $quick).textFieldStyle(Field()).onSubmit(add); if !quick.isEmpty { Button("Add", action: add).buttonStyle(.main) } } }
+      Load(path: "reminders", query: ["show": show]) { d in
+        let today = d.today.str, all = d.reminders.list
+        if all.isEmpty { Empty(show == "open" ? "Nothing to do." : "Nothing ticked off yet.").panel() }
+        ForEach(groups(all, today), id: \.0) { name, rows in Heading(name); VStack(spacing: 0) { Lines(rows, pad: 7) { row($0, today) } }.padding(.horizontal, 12).panel() }
+        ForEach(d.problems.list, id: \.self) { x in Label("\(x.title.str): \(x.error.text ?? "could not be passed to Apple Reminders")", systemImage: "exclamationmark.triangle").foregroundStyle(p.bad).font(.system(size: 14)) }
+      }
+    }.sheet(isPresented: $adding) { ReminderForm() }.sheet(item: Binding { editing.map(Held.init) } set: { editing = $0?.j }) { ReminderForm(r: $0.j) }
+  }
+  private func add() { let t = quick.trimmingCharacters(in: .whitespaces); guard !t.isEmpty else { return }; quick = ""; app.do("reminders/add", ["title": t], "Reminder added.") }
+  private func groups(_ all: [J], _ today: String) -> [(String, [J])] {
+    if show == "done" { return all.isEmpty ? [] : [("Done", all)] }; let week = Day.add(today, 7)
+    return [("Late", all.filter { $0.day.exists && $0.day.str < today }), ("Today", all.filter { $0.day.str == today }), ("Next 7 days", all.filter { $0.day.str > today && $0.day.str <= week }), ("Later", all.filter { $0.day.str > week }), ("No date", all.filter { !$0.day.exists })].filter { !$0.1.isEmpty }
+  }
+  private func row(_ r: J, _ today: String) -> some View {
+    HStack(alignment: .top, spacing: 8) {
+      if let k = r.key.text { Tick(on: r.done.on, label: r.title.str) { app.do("reminders/change", ["key": k, "patch": ["done": !r.done.on]], r.done.on ? "Back on your list." : "Ticked off.") } } else { Image(systemName: "circle.dotted").font(.system(size: 22)).foregroundStyle(p.soft).frame(width: 34, height: 34) }
+      Button { if r.key.exists { editing = r } } label: { VStack(alignment: .leading, spacing: 2) {
+        Text(r.title.str).font(.system(size: 16, weight: .medium)).multilineTextAlignment(.leading)
+        let when = r.done.on ? r.done_at.date.map { "Done \(Day.ago($0).lowercased())" } : r.day.text.map { ($0 == today ? "Today" : $0 == Day.add(today, 1) ? "Tomorrow" : Day.short($0)) + (r.due.str.count > 10 ? ", \(Day.time(r.due.date))" : "") }
+        let line = [when, r.person.name.text, r["list"].text, r.repeats.on ? "Repeats" : nil, r.waiting.on ? "Waiting for your Mac" : nil, r.source.text.map { "In \(appName($0))" }].compactMap { $0 }.joined(separator: " \u{b7} ")
+        if !line.isEmpty { Text(line).font(.system(size: 13)).foregroundStyle(!r.done.on && r.day.exists && r.day.str < today ? p.bad : p.soft).multilineTextAlignment(.leading) }
+      }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6) }.buttonStyle(.quiet)
+    }
+  }
+}
+struct Held: Identifiable { let j: J; var id: Int { j.hashValue } }
+
+struct ReminderForm: View {
+  @Environment(Sauron.self) private var app; var r: J?; var person: (Int, String)?
+  @State private var title = ""; @State private var note = ""; @State private var has = false; @State private var timed = false; @State private var when = Date.now
+  var body: some View {
+    Ask(title: r == nil ? person.map { "Remind me about \($0.1)" } ?? "New reminder" : "Edit reminder", go: r == nil ? "Add" : "Save", ready: !title.trimmingCharacters(in: .whitespaces).isEmpty) {
+      let due: String? = has ? (timed ? Day.iso(when) : Day.write(when)) : nil
+      if let r { var patch: [String: Any] = [:]; if title != r.title.str { patch["title"] = title }; if note != r.note.str { patch["note"] = note }; if due != r.due.text { patch["due"] = due ?? NSNull() }; return patch.isEmpty ? true : await app.act("reminders/change", ["key": r.key.str, "patch": patch], "Saved.") != nil }
+      return await app.act("reminders/add", ["title": title, "note": note, "due": due, "person": person?.0], "Reminder added.") != nil
+    } content: {
+      TextField(person.map { "Call \($0.1)" } ?? "What to do", text: $title)
+      Section { HStack { quick("This evening", 0, 18); quick("Tomorrow", 1, 9); quick("In a week", 7, 9) }; Toggle("Date", isOn: $has); if has { DatePicker("On", selection: $when, displayedComponents: .date); Toggle("Time", isOn: $timed); if timed { DatePicker("At", selection: $when, displayedComponents: .hourAndMinute) } } }
+      TextField("Note", text: $note, axis: .vertical).lineLimit(3...8)
+    }.onAppear { if let r, title.isEmpty { title = r.title.str; note = r.note.str; if let d = r.due.date { has = true; when = d; timed = r.due.str.count > 10 } } }
+  }
+  private func quick(_ t: String, _ days: Int, _ hour: Int) -> some View { Button(t) { let c = Calendar.current; when = c.date(bySettingHour: hour, minute: 0, second: 0, of: c.date(byAdding: .day, value: days, to: .now)!)!; has = true; timed = true }.buttonStyle(.bordered).font(.system(size: 13)).lineLimit(1) }
+}
+
+struct RepliesView: View {
+  @State private var area = ""
+  @Environment(Sauron.self) private var app
+  var body: some View { Sheet(title: "Needs reply", under: "Emails from people that you have not answered.", most: 900) { if app.areas.count > 1 { Seg(all: [("", "All")] + app.areas.map { ($0.id.str, $0.name.str) }, on: $area) }; Replies(area: area.isEmpty ? nil : area, whole: true) } }
+}
+struct Replies: View {
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; var person: Int?; var area: String?; var whole = false
+  @State private var most = 25
+  var body: some View {
+    Load(path: "replies", query: ["person": person.map(String.init), "area": area]) { d in
+      let all = d.threads.list.sorted { a, b in (a.needs.on ? 1 : 0, a.weight.num ?? 0, a.at.str) > (b.needs.on ? 1 : 0, b.weight.num ?? 0, b.at.str) }
+      if all.isEmpty { if whole { Empty("Nobody is waiting on you.").panel() } } else {
+        VStack(alignment: .leading, spacing: 0) {
+          if !whole { Text("Waiting for your reply").soft().padding(.top, 14) }
+          Lines(Array(all.prefix(most)), pad: 13) { t in VStack(alignment: .leading, spacing: 7) {
+            Button { if let r = t.ref.int { app.open(.email(r)) } } label: { VStack(alignment: .leading, spacing: 3) { HStack { Text(t.name.str).fontWeight(.semibold).lineLimit(1); if t.unread.on { Circle().fill(p.hot).frame(width: 7, height: 7) }; Spacer(); Text(Day.ago(t.at.date)).soft() }; Text(t.title.str).font(.system(size: 15, weight: .medium)).lineLimit(1); Text(t.ask.text ?? t.snippet.str).soft(14).lineLimit(2).multilineTextAlignment(.leading) } }.buttonStyle(.quiet)
+            HStack(spacing: 7) {
+              Button("Done") { mark(t, "done", nil) }.buttonStyle(.smallPill); Button("Tomorrow") { mark(t, "snooze", 1) }.buttonStyle(.smallPill); if let u = t.url.text.flatMap(URL.init) { Link("Reply", destination: u).buttonStyle(Pill(main: true, small: true)) }
+              Menu { Button("Next week") { mark(t, "snooze", 7) }; Button("Remind me") { app.do("reminders/add", ["title": "Reply to \(t.name.str): \(t.title.str)", "due": Day.add(Day.today, 1), "person": t.person.int], "Reminder added for tomorrow.") }; Button("Never show this sender", role: .destructive) { app.do("replies/never", ["ref": t.ref.int], "You will not see them here again.") } } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }.menuIndicator(.hidden).fixedSize()
+            }
+          } }
+          if all.count > most { Button("Show more") { most += 25 }.buttonStyle(.smallPill).padding(.bottom, 14) }
+        }.padding(.horizontal, 16).panel()
+      }
+    }
+  }
+  private func mark(_ t: J, _ what: String, _ days: Int?) { let c = Calendar.current; app.do("replies/mark", ["ref": t.ref.int, "what": what, "until": days.map { Day.iso(c.date(bySettingHour: 8, minute: 0, second: 0, of: c.date(byAdding: .day, value: $0, to: .now)!)!) }], what == "done" ? "Done." : "Back then at 8am.") }
+}
+
+struct GoalRow: View {
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; let g: J, areas: [J]; @State private var editing = false
+  private func n(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2))) }
+  var body: some View {
+    let now = g.now.num ?? 0, done = g.done_at.exists, late = !done && g.due.exists && g.due.str < Day.today
+    HStack(spacing: 10) {
+      Tick(on: done, label: "Reached: \(g.title.str)") { app.do("goals/done", ["id": g.id.int, "done": !done], done ? "Back on your list." : "Reached. Nice.") }
+      Button { editing = true } label: { VStack(alignment: .leading, spacing: 3) {
+        Text(g.title.str).font(.system(size: 15, weight: .semibold)).strikethrough(done).multilineTextAlignment(.leading)
+        let line = [g.target.num.map { "\(n(now)) of \(n($0))" }, done ? nil : g.due.text.map { "\(late ? "was due" : "by") \(Day.dayMonth($0))" }].compactMap { $0 }.joined(separator: " \u{b7} "); if !line.isEmpty { Text(line).font(.system(size: 13)).foregroundStyle(late ? p.bad : p.soft) }
+        if let t = g.target.num, !done { Bar(part: now / t) }
+      }.frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.quiet)
+      if g.target.exists && !done { Button("+1") { app.do("goals/step", ["id": g.id.int, "by": 1], "\(g.title.str): \(n(now + 1)) of \(n(g.target.num ?? 0)).") }.buttonStyle(.smallPill).accessibilityLabel("One more: \(g.title.str)") }
+    }.sheet(isPresented: $editing) { GoalForm(g: g) }
+  }
+}
+struct GoalForm: View {
+  @Environment(Sauron.self) private var app; var g: J?; @State private var title = ""; @State private var area = ""; @State private var why = ""; @State private var target = ""; @State private var has = false; @State private var due = Date.now
+  var body: some View {
+    Ask(title: g == nil ? "New goal" : "Edit goal", go: g == nil ? "Add" : "Save", ready: !title.trimmingCharacters(in: .whitespaces).isEmpty, remove: g.map { x in { app.do("goals/remove", ["id": x.id.int], "Goal removed.") } }) {
+      var b: [String: Any?] = ["title": title, "area": area, "why": why, "target": target, "due": has ? Day.write(due) : ""]; if let id = g?.id.int { b["id"] = id }; return await app.act("goals/save", b, g == nil ? "Goal added." : "Saved.") != nil
+    } content: {
+      TextField("Goal, in your own words", text: $title, axis: .vertical); TextField("Number to reach, if you can count it", text: $target)
+        #if os(iOS)
+        .keyboardType(.decimalPad)
+        #endif
+      Toggle("By a day", isOn: $has); if has { DatePicker("By", selection: $due, displayedComponents: .date) }
+      Picker("Part of life", selection: $area) { Text("None").tag(""); ForEach(app.areas, id: \.self) { Text($0.name.str).tag($0.id.str) } }; TextField("Why it matters", text: $why, axis: .vertical).lineLimit(2...6)
+    }.onAppear { if let g, title.isEmpty { title = g.title.str; area = g.area.str; why = g.why.str; target = g.target.str; if let d = g.due.date { has = true; due = d } } }
+  }
+}
+struct GoalsView: View {
+  @State private var adding = false
+  var body: some View {
+    Sheet(title: "Goals", most: 900, side: { Button("New goal", systemImage: "plus") { adding = true }.buttonStyle(.main) }) { Load(path: "goals") { d in
+      let open = d.goals.list.filter { !$0.done_at.exists }, done = d.goals.list.filter { $0.done_at.exists }, ids = d.areas.list.map(\.id)
+      if open.isEmpty { Empty("No goals yet. Add the first one in your own words.").panel() }
+      ForEach(d.areas.list, id: \.self) { a in part(a.name.str, open.filter { $0.area == a.id }, d) }; part("Everything else", open.filter { !ids.contains($0.area) }, d); part("Reached", done, d)
+    } }.sheet(isPresented: $adding) { GoalForm() }
+  }
+  @ViewBuilder private func part(_ t: String, _ rows: [J], _ d: J) -> some View { if !rows.isEmpty { Heading(t); VStack(spacing: 0) { Lines(rows) { GoalRow(g: $0, areas: d.areas.list) } }.padding(.horizontal, 14).panel() } }
+}
+
+struct LinksView: View {
+  @Environment(Sauron.self) private var app; @State private var adding = false; @State private var editing: J?
+  var body: some View {
+    Sheet(title: "Links", under: "These also sit along the top of Home.", most: 900, side: { Button("New link", systemImage: "plus") { adding = true }.buttonStyle(.main) }) { Load(path: "links") { d in
+      if d.links.list.isEmpty { Empty("Nothing saved yet.").panel() } else { rows(d.links.list, "Edit") }; if !d.suggested.list.isEmpty { Heading("You open these a lot"); rows(d.suggested.list, "Save") }
+    } }.sheet(isPresented: $adding) { LinkForm() }.sheet(item: Binding { editing.map(Held.init) } set: { editing = $0?.j }) { LinkForm(l: $0.j) }
+  }
+  private func rows(_ all: [J], _ act: String) -> some View { VStack(spacing: 0) { Lines(all) { l in HStack { if let u = URL(string: l.url.str) { Link(destination: u) { VStack(alignment: .leading, spacing: 1) { Text(l.title.str).fontWeight(.semibold).lineLimit(1); Text([u.host()?.replacingOccurrences(of: "www.", with: ""), l.days.int.map { "opened on \(plural($0, "day")) this month" }].compactMap { $0 }.joined(separator: ", ")).soft().lineLimit(1) }.frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.quiet) }; Button(act) { editing = l }.buttonStyle(.smallPill) } } }.padding(.horizontal, 16).panel() }
+}
+struct LinkForm: View {
+  @Environment(Sauron.self) private var app; var l: J?; @State private var url = ""; @State private var title = ""; @State private var area = ""
+  var body: some View {
+    Ask(title: l?.id.exists == true ? "Edit link" : "New link", ready: !url.isEmpty, remove: l?.id.int.map { id in { app.do("links/remove", ["id": id], "Link removed.") } }) { var b: [String: Any?] = ["url": url, "title": title, "area": area]; if let id = l?.id.int { b["id"] = id }; return await app.act("links/save", b, "Saved.") != nil } content: {
+      TextField("Address", text: $url).autocorrectionDisabled(); TextField("Name", text: $title); Picker("Part of life", selection: $area) { Text("None").tag(""); ForEach(app.areas, id: \.self) { Text($0.name.str).tag($0.id.str) } }
+    }.onAppear { if let l, url.isEmpty { url = l.url.str; title = l.title.str; area = l.area.str } }
+  }
+}
