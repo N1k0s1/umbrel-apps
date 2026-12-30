@@ -70,3 +70,10 @@ test('search results can be written out too', async () => {
   const { text } = await find.write({ q: 'regatta' });
   assert.match(text, /^# Search: regatta/); assert.ok(text.includes('with Ann Doe')); assert.ok(text.includes('regatta was cancelled'));
 });
+
+test('photos of a place come after what was said about it, once for each day', async () => {
+  const photo = (at) => rec('photos', 'photo', { at, lat: -41.2924, lon: 174.7787 });
+  await t.store.putRecords([...[1, 2, 3, 4].map((m) => photo(`2026-12-05T01:0${m}:00Z`)), photo('2026-12-07T01:00:00Z'), msg('+64215550102', 'Bob Roe', false, 'back from wellington, and it was windy the whole time we were there', '2026-02-01T00:00:00Z')]);
+  const { hits } = await find.search({ q: 'wellington' }); assert.deepEqual(hits.map((h) => h.kind), ['message', 'photo', 'photo']);
+  const { rows } = await t.queries.search({ query: 'wellington' }); assert.deepEqual(rows.map((h) => h.kind), ['message', 'photo', 'photo']); assert.equal(rows.find((r) => String(r.at) === String(rows[1].at)).kind, 'photo'); assert.deepEqual(rows.filter((r) => r.kind === 'photo').map((r) => Number(r.times)).sort(), [1, 4]);
+});
