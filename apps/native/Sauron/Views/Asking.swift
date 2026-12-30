@@ -149,6 +149,25 @@ struct DaysView: View {
   private func part(_ d: Date?) -> CGFloat { guard let d else { return 0 }; let c = Calendar.current.dateComponents([.hour, .minute], from: d), m = ((c.hour ?? 0) * 60 + (c.minute ?? 0) - 18 * 60 + 1440) % 1440; return min(1, CGFloat(m) / (18 * 60)) }
 }
 
+/// When the briefing and the check-in come, and what they open.
+struct Pushes: View {
+  @Environment(Sauron.self) private var app; @State private var d: J = .none; @State private var morning = Date.now; @State private var evening = Date.now; @State private var ready = false
+  private let here = "sauron://open"
+  var body: some View {
+    Group { if d.exists { Card("bell.badge", "Morning and evening") {
+      time("Briefing", d.morning.text, $morning, "morning"); time("Check-in", d.evening.text, $evening, "evening")
+      Toggle("Open them in this app", isOn: Binding { d.site.str == here } set: { on in save(["site": on ? here : app.client.base?.absoluteString ?? ""]) })
+      Text("Needs this app on the phone that gets them. When it is off, they open the web page.").soft()
+    } } }.task { await load() }
+  }
+  @ViewBuilder private func time(_ name: String, _ at: String?, _ on: Binding<Date>, _ key: String) -> some View {
+    HStack { Toggle(name, isOn: Binding { at != nil } set: { w in save([key: w ? (key == "morning" ? "08:00" : "19:30") : ""]) }).fixedSize(); Spacer(); if at != nil { DatePicker(name, selection: on, displayedComponents: .hourAndMinute).labelsHidden().onChange(of: on.wrappedValue) { _, v in if ready { save([key: Self.write(v)]) } } } }
+  }
+  private static func write(_ d: Date) -> String { let c = Calendar.current.dateComponents([.hour, .minute], from: d); return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0) }
+  private static func read(_ s: String) -> Date { let p = s.split(separator: ":").compactMap { Int($0) }; return Calendar.current.date(bySettingHour: p.first ?? 8, minute: p.last ?? 0, second: 0, of: .now) ?? .now }
+  private func save(_ b: [String: Any?]) { Task { do { try await app.client.post("daily", b); await load(); app.say("Saved.") } catch { app.fail(error) } } }
+  private func load() async { ready = false; guard let j = try? await app.client.get("daily") else { return }; if let m = j.morning.text { morning = Self.read(m) }; if let e = j.evening.text { evening = Self.read(e) }; d = j; try? await Task.sleep(for: .milliseconds(300)); ready = true }
+}
 struct SettingsView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; var bare = false
   @AppStorage("scene") private var scene = Scenery.auto; @AppStorage("lock") private var lock = false
@@ -158,6 +177,7 @@ struct SettingsView: View {
     #if os(iOS)
     Card("faceid", "Lock") { Toggle("Ask for Face ID when it opens", isOn: $lock) }
     #endif
+    Pushes()
     Load(path: "status") { s in
       let wrong = s.sources.list.filter { ["failing", "stale"].contains($0.status.str) || $0.notice.exists }
       Card("antenna.radiowaves.left.and.right", "Sources") {

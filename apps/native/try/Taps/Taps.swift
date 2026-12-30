@@ -5,7 +5,9 @@ final class Taps: XCTestCase {
   let app = XCUIApplication(bundleIdentifier: "store.life.phone")
   func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
   func see(_ words: String, _ time: TimeInterval = 20, line: UInt = #line) { XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", words, words)).firstMatch.waitForExistence(timeout: time), "cannot see \(words)", line: line) }
-  func press(_ name: String, line: UInt = #line) { let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch; XCTAssert(b.waitForExistence(timeout: 20), "no button \(name)", line: line); for _ in 0..<8 where !b.isHittable { app.swipeUp() }; b.tap() }
+  func press(_ name: String, line: UInt = #line) { let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch; XCTAssert(b.waitForExistence(timeout: 20), "no button \(name)", line: line); let bar = app.tabBars.firstMatch
+    for _ in 0..<8 where !b.isHittable || (bar.exists && !bar.frame.contains(b.frame) && b.frame.midY > bar.frame.minY - 12) { app.swipeUp(velocity: .slow) }; b.tap() }
+  override func tearDown() { shot("99 the end") }
   func tab(_ name: String) { let b = app.tabBars.buttons[name]; XCTAssert(b.waitForExistence(timeout: 20)); b.tap() }
   func more(_ name: String) { tab("More"); if !app.staticTexts["More"].exists || !app.buttons[name].exists { tab("More") }; press(name) }
   func type(_ box: XCUIElement, _ words: String) { XCTAssert(box.waitForExistence(timeout: 20)); box.tap(); if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { box.tap() }; box.typeText(words) }
