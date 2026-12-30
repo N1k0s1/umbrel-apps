@@ -34,6 +34,6 @@ struct MapView: View {
   var body: some View {
     Map(selection: Binding<J?> { on } set: { on = $0 }) { ForEach(spots, id: \.self) { s in Annotation("", coordinate: CLLocationCoordinate2D(latitude: s.lat.num ?? 0, longitude: s.lon.num ?? 0)) { let z = 12 + 9 * log10(Double(s.n.int ?? 1) + 1); Circle().fill(p.hot.opacity(0.75)).overlay(Circle().strokeBorder(.white, lineWidth: 1.5)).frame(width: z, height: z) }.tag(s) } }.mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll)).mapControls { MapCompass(); MapScaleView() }
       .overlay(alignment: .bottom) { VStack(alignment: .leading, spacing: 2) { if let on { Text(on.name.text ?? "Somewhere").font(.system(size: 17, weight: .semibold)); Text("\(plural(on.n.int ?? 0, "photo")), \(on.first == on.last ? Day.short(on.first.str) : "\(Day.dayMonth(on.first.str)) \(on.first.str.prefix(4)) to \(Day.dayMonth(on.last.str)) \(on.last.str.prefix(4))")").soft(14) } else { Text(wrong ?? "\(spots.reduce(0) { $0 + ($1.n.int ?? 0) }.formatted()) photos in \(plural(spots.count, "place")). Tap a dot.").soft(14) } }.padding(16).frame(maxWidth: 460, alignment: .leading).panel(18).padding(14) }
-      .task { do { spots = try await app.client.get("map").spots.list } catch { wrong = error.localizedDescription } }.accessibilityLabel("Map of where you took photos")
+      .task { do { spots = try await app.client.get("map").spots.list } catch { wrong = error.localizedDescription } }
   }
 }
