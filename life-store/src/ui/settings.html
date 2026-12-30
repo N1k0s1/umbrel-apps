@@ -52,6 +52,10 @@ code, .mono { font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
     <h2>Where you live</h2>
     <p class="soft">Days are cut at local midnight. Add a line when you move.</p>
     <form class="panel card pad" id="zones"></form>
+    <h2>Alerts and reminders</h2>
+    <p class="soft">One message when something stops, a briefing in the morning, and a nudge to write in the evening. They are posted as {title, message, url} to an address that makes a push, such as a Home Assistant webhook. Leave a time empty to turn it off.</p>
+    <form class="panel card pad" id="alerts"></form>
+    <div class="panel card" id="wrong" style="margin-top:12px" hidden></div>
     <h2>Try a search</h2>
     <form id="searchForm" class="panel card pad"><label>Words<input id="q" type="search" required></label><button class="main">Search</button><div id="results"></div></form>
   </div>
@@ -136,7 +140,15 @@ async function start() {
   await api('status').then((s) => { status = s; });
   catalog = await api('catalog');
   $('which').replaceChildren(...catalog.providers.map((p) => el('option', { value: 'p:' + p.id, textContent: p.id === 'google' ? 'Google (Gmail, Calendar, Drive)' : p.name })), ...catalog.connectors.filter((c) => !c.group).map((c) => el('option', { value: 'c:' + c.id, textContent: c.name })));
-  show(true); drawSources(); drawTokens(); drawZones(); drawConnect();
+  show(true); drawSources(); drawTokens(); drawZones(); drawConnect(); drawAlerts().catch((e) => say(e.message));
+}
+async function drawAlerts() {
+  const [a, d] = await Promise.all([api('alerts'), api('daily')]), f = (props) => el('input', { autocomplete: 'off', ...props });
+  const x = { url: f({ type: 'password', placeholder: a.on ? 'Saved. Type to replace it' : 'http://' }), morning: f({ type: 'time', value: d.morning }), evening: f({ type: 'time', value: d.evening }), outline: el('textarea', { value: d.outline.join('\n'), rows: 6 }) };
+  $('alerts').replaceChildren(el('label', {}, 'Address', x.url), el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:12px' }, el('label', {}, 'Morning briefing', x.morning), el('label', {}, 'Evening check-in', x.evening)), el('label', {}, 'What to write about each evening, one on a line', x.outline),
+    el('div', { className: 'actions', style: 'justify-content:flex-start' }, el('button', { className: 'main', textContent: 'Save' }), !a.on ? '' : el('button', { type: 'button', textContent: 'Send a test', onclick: guard(async () => { await api('alerts/test', {}); say('Sent.'); }) }), !a.on ? '' : el('button', { type: 'button', textContent: 'Turn off', onclick: guard(async () => { await api('alerts', { url: '' }); await drawAlerts(); say('Nothing will be sent.'); }) })));
+  $('alerts').onsubmit = guard(async () => { await api('daily', { morning: x.morning.value, evening: x.evening.value, outline: x.outline.value.split('\n'), site: location.origin }); if (x.url.value.trim()) await api('alerts', { url: x.url.value.trim() }); await drawAlerts(); say('Saved.'); });
+  $('wrong').hidden = !a.problems.length; $('wrong').replaceChildren(...a.problems.map((p) => el('div', { className: 'row', textContent: p })));
 }
 $('which').onchange = drawConnect;
 $('loginForm').onsubmit = guard(async () => { await api('login', { password: $('password').value }); $('password').value = ''; await start(); });

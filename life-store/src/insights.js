@@ -47,7 +47,7 @@ export function makeInsights(db, edits, { replies, money, now = () => new Date()
   }
   /** Money lent a week ago or more. Asking is easier with the amount in hand. */
   async function owed() {
-    const people = await db.q("SELECT DISTINCT person_id, name FROM life.owed o JOIN life.people p ON p.id = o.person_id"), out = [];
+    const people = await db.q("SELECT DISTINCT o.person_id, p.name FROM life.owed o JOIN life.people p ON p.id = o.person_id"), out = [];
     for (const p of people) {
       const { totals, items } = await owedBy(db, p.person_id), old = items.filter((x) => x.day && now() - Date.parse(x.day) > 7 * DAY && !x.i_owe && !x.mine);
       for (const t of totals) if (t.amount > 0 && old.length) out.push({ key: `owed|${p.person_id}|${t.currency}|${t.amount}`, kind: 'owed', title: `${p.name} owes you ${new Intl.NumberFormat('en-NZ', { style: 'currency', currency: t.currency, currencyDisplay: 'narrowSymbol' }).format(t.amount)}`, detail: old.length === 1 ? old[0].what || old[0].title || null : `${old.length} things`, person_id: p.person_id, name: p.name, url: '/money', weight: 2 });
@@ -62,7 +62,7 @@ export function makeInsights(db, edits, { replies, money, now = () => new Date()
   /** A source that stopped is why other things go quiet, so it is said once, in plain words. */
   const stopped = () => db.q("SELECT source, account, status, last_ok, last_error FROM life.source_status WHERE status IN ('failing', 'stale') AND (last_ok IS NULL OR last_ok < now() - interval '2 days') ORDER BY source").then((rows) => rows.map((r) => ({ key: `source|${r.source}|${r.account}|${r.last_ok ? new Date(r.last_ok).toISOString().slice(0, 10) : 'never'}`, kind: 'source', title: `${r.source.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())} has stopped coming in`, detail: r.last_error ? String(r.last_error).slice(0, 140) : r.last_ok ? `Nothing since ${new Date(r.last_ok).toISOString().slice(0, 10)}` : 'It has never worked', url: '/settings', weight: 1 })));
 
-  async function list() {
+  async function list({ most = 30 } = {}) {
     const [{ today }] = await db.q('SELECT life.local_day($1)::text AS today', [now()]);
     const parts = await Promise.all([found(), mail(), birthdays(today), spending(today), sleep(today), owed(), stopped()].map((p) => p.catch((e) => { console.error('insights:', e.message); return []; })));
     const all = parts.flat(), dealt = new Set((await db.q("SELECT key FROM mine.insights WHERE key = ANY($1) AND deleted_at IS NULL AND (status <> 'new' OR until > $2)", [all.map((x) => x.key), now()])).map((r) => r.key));
@@ -70,7 +70,7 @@ export function makeInsights(db, edits, { replies, money, now = () => new Date()
     // A promise nobody has mentioned for weeks, with no date still to come, has usually been dealt with or dropped.
     const stale = (x) => ['promise', 'waiting'].includes(x.kind) && x.at && now() - x.at > 21 * DAY && soon(x) > 60 || soon(x) < (['promise', 'waiting'].includes(x.kind) ? -14 : -21);
     const sorted = all.filter((x) => !dealt.has(x.key) && !stale(x)).map(({ person_id, name, ...x }) => ({ ...x, person: person_id ? { id: person_id, name } : null, score: Math.round(score(x)) })).sort((a, b) => b.score - a.score || (a.title < b.title ? -1 : 1));
-    return { today, insights: once(sorted).slice(0, 30) };
+    return { today, insights: once(sorted).slice(0, most) };
   }
 
   /** what: done, gone (not useful) or snooze with until. */

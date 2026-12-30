@@ -89,7 +89,7 @@ export function makeScheduler({ db, store, people, money, config, connectors = C
     try {
       for (const r of await due()) { if (running.size >= 3) break; run(r.id).catch((e) => console.error(`run ${r.id}:`, e.message)); }
       if (dirty && Date.now() - lastDays > 5 * 60_000) await refreshDays();
-      if (often.length && Date.now() - lastOften > 10 * 60_000) { lastOften = Date.now(); for (const f of often) f().catch((e) => console.error('often:', e.message)); }
+      if (often.length && Date.now() - lastOften > 55_000) { lastOften = Date.now(); for (const f of often) f().catch((e) => console.error('often:', e.message)); }
       if (Math.random() < 0.001) await db.q("DELETE FROM core.runs WHERE started_at < now() - interval '30 days'");
     } catch (e) { console.error('scheduler:', e.message); }
     if (!stopped) timer = setTimeout(tick, 20_000);

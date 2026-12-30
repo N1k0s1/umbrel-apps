@@ -13,6 +13,9 @@ import { personPage } from './person.js';
 import { remindersPage } from './reminders.js';
 import { touchPage } from './touch.js';
 import { daysPage } from './days.js';
+import { briefingPage } from './daily.js';
+import { goalsPage } from './goals.js';
+import { linksPage } from './links.js';
 
 export const go = (path, replace) => { if (outdated) { location.assign(path); return new Promise(() => {}); } history[replace ? 'replaceState' : 'pushState'](null, '', path); return route(); };
 
@@ -35,9 +38,9 @@ export async function route() {
   const mine = ++turn, path = location.pathname, person = path.match(/^\/people\/(\d+)$/);
   if ($('dialog').open) $('dialog').close();
   $('nav').hidden = false;
-  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', path.startsWith('/' + a.dataset.nav) || (['/', '/days'].includes(path) && a.dataset.nav === 'home') || (a.dataset.nav === 'more' && ['/money', '/search', '/journal', '/knowledge'].includes(path)) || (a.dataset.nav === 'reminders' && path === '/replies') || (a.dataset.nav === 'people' && ['/touch', '/matches', '/events', '/faces'].includes(path)));
+  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', path.startsWith('/' + a.dataset.nav) || (['/', '/days', '/briefing', '/links'].includes(path) && a.dataset.nav === 'home') || (a.dataset.nav === 'more' && ['/money', '/search', '/journal', '/knowledge', '/goals'].includes(path)) || (a.dataset.nav === 'reminders' && path === '/replies') || (a.dataset.nav === 'people' && ['/touch', '/matches', '/events', '/faces'].includes(path)));
   const bar = setTimeout(() => { if (mine === turn) document.body.classList.add('busy'); }, 90);
-  try { const show = await (person ? personPage(person[1]) : path === '/matches' ? matchesPage() : path === '/replies' ? repliesPage() : path === '/search' ? searchPage() : path === '/reminders' ? remindersPage() : path === '/touch' ? touchPage() : path === '/events' ? eventsPage() : path === '/faces' ? facesPage() : path === '/money' ? moneyPage() : path === '/more' ? morePage() : path === '/journal' ? journalPage() : path.startsWith('/knowledge') ? knowledgePage() : path === '/ask' ? askPage() : path === '/days' ? daysPage() : path === '/people' ? peoplePage() : homePage()); if (mine === turn) { page.replaceChildren(...show); page.focus({ preventScroll: true }); if (path !== '/people') scrollTo(0, 0); counts(); if (!faced) loadFaces().then(() => { faced = true; }, () => {}); } } catch (e) { if (mine === turn && !$('nav').hidden) page.replaceChildren(el('div', { className: 'panel empty' }, el('p', { textContent: e.message }), el('a', { className: 'button', href: '/', textContent: 'Back to Home' }))); }
+  try { const show = await (person ? personPage(person[1]) : path === '/matches' ? matchesPage() : path === '/replies' ? repliesPage() : path === '/search' ? searchPage() : path === '/reminders' ? remindersPage() : path === '/touch' ? touchPage() : path === '/events' ? eventsPage() : path === '/faces' ? facesPage() : path === '/money' ? moneyPage() : path === '/more' ? morePage() : path === '/journal' ? journalPage() : path.startsWith('/knowledge') ? knowledgePage() : path === '/ask' ? askPage() : path === '/briefing' ? briefingPage() : path === '/goals' ? goalsPage() : path === '/links' ? linksPage() : path === '/days' ? daysPage() : path === '/people' ? peoplePage() : homePage()); if (mine === turn) { page.replaceChildren(...show); page.focus({ preventScroll: true }); if (path !== '/people') scrollTo(0, 0); counts(); if (!faced) loadFaces().then(() => { faced = true; }, () => {}); } } catch (e) { if (mine === turn && !$('nav').hidden) page.replaceChildren(el('div', { className: 'panel empty' }, el('p', { textContent: e.message }), el('a', { className: 'button', href: '/', textContent: 'Back to Home' }))); }
   finally { clearTimeout(bar); if (mine === turn) document.body.classList.remove('busy'); }
 }
 
@@ -56,7 +59,7 @@ addEventListener('scroll', () => { if (location.pathname === '/people' && page.q
 /** The pages that do not fit in the bar on a phone. */
 export function morePage() {
   document.title = 'More, Sauron';
-  return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'More' })), el('button', { className: 'main', textContent: 'Go to anything', onclick: openPalette })), el('div', { className: 'panel' }, [['/money', 'card', 'Money', 'Spending, budgets, receipts and who owes you'], ['/journal', 'book', 'Journal', 'Your days, written and filled in'], ['/knowledge', 'note', 'Notes', 'Things worth keeping, and lists'], ['/search', 'find', 'Search', 'Everything, at once'], ['/settings', 'set', 'Settings', 'Sources, sign-ins and devices']].map(([href, i, t, about]) => el('a', { className: 'row', href, ...(href === '/settings' && { 'data-full': '' }) }, el('span', { className: 'dot' }, icon(i)), el('span', { className: 'what' }, el('strong', { textContent: t }), el('span', { className: 'small soft', textContent: about })), '')))];
+  return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'More' })), el('button', { className: 'main', textContent: 'Go to anything', onclick: openPalette })), el('div', { className: 'panel' }, [['/money', 'card', 'Money', 'Spending, budgets, receipts and who owes you'], ['/briefing', 'spark', 'Briefing', 'The day ahead, by part of life'], ['/goals', 'trend', 'Goals', 'What you are aiming for'], ['/links', 'doc', 'Links', 'Pages you keep going back to'], ['/journal', 'book', 'Journal', 'Your days, written and filled in'], ['/knowledge', 'note', 'Notes', 'Things worth keeping, and lists'], ['/search', 'find', 'Search', 'Everything, at once'], ['/settings', 'set', 'Settings', 'Sources, sign-ins and devices']].map(([href, i, t, about]) => el('a', { className: 'row', href, ...(href === '/settings' && { 'data-full': '' }) }, el('span', { className: 'dot' }, icon(i)), el('span', { className: 'what' }, el('strong', { textContent: t }), el('span', { className: 'small soft', textContent: about })), '')))];
 }
 
 route();

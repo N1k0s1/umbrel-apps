@@ -5,9 +5,11 @@
  */
 const SQL = `CREATE TABLE core.alerts (key text PRIMARY KEY, first_at timestamptz NOT NULL, last_at timestamptz NOT NULL, sent_at timestamptz);`;
 
-const HOUR = 3_600_000, TWICE = 9 * 60_000, OVER = HOUR;
+const HOUR = 3_600_000, TEN = 10 * 60_000, TWICE = 9 * 60_000, OVER = HOUR;
 const upper = (s) => s.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const web = (u) => { try { return /^https?:$/.test(new URL(u).protocol); } catch { return false; } };
+
+export async function pushTo(url, body) { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) }); await r.arrayBuffer(); if (!r.ok) throw new Error(`it said ${r.status}`); }
 
 function make({ db, enc, dec, bad }) {
   const saved = async () => { const [r] = await db.q("SELECT value FROM core.settings WHERE key = 'alerts'"); return r ? dec(r.value) : { url: '', watch: [] }; };
@@ -41,7 +43,7 @@ function make({ db, enc, dec, bad }) {
     return found.filter(Boolean);
   }
   const problems = async (now, s) => [...await sources(now), ...await watched(now, s.watch)];
-  const post = async (url, message) => { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Sauron', message }), signal: AbortSignal.timeout(20_000) }); await r.arrayBuffer(); if (!r.ok) throw new Error(`it said ${r.status}`); };
+  const post = (url, message) => pushTo(url, { title: 'Sauron', message });
 
   /** Runs every ten minutes. A problem has to be there twice in a row, and is over once it has been gone for an hour. */
   async function check(now = new Date()) {
@@ -57,10 +59,11 @@ function make({ db, enc, dec, bad }) {
     await post(s.url, [...fresh.slice(0, 5).map((p) => p.text), ...(fresh.length > 5 ? [`And ${fresh.length - 5} more, in Settings`] : [])].join('\n'));
     await db.q('UPDATE core.alerts SET sent_at = $2 WHERE key = ANY($1)', [[...due], now]);
   }
+  let last = Date.now(); // a restart gets ten minutes to catch up first
   const safely = (now) => check(now).catch((e) => console.error('alerts:', e.message));
 
   return {
-    often: safely, expose: { alerts: { check: safely } },
+    often: () => { if (Date.now() - last < TEN) return Promise.resolve(); last = Date.now(); return safely(); }, expose: { alerts: { check: safely } },
     api: {
       'GET /api/alerts': async () => { const s = await saved(); return { on: !!s.url, watch: s.watch.map(({ name, hours }) => ({ name, hours })), problems: s.url ? (await problems(new Date(), s)).map((p) => p.text) : [] }; },
       'POST /api/alerts': async (b) => {

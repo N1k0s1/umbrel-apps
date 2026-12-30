@@ -1,6 +1,6 @@
 {
   "name": "life-store",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "A private Postgres database that collects your digital life and answers questions about it over MCP.",
   "type": "module",
   "private": true,

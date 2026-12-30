@@ -21,6 +21,9 @@ Never print tokens or secrets, and never put stored data into a repo, an issue o
 | `POST /api/logins/start`, `/finish`, `/import` | Google and Microsoft sign-ins |
 | `POST /api/tokens` `{kind, name}`, `/api/tokens/remove` `{id}` | Device and assistant tokens |
 | `POST /api/settings` `{currency?, timezones?: [{from, tz}]}` | Main currency, and where the owner lives from each date |
+| `GET /api/alerts`, `POST /api/alerts` `{url, watch?: [{name, url, hours}]}` | Where messages are posted as `{title, message, url}`, what is wrong now, and status pages of other jobs to watch. A page that starts with `FAILED`, or is older than `hours`, is a problem |
+| `POST /api/alerts/test` | Send a test message |
+| `GET /api/daily`, `POST /api/daily` `{morning?, evening?, outline?, areas?, site?}` | Times of the briefing and the check-in, what the outline asks, which parts of life get a briefing, and this app's address for links in a push |
 | `POST /api/rebuild` `{source?}` | Remake the clean tables from the raw records |
 | `POST /api/data/remove` `{source, account?}` | Delete a source's records. Ask first |
 
@@ -39,6 +42,8 @@ iPhone, /ingest/v1/health    ─┘   (as received)                (rebuildable)
 - **Apple Reminders is the real list, and works both ways.** `agent/reminders` is a small Mac app that sends every reminder it can see to `POST /ingest/v1/reminders` and gets back the changes to make. What the owner does here waits in `mine.outbox` (one change per reminder at a time) and shows as if it were made. `src/reminders.js` has the rules. It is separate from the agent because macOS ties permissions to an exact build, so changing the agent's app would lose its Full Disk Access.
 - `life.links` says which address or number each email, message, call and meeting is with. `src/people.js` matches those to people after each sync. It only fills gaps: it never moves an address the owner placed and never merges two people by itself.
 - `life` is what questions run against. `life.items` holds everything with text. `life.days` has one row per local day. `life.timeline` is everything in order.
+
+- **Messages to the owner** come from `src/features/alerts.js` (something stopped) and `src/features/daily.js` (briefing and check-in). They go through other people's servers, so they hold source names, dates and counts, never titles, names or errors.
 
 ## Common jobs
 

@@ -114,7 +114,16 @@ export async function journalPage() {
   const drawTags = () => { const some = tags.filter((t) => box.value.includes('@' + t.as)); chips.replaceChildren(...some.map((t) => (t.name === null ? el('span', { className: 'tag', textContent: t.as }) : el('a', { className: 'tag', href: `/people/${t.id}`, textContent: t.name || t.as })))); };
   const read = () => ({ body: box.value, people: tags.filter((t) => box.value.includes('@' + t.as)).map(({ id, as }) => ({ id, as })) });
   const write = (v) => { box.value = v.body; for (const p of v.people || []) if (!tags.some((t) => t.id === p.id && t.as === p.as)) tags.push(p); drawTags(); fit(); };
-  const typed = () => { k.changed(); drawTags(); fit(); mark(); };
+  // A list to follow, with who and what the day already had. Nothing is saved until something is typed.
+  let wantOutline = new URLSearchParams(location.search).has('outline');
+  async function follow() {
+    const at = day, [{ outline }, f] = await Promise.all([api('daily'), api(`journal/facts?day=${at}`).catch(() => ({ events: [], people: [] }))]); if (at !== day || box.value.trim()) return;
+    const met = f.people.filter((p) => p.name).slice(0, 4), had = f.events.slice(0, 5).map((e) => e.title); for (const p of met) if (!tags.some((t) => t.id === p.id)) tags.push({ id: p.id, as: p.name, name: p.name });
+    const first = [had.length && `- On today: ${had.join(', ')}`, met.length && `- Talked to: ${met.map((p) => `@${p.name}`).join(', ')}`].filter(Boolean), lines = [...first, ...outline.map((x) => `- ${x}: `)];
+    box.value = lines.join('\n'); guide.hidden = true; drawTags(); fit(); const to = lines.slice(0, first.length + 1).join('\n').length; box.focus(); box.setSelectionRange(to, to);
+  }
+  const guide = el('button', { type: 'button', textContent: 'Follow the outline', hidden: true, onclick: guard(follow) });
+  const typed = () => { guide.hidden = !!box.value.trim(); k.changed(); drawTags(); fit(); mark(); };
   const names = offer(box, tags, () => day, typed); box.oninput = typed;
 
   // A dot goes on the calendar with the first word.
@@ -134,7 +143,8 @@ export async function journalPage() {
     if (mine !== n) return; today = e.today; day = e.day; heading();
     const at = day; k = keeper({ key: () => `journal:${at}`, rev: e.rev, read, write, send: (v, rev, pen) => api('journal', { day: at, ...v, rev, pen }), fresh: () => api(`journal?day=${at}`) });
     tags.length = 0; write(e); const draft = draftOf(`journal:${day}`); if (draft?.value && draft.value.body !== e.body) k.resume(draft);
-    foot.replaceChildren(chips, k.node); pad.replaceChildren(el('div', { className: 'jbox' }, box, names.list), k.strip, foot); pad.removeAttribute('aria-busy'); box.readOnly = false; fit();
+    foot.replaceChildren(chips, guide, k.node); guide.hidden = !!box.value.trim() || off; pad.replaceChildren(el('div', { className: 'jbox' }, box, names.list), k.strip, foot); pad.removeAttribute('aria-busy'); box.readOnly = false; fit();
+    if (wantOutline && !off && !box.value.trim()) { wantOutline = false; follow().catch((e) => say(e.message)); }
     if (off) { facts.replaceChildren(el('p', { className: 'soft small', textContent: 'Sauron cannot be reached. You can still write, and it will be saved once it is back.' })); return; }
     if (!d || shown !== day.slice(0, 7)) calendar(day.slice(0, 7)); fill(mine);
   }

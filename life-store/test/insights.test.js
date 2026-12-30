@@ -49,3 +49,9 @@ test('a promise read out of two chats shows once, and dealing with it deals with
   assert.deepEqual(await titles(), ['Book the boat for the last Sunday of the month']);
   await edits.undo(id); assert.equal((await titles()).length, 2);
 });
+
+test('money lent a week ago or more shows, with who and how much', async () => {
+  const ann = await people.add('Ann Doe');
+  await t.db.q("INSERT INTO mine.debts (person_id, amount, currency, note, day) VALUES ($1, 25, 'NZD', 'Dinner', '2026-12-01')", [ann]);
+  assert.deepEqual(await titles(), ['Ann Doe owes you $25.00']);
+});

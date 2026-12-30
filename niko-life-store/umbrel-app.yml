@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.9.0"
+version: "1.10.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  People have faces. Press the circle on someone's page to add a picture, or open Faces under People and say who the faces found by Umbrel Photos are. They then show everywhere in place of initials.
+  A morning briefing, split by part of life, and an evening check-in with an outline to follow in the journal. Goals and saved links, both on Home. One message when a source, a bank or a backup stops. Someone's page now has a button to add their photo. Set the times and where messages go in Settings.
 dependencies: []
 path: ""
 defaultUsername: ""
