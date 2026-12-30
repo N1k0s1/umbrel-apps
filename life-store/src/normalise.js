@@ -3,6 +3,7 @@
  * always be rebuilt from core.raw. A row is [table, columns]. Return [] to store nothing.
  */
 import { chatKey, emailKeys, whoKey } from './keys.js';
+import { placeAt } from './geo.js';
 import { flightsOf, receiptOf } from './receipts.js';
 import { cleanText, htmlToText, iso, num, toDate } from './util.js';
 
@@ -109,7 +110,7 @@ const reminder = (p) => (p.deleted && !p.done ? [] : [item('reminder', {
 })]);
 
 const photo = (p) => [item('photo', {
-  at: iso(p.at), title: p.video ? 'Video' : 'Photo', body: p.place || null,
+  at: iso(p.at), title: p.video ? 'Video' : 'Photo', body: p.place || placeAt(num(p.lat) ?? NaN, num(p.lon) ?? NaN),
   meta: { lat: num(p.lat), lon: num(p.lon), name: p.name, favourite: !!p.favourite, video: !!p.video },
 })];
 
