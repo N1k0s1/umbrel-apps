@@ -155,7 +155,8 @@ function healthSample(p) {
     if (metric.endsWith('_energy')) { value = toKj(value, unit); unit = 'kJ'; }
     return [['health_samples', { metric, at, end_at: end, value, unit, device: p.sourceName || '' }]];
   }
-  const metric = String(p.metric || '').toLowerCase();
+  // The app has its own names and scales for a few of these. Apple's export is the one to match.
+  const said = String(p.metric || '').toLowerCase(), metric = said === 'basal_energy_burned' ? 'basal_energy' : said;
   const device = String(p.source || '');
   if (metric === 'sleep_analysis') {
     const at = iso(p.sleepStart || p.inBedStart || p.startDate || p.date), end = iso(p.sleepEnd || p.inBedEnd || p.endDate || p.date);
@@ -170,6 +171,7 @@ function healthSample(p) {
   let unit = p.units;
   if (!metric || !at || value === null) return [];
   if (metric.endsWith('_energy')) { value = toKj(value, unit); unit = 'kJ'; }
+  if (metric === 'blood_oxygen_saturation' && value > 1) value /= 100;
   return [['health_samples', { metric, at, end_at: iso(p.endDate), value, unit, device }]];
 }
 

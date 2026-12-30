@@ -21,7 +21,7 @@ after(() => { globalThis.fetch = real; });
 beforeEach(() => { routes = []; log = []; });
 
 function run(id, { secrets = {}, config = {}, state = {} } = {}) {
-  const ctx = { label: 'test', config, state, secrets, records: [], async put(r) { ctx.records.push(...r); }, async saveState(s) { ctx.state = s; }, async saveSecrets(p) { Object.assign(ctx.secrets, p); } };
+  const ctx = { label: 'test', config, state, secrets, records: [], notices: [], notice(text) { ctx.notices.push(text); }, async put(r) { ctx.records.push(...r); }, async saveState(s) { ctx.state = s; }, async saveSecrets(p) { Object.assign(ctx.secrets, p); } };
   return CONNECTORS[id].sync(ctx).then(() => ctx);
 }
 const rows = (id, r) => normalise({ id: 1, source: id, account: 'a', area: 'personal', kind: r.kind, payload: JSON.parse(JSON.stringify(r.payload)) });
@@ -212,4 +212,23 @@ test('a business account can be left out of spending', async () => {
   routes = [[/refresh/, () => ({ success: true })], [/v1\/accounts/, () => ({ success: true, items: [{ _id: 'a', name: 'Spend' }, { _id: 'b', name: 'Business Current' }] })], [/v1\/transactions/, () => ({ success: true, items: [{ _id: '1', _account: 'a', date: '2026-12-01T00:00:00Z', amount: -5 }, { _id: '2', _account: 'b', date: '2026-12-01T00:00:00Z', amount: -9000 }, { _id: '3', _account: 'a', date: '2026-12-01T00:00:00Z', amount: -50, description: 'Bill payment SMITH A B' }], cursor: {} })]];
   const r = await run('akahu', { secrets: { app_token: 'a', user_token: 'u' }, config: { not_spending: 'business', own_transfers: 'smith a b' } });
   assert.deepEqual(r.records.filter((x) => x.kind === 'tx').map((x) => rows('akahu', x)[0][1].is_transfer), [false, true, true]);
+});
+
+test('a bank that stopped refreshing is named, though Akahu itself is fine', async () => {
+  const ago = (d) => new Date(Date.now() - d * 864e5).toISOString(), bank = (_id, name, days, more) => ({ _id, name: _id, connection: { name }, refreshed: { balance: ago(days) }, ...more });
+  const items = [bank('Everyday', 'Kea Bank', 20), bank('Savings', 'Kea Bank', 30), bank('Spend', 'Tui Bank', 0.1), bank('Business', 'Moa Bank', 40), { _id: 'Old', name: 'Old', connection: { name: 'Weka Bank' } }];
+  routes = [[/refresh/, () => ({ success: true })], [/v1\/accounts/, () => ({ success: true, items })], [/v1\/transactions/, () => ({ success: true, items: [], cursor: {} })]];
+  const r = await run('akahu', { secrets: { app_token: 'a', user_token: 'u' }, config: { not_spending: 'business' } });
+  assert.deepEqual(r.notices, [`Kea Bank has not updated since ${ago(20).slice(0, 10)}`]);
+});
+
+test('coding time says when nothing has been recorded for days', async () => {
+  const iso = (d) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
+  const days = (busy) => [[/summaries/, (u) => { const out = []; for (let t = Date.parse(u.searchParams.get('start')); t <= Date.parse(u.searchParams.get('end')); t += 864e5) { const day = new Date(t).toISOString().slice(0, 10); out.push({ range: { date: day }, projects: busy.includes(day) ? [{ name: 'boat', total_seconds: 600 }] : [] }); } return { data: out }; }]];
+  routes = days([iso(8), iso(6)]); let r = await run('coding', { secrets: { key: 'k' } });
+  assert.deepEqual(r.notices, [`nothing recorded since ${iso(6)}`]);
+  // The next run only asks for the last few days, and still remembers.
+  r = await run('coding', { secrets: { key: 'k' }, state: r.state }); assert.deepEqual(r.notices, [`nothing recorded since ${iso(6)}`]);
+  routes = days([iso(1)]); r = await run('coding', { secrets: { key: 'k' }, state: r.state }); assert.deepEqual(r.notices, []);
+  routes = days([]); assert.deepEqual((await run('coding', { secrets: { key: 'k' } })).notices, []);
 });

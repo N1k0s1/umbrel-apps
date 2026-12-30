@@ -26,7 +26,7 @@ import { makeReplies } from './replies.js';
 import { makeScheduler } from './scheduler.js';
 import { makeStore } from './store.js';
 import { makeTouch } from './touch.js';
-import { setZones } from './util.js';
+import { iso, setZones } from './util.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': `${type}; charset=utf-8`, ...headers } });
@@ -45,6 +45,16 @@ async function readJson(req, max = 64 * 1024 * 1024) {
   if (/gzip/.test(req.headers['content-encoding'] || '')) { try { b = zlib.gunzipSync(b, { maxOutputLength: max * 4 }); } catch { throw bad('Bad gzip.'); } }
   if (!b.length) return {};
   try { return JSON.parse(b.toString('utf8')); } catch { throw bad('Not valid JSON.'); }
+}
+
+/**
+ * The phone can send the same heart rate many times for one minute. One is kept, the first, so sending a day again changes nothing.
+ * Only for heart rate: two equal step counts in one minute are both real, and add up.
+ */
+function oncePerMinute({ name, data = [] }) {
+  if (name !== 'heart_rate') return data;
+  const seen = new Set();
+  return data.filter(({ date, startDate, ...rest }) => { const at = Date.parse(iso(date || startDate)), key = `${Math.floor(at / 60_000)}|${JSON.stringify(rest)}`; return Number.isNaN(at) || (!seen.has(key) && seen.add(key)); });
 }
 
 export async function createApp(config, deps = {}) {
@@ -256,7 +266,7 @@ export async function createApp(config, deps = {}) {
     'POST /ingest/v1/health': async (b) => {
       const root = b.data || b;
       const records = [];
-      for (const m of root.metrics || []) for (const d of m.data || []) records.push({ source: 'apple-health', account: 'iphone', kind: 'sample', id: `${m.name}/${d.date || d.startDate}/${d.source || ''}`, payload: { ...d, metric: m.name, units: d.units || m.units } });
+      for (const m of root.metrics || []) for (const d of oncePerMinute(m)) records.push({ source: 'apple-health', account: 'iphone', kind: 'sample', id: `${m.name}/${d.date || d.startDate}/${d.source || ''}`, payload: { ...d, metric: m.name, units: d.units || m.units } });
       for (const w of root.workouts || []) records.push({ source: 'apple-health', account: 'iphone', kind: 'workout', id: w.id || `${w.name}/${w.start}`, payload: { ...w, route: undefined, heartRateData: undefined, heartRateRecovery: undefined } });
       const r = await store.putRecords(records);
       await store.feedResult('apple-health', 'iphone', { ok: true, everyMin: 720 });
@@ -265,7 +275,8 @@ export async function createApp(config, deps = {}) {
     },
   };
 
-  for (const f of FEATURES) { const made = f.make?.({ db, api, edits, people, store, find, moments, money, reminders, replies, touch, home, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.raw) Object.assign(raw, made.raw); }
+  const exposed = {};
+  for (const f of FEATURES) { const made = f.make?.({ db, api, edits, people, store, find, moments, money, reminders, replies, touch, home, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.often) scheduler.often(made.often); if (made.expose) Object.assign(exposed, made.expose); if (made.raw) Object.assign(raw, made.raw); }
 
   const server = http.createServer(async (req, res) => {
     /** Text goes out squeezed when the browser can take it. A page's files are only sent again when they changed. */
@@ -314,7 +325,7 @@ export async function createApp(config, deps = {}) {
   server.keepAliveTimeout = 65_000;
 
   return {
-    server, db, store, scheduler, auth, queries, people,
+    server, db, store, scheduler, auth, queries, people, ...exposed,
     async listen() { await new Promise((r) => server.listen(config.port, r)); if (config.scheduler) await scheduler.start(); return server.address().port; },
     async close() { await scheduler.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); if (!deps.db) await db.close(); },
   };

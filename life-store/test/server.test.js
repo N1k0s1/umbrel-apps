@@ -75,6 +75,16 @@ test('the phone health format is accepted, zipped or not', async () => {
   assert.deepEqual(d, { sleep_hours: 7.5, steps: 1200, workouts: 1, workout_minutes: 30 });
 });
 
+test('one heart rate is kept for a minute, and every step count', async () => {
+  const many = (name, qty) => Array.from({ length: 5 }, (_, i) => ({ date: `2026-12-02 09:00:0${i} +1300`, ...qty, source: 'Watch' }));
+  const metrics = [{ name: 'heart_rate', units: 'count/min', data: [...many('hr', { Avg: 60 }), { date: '2026-12-02 09:00:30 +1300', Avg: 71, source: 'Watch' }, { date: '2026-12-02 09:01:00 +1300', Avg: 60, source: 'Watch' }] }, { name: 'step_count', units: 'count', data: many('steps', { qty: 10 }) },
+    { name: 'basal_energy_burned', units: 'kJ', data: [{ date: '2026-12-02 09:00:00 +1300', qty: 5 }] }, { name: 'blood_oxygen_saturation', units: '%', data: [{ date: '2026-12-02 09:00:00 +1300', qty: 98 }] }];
+  const go = async () => (await (await post('/ingest/v1/health', { data: { metrics } }, { authorization: `Bearer ${tokens.ingest}` })).json()).changed;
+  assert.equal(await go(), 3 + 5 + 2); assert.equal(await go(), 0);
+  const rows = Object.fromEntries((await t.db.q("SELECT metric, count(*)::int AS n, sum(value) AS v FROM life.health_samples WHERE life.local_day(at) = '2026-12-02' GROUP BY 1")).map((r) => [r.metric, [r.n, r.v]]));
+  assert.deepEqual(rows, { heart_rate: [3, 191], step_count: [5, 50], basal_energy: [1, 5], blood_oxygen_saturation: [1, 0.98] });
+});
+
 test('bad records are refused with a reason', async () => {
   const r = await post('/ingest/v1/records', { records: [{ source: 'x' }] }, { authorization: `Bearer ${tokens.ingest}` });
   assert.equal(r.status, 400); assert.match((await r.json()).error, /needs source/);

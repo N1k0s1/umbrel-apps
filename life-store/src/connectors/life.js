@@ -23,6 +23,10 @@ export const akahu = {
       if (!cursor) break;
     }
     await ctx.saveState({ done: true });
+    // Akahu answers happily while one of its banks has stopped, so look at when each bank last refreshed.
+    const seen = new Map();
+    for (const a of accounts) { const at = Date.parse(a.refreshed?.balance), bank = a.connection?.name || a.name; if (at && !aside.has(a._id)) seen.set(bank, Math.max(at, seen.get(bank) || 0)); }
+    for (const [bank, at] of seen) if (Date.now() - at > 3 * 86_400_000) ctx.notice(`${bank} has not updated since ${new Date(at).toISOString().slice(0, 10)}`);
   },
 };
 

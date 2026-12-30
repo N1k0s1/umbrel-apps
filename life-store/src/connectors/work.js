@@ -239,11 +239,14 @@ export const coding = {
     const headers = { authorization: `Basic ${Buffer.from(ctx.secrets.key).toString('base64')}` };
     const day = 86_400_000, iso = (t) => new Date(t).toISOString().slice(0, 10);
     let at = Date.parse(ctx.state.next || ctx.config.from || iso(Date.now() - 13 * day));
+    let last = ctx.state.last || '';
     for (; at <= Date.now(); at += 7 * day) {
       const j = await request(`${base}/users/current/summaries?start=${iso(at)}&end=${iso(Math.min(at + 6 * day, Date.now()))}`, { headers, signal: ctx.signal });
+      for (const d of j.data || []) { const on = d.range?.date || String(d.range?.start).slice(0, 10); if (on > last && (d.projects || []).some((p) => p.total_seconds > 0)) last = on; }
       await ctx.put((j.data || []).map((d) => ({ kind: 'coding-day', id: d.range?.date || String(d.range?.start).slice(0, 10), payload: { day: d.range?.date || String(d.range?.start).slice(0, 10), projects: (d.projects || []).map((p) => ({ name: p.name, seconds: p.total_seconds })) } })));
     }
-    await ctx.saveState({ next: iso(Date.now() - 3 * day) });
+    await ctx.saveState({ next: iso(Date.now() - 3 * day), last });
+    if (last && Date.now() - Date.parse(last) > 5 * day) ctx.notice(`nothing recorded since ${last}`); // the tracker has stopped, not this
   },
 };
 

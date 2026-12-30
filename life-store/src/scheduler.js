@@ -7,8 +7,8 @@ const DAY = 86_400_000;
 /** Runs each connection when it is due. One failing or slow source never holds up the others. */
 export function makeScheduler({ db, store, people, money, config, connectors = CONNECTORS }) {
   const running = new Map();
-  const dailies = [];
-  let dirty = true, lastDays = 0, daysBusy = false, timer, stopped = false;
+  const dailies = [], often = [];
+  let dirty = true, lastDays = 0, lastOften = Date.now(), daysBusy = false, timer, stopped = false;
   const markDirty = () => { dirty = true; };
 
   async function load(id) {
@@ -25,6 +25,7 @@ export function makeScheduler({ db, store, people, money, config, connectors = C
       if (!connector) return { ok: false, error: 'Unknown connection' };
       const [{ id: runId }] = await db.q('INSERT INTO core.runs (source, account) VALUES ($1, $2) RETURNING id', [c.source, c.label]);
       let received = 0, changed = 0, error = null, notice = null;
+      const notices = [];
       const limit = setTimeout(() => abort.abort(new Error('Took longer than 3 hours, will continue next time')), 3 * 3_600_000);
       try {
         const own = decrypt(config.encryptionKey, c.secrets);
@@ -39,6 +40,8 @@ export function makeScheduler({ db, store, people, money, config, connectors = C
             if (r.changed) markDirty();
             await db.q('UPDATE core.runs SET received = $2, changed = $3 WHERE id = $1', [runId, received, changed]);
           },
+          /** Something is wrong that is not this connector's doing, such as a bank that stopped. The sync itself still counts as fine. */
+          notice(text) { notices.push(text); },
           async saveState(state) { ctx.state = state; await db.q('UPDATE core.connections SET state = $2 WHERE id = $1', [id, JSON.stringify(state)]); },
           async saveSecrets(patch) {
             Object.assign(ctx.secrets, patch);
@@ -50,6 +53,7 @@ export function makeScheduler({ db, store, people, money, config, connectors = C
         await connector.sync(ctx);
         const ends = ctx.secrets.sign_in_expires_at;
         if (ends && ends - Date.now() < 7.5 * DAY) notice = `sign-in ends ${new Date(ends).toISOString().slice(0, 10)} and must be renewed`;
+        notice = [notice, ...notices].filter(Boolean).join('; ') || null;
       } catch (e) {
         error = e?.message || String(e);
         if (!(e instanceof AuthError)) console.error(`${c.source} (${c.label}): ${error}`);
@@ -85,13 +89,14 @@ export function makeScheduler({ db, store, people, money, config, connectors = C
     try {
       for (const r of await due()) { if (running.size >= 3) break; run(r.id).catch((e) => console.error(`run ${r.id}:`, e.message)); }
       if (dirty && Date.now() - lastDays > 5 * 60_000) await refreshDays();
+      if (often.length && Date.now() - lastOften > 10 * 60_000) { lastOften = Date.now(); for (const f of often) f().catch((e) => console.error('often:', e.message)); }
       if (Math.random() < 0.001) await db.q("DELETE FROM core.runs WHERE started_at < now() - interval '30 days'");
     } catch (e) { console.error('scheduler:', e.message); }
     if (!stopped) timer = setTimeout(tick, 20_000);
   }
 
   return {
-    run, due, refreshDays, markDirty, daily: (f) => dailies.push(f), running: () => [...running.keys()],
+    run, due, refreshDays, markDirty, daily: (f) => dailies.push(f), often: (f) => often.push(f), running: () => [...running.keys()],
     start: async () => { await db.q("UPDATE core.runs SET finished_at = now(), ok = false, detail = 'The app restarted' WHERE finished_at IS NULL"); store.fillLinks().then(markDirty, (e) => console.error('links:', e.message)); tick(); },
     stop: () => { stopped = true; clearTimeout(timer); for (const p of running.values()) p.abort.abort(new Error('Stopping')); return Promise.allSettled([...running.values()]); },
   };
