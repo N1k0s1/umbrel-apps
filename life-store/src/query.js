@@ -33,11 +33,11 @@ export function makeQueries(db) {
       AND ($4::text IS NULL OR source = $4) AND ($5::text IS NULL OR area = $5) AND ($6::text IS NULL OR kind = $6)`;
     const run = (q) => r(
       `WITH q AS (SELECT ${q} AS q), hit AS (
-         SELECT id, source, account, area, kind, at, title, url, people, ts_rank_cd(tsv, q, 1) * CASE kind WHEN 'page' THEN 0.2 WHEN 'activity' THEN 0.2 WHEN 'search' THEN 0.4 WHEN 'file' THEN 0.6 ELSE 1 END
+         SELECT id, source, account, area, kind, at, title, url, people, ts_rank_cd(tsv, q, 1) * CASE kind WHEN 'photo' THEN 0.02 WHEN 'page' THEN 0.2 WHEN 'activity' THEN 0.2 WHEN 'search' THEN 0.4 WHEN 'file' THEN 0.6 ELSE 1 END
            * (1 + 0.5 * exp(-greatest(0, extract(epoch FROM now() - coalesce(at, '2000-01-01'))) / 31536000)) AS score
          FROM life.items, q WHERE tsv @@ q AND ${filter}),
-       one AS (SELECT DISTINCT ON (CASE WHEN kind = 'page' THEN url ELSE id::text END) *, count(*) OVER (PARTITION BY CASE WHEN kind = 'page' THEN url ELSE id::text END) AS times FROM hit
-         ORDER BY CASE WHEN kind = 'page' THEN url ELSE id::text END, at DESC),
+       one AS (SELECT DISTINCT ON (CASE kind WHEN 'page' THEN url WHEN 'photo' THEN 'photo ' || life.local_day(at) ELSE id::text END) *, count(*) OVER (PARTITION BY CASE kind WHEN 'page' THEN url WHEN 'photo' THEN 'photo ' || life.local_day(at) ELSE id::text END) AS times FROM hit
+         ORDER BY CASE kind WHEN 'page' THEN url WHEN 'photo' THEN 'photo ' || life.local_day(at) ELSE id::text END, at DESC),
        top AS (SELECT * FROM one ORDER BY score DESC LIMIT $7)
        SELECT top.id, top.source, top.account, top.area, top.kind, top.at, top.title, top.url, left(top.people, 200) AS people, top.times,
          ts_headline('english', left(coalesce(i.body, ''), 50000), q.q, 'MaxFragments=2, MaxWords=30, MinWords=10, StartSel=**, StopSel=**') AS snippet

@@ -1,4 +1,4 @@
-const WORTH = { page: 0.2, activity: 0.2, search: 0.4, file: 0.6 };
+const WORTH = { photo: 0.02, page: 0.2, activity: 0.2, search: 0.4, file: 0.6 };
 const PARTS = { note: [], message: ['message'], email: ['email'], meeting: ['call', 'meeting', 'event'] };
 const APPS = { imessage: 'iMessage', whatsapp: 'WhatsApp', gmail: 'Email' };
 const app = (s) => APPS[s] || s.replace(/^./, (c) => c.toUpperCase());
@@ -17,7 +17,7 @@ export function makeFind(db, people) {
     const rows = await read(`WITH q AS (SELECT websearch_to_tsquery('english', $1) || websearch_to_tsquery('simple', $1) || to_tsquery('simple', $2) AS q),
         hit AS (SELECT i.id, i.raw_id, i.kind, i.source, i.at, i.title, i.url, CASE WHEN $3::bigint IS NULL THEN ts_rank_cd(i.tsv, q.q, 1) * coalesce(($5::jsonb->>i.kind)::float8, 1) * (1 + 0.5 * exp(-greatest(0, extract(epoch FROM now() - coalesce(i.at, '2000-01-01'))) / 31536000)) END AS score
           FROM q, life.items i WHERE i.tsv @@ q.q AND ($4::text IS NULL OR i.kind = $4) AND ($3::bigint IS NULL OR i.raw_id IN (SELECT raw_id FROM life.person_items WHERE person_id = $3))),
-        one AS (SELECT DISTINCT ON (CASE WHEN kind = 'page' THEN url ELSE id::text END) * FROM hit ORDER BY CASE WHEN kind = 'page' THEN url ELSE id::text END, at DESC),
+        one AS (SELECT DISTINCT ON (CASE kind WHEN 'page' THEN url WHEN 'photo' THEN 'photo ' || life.local_day(at) ELSE id::text END) * FROM hit ORDER BY CASE kind WHEN 'page' THEN url WHEN 'photo' THEN 'photo ' || life.local_day(at) ELSE id::text END, at DESC),
         top AS (SELECT * FROM one ORDER BY score DESC NULLS LAST, at DESC NULLS LAST LIMIT $6)
       SELECT top.raw_id AS ref, top.kind, top.source, top.at, top.title, top.url, i.end_at, coalesce((i.meta->>'sent')::boolean, (i.meta->>'mine')::boolean, (i.meta->>'outgoing')::boolean, false) AS mine,
         ts_headline('english', left(coalesce(i.body, ''), 50000), q.q, 'MaxFragments=2, MaxWords=28, MinWords=8, StartSel=**, StopSel=**') AS snippet
