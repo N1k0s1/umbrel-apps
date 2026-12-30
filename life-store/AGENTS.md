@@ -43,6 +43,10 @@ iPhone, /ingest/v1/health    ─┘   (as received)                (rebuildable)
 - `life.links` says which address or number each email, message, call and meeting is with. `src/people.js` matches those to people after each sync. It only fills gaps: it never moves an address the owner placed and never merges two people by itself.
 - `life` is what questions run against. `life.items` holds everything with text. `life.days` has one row per local day. `life.timeline` is everything in order.
 
+- **Receipts and flights** are read from email in `src/receipts.js`, one reader for each shop, into `life.receipts` and `life.flights`. `life.bought` shows each order once. After changing a reader, `POST /api/rebuild {"source": "gmail"}`.
+- **Places** come from `src/geo.js`, which names a point using a list kept in the app (GeoNames, CC BY 4.0). Nothing is sent anywhere. After changing it, rebuild `photos`.
+- **Time on an iPhone or iPad** is what Apple passes to a Mac on the same account. The Mac agent reads it (`otherScreens` in `agent/agent.mjs`), and it goes in `phone_minutes`, never in `screen_minutes`.
+- **Trips** (`src/features/trips.js`) are worked out each time from flights in the calendar, email and a flight log. Nothing is stored.
 - **Messages to the owner** come from `src/features/alerts.js` (something stopped) and `src/features/daily.js` (briefing and check-in). They go through other people's servers, so they hold source names, dates and counts, never titles, names or errors.
 
 ## Common jobs

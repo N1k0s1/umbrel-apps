@@ -11,6 +11,7 @@ import ledger from './ledger.js';
 import links from './links.js';
 import looking from './looking.js';
 import trips from './trips.js';
+import year from './year.js';
 
 /**
  * Parts of the app that stand on their own. Each is one file here, with its page in ui/<name>.js and its styles in ui/<name>.css:
@@ -18,4 +19,4 @@ import trips from './trips.js';
  *   make(ctx) -> { api: {'GET /api/x': async (body, url) => ...}, raw: {'POST /api/file': async (req, res, url) => ...}, ingest, daily: async () => ..., often: async () => ... (every minute) }
  * Migrations run in this order after the ones in schema.js. A released list only ever grows at the end.
  */
-export const FEATURES = [ledger, journal, knowledge, ask, days, faces, alerts, goals, links, daily, bought, trips, looking];
+export const FEATURES = [ledger, journal, knowledge, ask, days, faces, alerts, goals, links, daily, bought, trips, looking, year];

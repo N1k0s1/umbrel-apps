@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.10.0"
+version: "1.11.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  A morning briefing, split by part of life, and an evening check-in with an outline to follow in the journal. Goals and saved links, both on Home. One message when a source, a bank or a backup stops. Someone's page now has a button to add their photo. Set the times and where messages go in Settings.
+  Receipts are read out of emails from Amazon, Apple, PB Tech, Trade Me and other shops, so Money shows what you bought. Trips are put together from your flights. Time on your iPhone is counted apart from your Mac. Photos know the name of where they were taken. Search the posts you saved on Instagram, see what to know before you meet someone, and have a month of any part of life written up.
 dependencies: []
 path: ""
 defaultUsername: ""
