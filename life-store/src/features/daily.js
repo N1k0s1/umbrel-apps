@@ -56,7 +56,7 @@ function make({ db, dec, home, insights, people, bad, ask }) {
   async function save(b) {
     const s = await settings(), out = { ...s };
     for (const k of ['morning', 'evening']) if (b[k] !== undefined) { if (b[k] && !/^([01]\d|2[0-3]):[0-5]\d$/.test(b[k])) throw bad('A time looks like 19:30.'); out[k] = b[k] || ''; }
-    if (b.site !== undefined) { if (b.site && !/^https?:\/\/[^/]+/.test(b.site)) throw bad('The address must start with http:// or https://.'); out.site = String(b.site || '').slice(0, 300); }
+    if (b.site !== undefined) { if (b.site && !/^(https?|sauron):\/\/[^/]+/.test(b.site)) throw bad('The address must start with http://, https:// or sauron://.'); out.site = String(b.site || '').slice(0, 300); }
     for (const [k, max] of [['outline', 200], ['areas', 40]]) if (b[k] !== undefined) { if (b[k] === null && k === 'areas') { out[k] = null; continue; } if (!Array.isArray(b[k])) throw bad(`${k} must be a list.`); out[k] = b[k].map((x) => String(x).trim().replace(/\s+/g, ' ').slice(0, max)).filter(Boolean).slice(0, 12); }
     if (!out.outline.length) out.outline = DEFAULTS.outline;
     await put('daily', out); return { ok: true };
