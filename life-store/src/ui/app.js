@@ -2,7 +2,8 @@ import { openPalette } from './palette.js';
 import { askPage } from './ask.js';
 import { journalPage } from './journal.js';
 import { knowledgePage } from './knowledge.js';
-import { $, api, el, guard, icon, outdated, page } from './core.js';
+import { $, api, el, guard, icon, loadFaces, outdated, page } from './core.js';
+import { facesPage } from './faces.js';
 import { eventsPage } from './events.js';
 import { homePage } from './home.js';
 import { repliesPage, searchPage } from './mail.js';
@@ -24,19 +25,19 @@ addEventListener('popstate', () => route());
 
 // Coming back to a page left open since before an update brings in the new one, unless something is being written.
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden || $('nav').hidden) return; await counts();
+  if (document.hidden || $('nav').hidden) return; await counts(); loadFaces().catch(() => {});
   if (outdated && !$('dialog').open && !/^\/(ask|journal|knowledge)/.test(location.pathname) && !document.activeElement?.value) location.reload();
 });
 
-export let turn = 0;
+export let turn = 0, faced = false;
 
 export async function route() {
   const mine = ++turn, path = location.pathname, person = path.match(/^\/people\/(\d+)$/);
   if ($('dialog').open) $('dialog').close();
   $('nav').hidden = false;
-  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', path.startsWith('/' + a.dataset.nav) || (['/', '/days'].includes(path) && a.dataset.nav === 'home') || (a.dataset.nav === 'more' && ['/money', '/search', '/journal', '/knowledge'].includes(path)) || (a.dataset.nav === 'reminders' && path === '/replies') || (a.dataset.nav === 'people' && ['/touch', '/matches', '/events'].includes(path)));
+  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', path.startsWith('/' + a.dataset.nav) || (['/', '/days'].includes(path) && a.dataset.nav === 'home') || (a.dataset.nav === 'more' && ['/money', '/search', '/journal', '/knowledge'].includes(path)) || (a.dataset.nav === 'reminders' && path === '/replies') || (a.dataset.nav === 'people' && ['/touch', '/matches', '/events', '/faces'].includes(path)));
   const bar = setTimeout(() => { if (mine === turn) document.body.classList.add('busy'); }, 90);
-  try { const show = await (person ? personPage(person[1]) : path === '/matches' ? matchesPage() : path === '/replies' ? repliesPage() : path === '/search' ? searchPage() : path === '/reminders' ? remindersPage() : path === '/touch' ? touchPage() : path === '/events' ? eventsPage() : path === '/money' ? moneyPage() : path === '/more' ? morePage() : path === '/journal' ? journalPage() : path.startsWith('/knowledge') ? knowledgePage() : path === '/ask' ? askPage() : path === '/days' ? daysPage() : path === '/people' ? peoplePage() : homePage()); if (mine === turn) { page.replaceChildren(...show); page.focus({ preventScroll: true }); if (path !== '/people') scrollTo(0, 0); counts(); } } catch (e) { if (mine === turn && !$('nav').hidden) page.replaceChildren(el('div', { className: 'panel empty' }, el('p', { textContent: e.message }), el('a', { className: 'button', href: '/', textContent: 'Back to Home' }))); }
+  try { const show = await (person ? personPage(person[1]) : path === '/matches' ? matchesPage() : path === '/replies' ? repliesPage() : path === '/search' ? searchPage() : path === '/reminders' ? remindersPage() : path === '/touch' ? touchPage() : path === '/events' ? eventsPage() : path === '/faces' ? facesPage() : path === '/money' ? moneyPage() : path === '/more' ? morePage() : path === '/journal' ? journalPage() : path.startsWith('/knowledge') ? knowledgePage() : path === '/ask' ? askPage() : path === '/days' ? daysPage() : path === '/people' ? peoplePage() : homePage()); if (mine === turn) { page.replaceChildren(...show); page.focus({ preventScroll: true }); if (path !== '/people') scrollTo(0, 0); counts(); if (!faced) loadFaces().then(() => { faced = true; }, () => {}); } } catch (e) { if (mine === turn && !$('nav').hidden) page.replaceChildren(el('div', { className: 'panel empty' }, el('p', { textContent: e.message }), el('a', { className: 'button', href: '/', textContent: 'Back to Home' }))); }
   finally { clearTimeout(bar); if (mine === turn) document.body.classList.remove('busy'); }
 }
 

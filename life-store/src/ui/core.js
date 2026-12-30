@@ -65,9 +65,15 @@ export const appName = (s) => APPS[s] || String(s || '').replace(/^./, (c) => c.
 
 export function addressText(key) { const [, kind, rest] = key.match(/^(\w+):(.*)$/s); return kind === 'chat' ? `${appName(rest.split(':')[0])} chat` : rest; }
 
-export function face(name, big) {
+/** Which picture stands for each person, by id. Everyone else has their initials, and so does a picture that does not load. */
+let pictures = {};
+const dress = (f) => { const of = pictures[f.dataset.person], had = f.querySelector('img'); if (had?.dataset.of === of) return; had?.remove(); if (!of) return; const i = el('img', { alt: '', decoding: 'async', onerror: () => i.remove() }); i.dataset.of = of; i.src = `/api/face?of=${of}`; f.append(i); };
+export const faceOf = (id) => pictures[id];
+export const loadFaces = async () => { pictures = await api('faces/who'); for (const f of document.querySelectorAll('.face[data-person]')) dress(f); };
+
+export function face(name, big, id) {
   const initials = String(name || '?').replace(/[^\p{L}\p{N}\s+]/gu, '').trim().split(/\s+/).filter(Boolean); let h = 0; for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) % 360;
-  const f = el('span', { className: 'face' + (big ? ' big' : ''), textContent: ([...(initials[0] || '?')][0] + (initials.length > 1 ? [...initials.at(-1)][0] : '')).toUpperCase(), 'aria-hidden': 'true' }); f.style.setProperty('--h', h); return f;
+  const f = el('span', { className: 'face' + (big ? ' big' : ''), textContent: ([...(initials[0] || '?')][0] + (initials.length > 1 ? [...initials.at(-1)][0] : '')).toUpperCase(), 'aria-hidden': 'true' }); f.style.setProperty('--h', h); if (id) { f.dataset.person = id; dress(f); } return f;
 }
 
 export const starred = (p) => p.favourite && el('span', { className: 'star', textContent: ' ★', 'aria-label': 'favourite' });

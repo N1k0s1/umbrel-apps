@@ -51,6 +51,7 @@ iPhone, /ingest/v1/health    ─┘   (as received)                (rebuildable)
 - **Reading by a small model:** `agent/ai.mjs` carries jobs from `src/ai.js`. What it learned is in `life.learned` and `life.about`: treat it as a hint, not a fact.
 - **Groups:** `POST /api/people/group` `{ids, tag or area, on}`. Tags are the owner's groups. Areas are parts of life, guessed in `life.person_stats` until chosen. `POST /api/settings` `{area_names}` says what to call them.
 - **Keep in touch:** `GET /api/touch` gives everyone with a rhythm, who is due, and suggestions. `POST /api/touch/set` `{person, every}` takes 7, 14, 30, 90, 180 or 365 days, `"never"` to stop suggesting someone, or null to clear it. `/snooze` takes `{person, until}`.
+- **Faces:** `src/features/faces.js`. A picture is added by hand, or comes from Umbrel Photos, which groups faces by person. `agent/faces/faces.py` runs on the Umbrel, reads its photo databases without changing them, and gives one small crop of each person. `agent/faces/carry.mjs` fetches that from another machine four times a day, with an SSH key that can run only that script. `agent/faces/install.sh` sets it up. `GET /api/faces` lists them, `POST /api/faces/link` `{group, person}` says who one is: only the owner may decide that, so never match a face by how someone looks. If an umbrelOS update changes the photo databases, the source `umbrel-photos` fails and names the column: fix `NEEDS` and the query in `faces.py`, then copy it to the Umbrel again. Pictures are never reachable over MCP.
 - **Ask about people:** `life.people` has one row per person with when they last talked. `life.person_items` joins people to records by `raw_id`. `life.person_notes` has what the owner wrote about them.
 
 - **A source is failing:** `GET /api/status`, then `GET /api/runs?source=...`. "Sign-in expired" means the owner has to sign in again. Google sign-ins that end after 7 days mean the Google Cloud app is still in "Testing".
@@ -65,7 +66,7 @@ A new part of the app is one file in `src/features/<name>.js`, listed in `src/fe
 
 ## Working on it
 
-Run `npm test` with `TEST_DATABASE_URL` pointing at a Postgres where databases can be created. To release: raise the version in `package.json`, `niko-life-store/umbrel-app.yml` and the image tag in `niko-life-store/docker-compose.yml`, then push to `main`. GitHub Actions tests the package, proves a dump restores, and publishes the image. Then update the app in umbrelOS.
+The tests of `agent/faces` draw their own pictures with ImageMagick, and are skipped without it. Run `npm test` with `TEST_DATABASE_URL` pointing at a Postgres where databases can be created. To release: raise the version in `package.json`, `niko-life-store/umbrel-app.yml` and the image tag in `niko-life-store/docker-compose.yml`, then push to `main`. GitHub Actions tests the package, proves a dump restores, and publishes the image. Then update the app in umbrelOS.
 
 **The repo is public.** No names, addresses, tokens, folder rules or examples taken from real data.
 

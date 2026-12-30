@@ -15,7 +15,7 @@ One private Postgres database that collects your digital life, keeps itself up t
 | New Zealand banks through Akahu, Wise | Photo dates and places, Apple Music | | Bank CSV and OFX files |
 | Jellyfin, Home Assistant arrivals, Personal OS people, Zepp watches | File names, note folders, Claude Code and Codex chats | | School results, Slack text exports |
 
-It only ever reads. It stores no attachments, photos or passwords. Uber receipts are picked out of your email.
+It only ever reads. It stores no attachments, passwords or whole photos: only a small picture of a face for people you choose one for, or that Umbrel Photos has found. Uber receipts are picked out of your email.
 
 ## Setting up
 
