@@ -55,3 +55,8 @@ test('money lent a week ago or more shows, with who and how much', async () => {
   await t.db.q("INSERT INTO mine.debts (person_id, amount, currency, note, day) VALUES ($1, 25, 'NZD', 'Dinner', '2026-12-01')", [ann]);
   assert.deepEqual(await titles(), ['Ann Doe owes you $25.00']);
 });
+
+test('late nights on the phone are said once a week, and one late night is not', async () => {
+  const [r] = await t.db.q("INSERT INTO core.raw (source, account, kind, ext_id, payload, hash) VALUES ('screen-time', 'm', 'usage', 'u', '{}', 'x') RETURNING id"), use = (day, h, mins, app = 'Reels') => t.db.q("INSERT INTO life.app_usage (raw_id, app, at, end_at, seconds, device, method) VALUES ($1, $2, ($3::text || ' ' || $4::text || ':10')::timestamp AT TIME ZONE 'Pacific/Auckland', now(), $5, 'iPhone', 'phone')", [r.id, app, day, String(h).padStart(2, '0'), mins * 60]);
+  await use('2026-12-14', 1, 50); await use('2026-12-13', 22, 200); assert.deepEqual(await titles(), []); for (const d of ['2026-12-10', '2026-12-11', '2026-12-12']) await use(d, 1, 40); const [x] = (await insights.list()).insights; assert.equal(x.title, 'On your phone after midnight 4 nights this week'); assert.equal(x.detail, 'About 43 minutes a night, mostly Reels');
+});
