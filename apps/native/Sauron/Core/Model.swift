@@ -1,13 +1,13 @@
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-  case home, briefing, ask, people, touch, events, reminders, replies, goals, journal, notes, money, trips, saved, report, links, search, settings
+  case home, briefing, ask, people, touch, events, reminders, replies, goals, journal, notes, money, trips, map, year, saved, report, links, search, settings
   var id: Self { self }
-  var name: String { switch self { case .touch: "Keep in touch"; case .replies: "Needs reply"; case .saved: "Saved posts"; case .report: "Monthly report"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
+  var name: String { switch self { case .touch: "Keep in touch"; case .replies: "Needs reply"; case .saved: "Saved posts"; case .report: "Monthly report"; case .year: "Your year"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
   var icon: String {
     switch self {
     case .home: "house"; case .briefing: "sun.horizon"; case .ask: "bubble.left.and.text.bubble.right"; case .people: "person.2"; case .touch: "arrow.trianglehead.2.clockwise"; case .events: "calendar"; case .reminders: "checkmark.circle"; case .replies: "arrowshape.turn.up.left"
-    case .goals: "chart.line.uptrend.xyaxis"; case .journal: "book.closed"; case .notes: "note.text"; case .money: "creditcard"; case .trips: "airplane"; case .saved: "bookmark"; case .report: "doc.text"; case .links: "link"; case .search: "magnifyingglass"; case .settings: "gearshape"
+    case .goals: "chart.line.uptrend.xyaxis"; case .journal: "book.closed"; case .notes: "note.text"; case .money: "creditcard"; case .trips: "airplane"; case .map: "map"; case .year: "sparkles.rectangle.stack"; case .saved: "bookmark"; case .report: "doc.text"; case .links: "link"; case .search: "magnifyingglass"; case .settings: "gearshape"
     }
   }
 }

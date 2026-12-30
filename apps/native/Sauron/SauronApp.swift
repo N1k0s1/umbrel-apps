@@ -206,7 +206,7 @@ struct PageView: View {
   var body: some View {
     switch page {
     case .home: HomeView(); case .briefing: BriefingView(); case .ask: AskView(); case .people: PeopleView(); case .touch: TouchView(); case .events: EventsView(); case .reminders: RemindersView(); case .replies: RepliesView()
-    case .goals: GoalsView(); case .journal: JournalView(day: nil); case .notes: NotesView(); case .money: MoneyView(); case .trips: TripsView(); case .saved: SavedView(); case .report: ReportView(); case .links: LinksView(); case .search: SearchView(); case .settings: SettingsView()
+    case .goals: GoalsView(); case .journal: JournalView(day: nil); case .notes: NotesView(); case .money: MoneyView(); case .trips: TripsView(); case .map: MapView(); case .year: YearView(); case .saved: SavedView(); case .report: ReportView(); case .links: LinksView(); case .search: SearchView(); case .settings: SettingsView()
     }
   }
 }

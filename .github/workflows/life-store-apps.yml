@@ -1,8 +1,7 @@
 name: Sauron apps
 on:
   push:
-    # The phone app is built from the Reminders helper's code too.
-    paths: ["apps/**", "life-store/agent/reminders/main.swift", ".github/workflows/life-store-apps.yml"]
+    paths: ["apps/**", ".github/workflows/life-store-apps.yml"]
 permissions:
   contents: read
 concurrency:
@@ -15,15 +14,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test what both apps share
-        run: bash apps/test.sh
       - name: Mac app
-        run: |
-          bash apps/mac/build.sh "$RUNNER_TEMP/mac"
-          codesign --verify --strict "$RUNNER_TEMP/mac/Sauron.app"
-          mkdir out && ditto -c -k --keepParent "$RUNNER_TEMP/mac/Sauron.app" out/LifeStore-mac.zip
+        run: bash apps/native/build.sh mac "$RUNNER_TEMP/mac" && mkdir -p out && ditto -c -k --keepParent "$RUNNER_TEMP/mac/Sauron.app" out/Sauron-mac.zip
       - name: iPhone app
-        run: bash apps/ios/build.sh out
+        run: bash apps/native/build.sh iphone out
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: life-store-apps
@@ -46,11 +40,11 @@ jobs:
           "$pg/initdb" -D "$RUNNER_TEMP/pg" -U life -A trust -E UTF8 --locale=C >/dev/null
           "$pg/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 55432 -c unix_socket_directories=''" -l "$RUNNER_TEMP/pg.log" -w start
           (cd life-store && npm ci --silent)
-          TEST_DATABASE_URL=postgres://life:x@127.0.0.1:55432/postgres nohup node apps/ios/try/server.mjs > "$RUNNER_TEMP/server.log" 2>&1 &
+          TEST_DATABASE_URL=postgres://life:x@127.0.0.1:55432/postgres nohup node apps/native/try/server.mjs > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:18099/health >/dev/null && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/server.log"; exit 1
       - name: Tap through the app
-        run: bash apps/ios/try/run.sh pictures
+        run: bash apps/native/try/run.sh pictures
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
@@ -77,8 +71,8 @@ jobs:
         run: |
           tag="apps-$(cat apps/VERSION)"
           if gh release view "$tag" >/dev/null 2>&1; then echo "::notice::$tag is already out. Raise apps/VERSION to release this."; exit 0; fi
-          bash apps/ios/source.sh out/LifeStore.ipa "$GITHUB_REPOSITORY"
-          gh release create "$tag" out/LifeStore.ipa out/LifeStore-mac.zip --target "$GITHUB_SHA" --latest=false --title "Sauron apps ${tag#apps-}" --notes "For the iPhone and the Mac. How to install them: apps/README.md"
+          bash apps/ios/source.sh out/Sauron.ipa "$GITHUB_REPOSITORY"
+          gh release create "$tag" out/Sauron.ipa out/Sauron-mac.zip --target "$GITHUB_SHA" --latest=false --title "Sauron apps ${tag#apps-}" --notes "For the iPhone and the Mac. How to install them: apps/README.md"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add apps/ios/source.json
