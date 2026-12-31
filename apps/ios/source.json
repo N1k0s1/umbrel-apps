@@ -1,33 +1,33 @@
 {
-  "name": "Life Store",
+  "name": "Sauron",
   "identifier": "store.life.source",
-  "iconURL": "https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/apps/ios/LifeStore/Assets.xcassets/AppIcon.appiconset/icon.png",
+  "iconURL": "https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/apps/native/Sauron/Assets.xcassets/AppIcon.appiconset/icon.png",
   "apps": [
     {
-      "name": "Life Store",
+      "name": "Sauron",
       "bundleIdentifier": "store.life.phone",
-      "developerName": "Life Store",
-      "subtitle": "Your own Life Store, on your phone.",
-      "localizedDescription": "Shows the pages of a Life Store you run yourself. It asks for the address the first time.",
-      "iconURL": "https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/apps/ios/LifeStore/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "developerName": "Sauron",
+      "subtitle": "Your own life, on your phone.",
+      "localizedDescription": "Sauron on your phone: your day, people, messages, reminders, journal, money and more, from the server you run yourself. It asks for the address the first time.",
+      "iconURL": "https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/apps/native/Sauron/Assets.xcassets/AppIcon.appiconset/icon.png",
       "tintColor": "#170d1c",
       "category": "utilities",
       "versions": [
         {
-          "version": "1.0.0",
-          "buildVersion": "1.0.0",
-          "date": "2026-12-29T19:37:33Z",
-          "downloadURL": "https://github.com/N1k0s1/umbrel-apps/releases/download/apps-1.0.0/LifeStore.ipa",
-          "size": 141101,
-          "minOSVersion": "17.0"
+          "version": "2.0.0",
+          "buildVersion": "2.0.0",
+          "date": "2026-12-31T06:17:45Z",
+          "downloadURL": "https://github.com/N1k0s1/umbrel-apps/releases/download/apps-2.0.0/Sauron.ipa",
+          "size": 1697476,
+          "minOSVersion": "18.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
-          "NSCameraUsageDescription": "Takes pictures of receipts to add to Life Store.",
-          "NSMicrophoneUsageDescription": "Records sound if you add a video to Life Store.",
-          "NSLocalNetworkUsageDescription": "Connects to your Life Store at home."
+          "NSCameraUsageDescription": "Takes a picture of someone to add to Sauron.",
+          "NSFaceIDUsageDescription": "Keeps Sauron locked until it is you.",
+          "NSLocalNetworkUsageDescription": "Connects to Sauron at home."
         }
       }
     }
