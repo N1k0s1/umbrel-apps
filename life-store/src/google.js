@@ -35,7 +35,7 @@ export function makeGoogle({ db, enc, dec }) {
     const s = dec(r.secrets), state = crypto.randomUUID(), email = await whose(using(r, s)).catch(() => s.email || null);
     for (const [k, v] of waiting) if (v.until < Date.now()) waiting.delete(k);
     waiting.set(state, { id: r.id, email, until: Date.now() + 20 * 60_000 });
-    const url = new URL(google.authUrl(s, state, ['gmail'])), scopes = [MORE.gmail, SCOPES.calendar, MORE.calendar, ...(r.sources.includes('drive') ? [SCOPES.drive] : [])];
+    const url = new URL(google.authUrl(s, state, ['gmail'])), scopes = [MORE.gmail, SCOPES.calendar, MORE.calendar, ...(r.sources.some((s) => s === 'drive' || s === 'instagram') ? [SCOPES.drive] : [])];
     url.searchParams.set('scope', scopes.join(' ')); if (email) url.searchParams.set('login_hint', email);
     return { state, url: url.href, redirect: google.redirect, email };
   }

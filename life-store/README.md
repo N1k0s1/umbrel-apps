@@ -9,13 +9,13 @@ One private Postgres database that collects your digital life, keeps itself up t
 | From the cloud | From your Mac | From your iPhone | One-off imports |
 |---|---|---|---|
 | Gmail, Google Calendar, Google Drive | Browsing (Chromium browsers and Safari) | Apple Health, through Health Auto Export | Apple Health and Apple Music history |
-| Any IMAP mailbox, any ICS calendar | App use | | LinkedIn, Instagram, Facebook |
+| Any IMAP mailbox, any ICS calendar, Instagram through a daily export to Google Drive | App use | | LinkedIn, Facebook |
 | GitHub, coding time | iMessage, WhatsApp, call log | | Discord, Telegram, ChatGPT |
 | Slack, Discord servers, Teams, Granola, Notion | Apple Notes, Reminders, Contacts, Books and highlights, Podcasts, Voice Memos | | Google Takeout: searches, activity, Gemini, YouTube |
 | New Zealand banks through Akahu, Wise | Photo dates and places, Apple Music | | Bank CSV and OFX files |
 | Jellyfin, Home Assistant arrivals, Personal OS people, Zepp watches | File names, note folders, Claude Code and Codex chats | | School results, Slack text exports |
 
-It only ever reads. It stores no attachments, passwords or whole photos: only a small picture of a face for people you choose one for, or that Umbrel Photos has found. Uber receipts are picked out of your email.
+Collecting only ever reads. The inbox and the calendar can also change things at Google, once you allow it for an account, and only while you are signed in yourself. It stores no attachments, passwords or whole photos: only a small picture of a face for people you choose one for, or that Umbrel Photos has found. Uber receipts are picked out of your email.
 
 ## Setting up
 

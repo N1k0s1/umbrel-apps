@@ -204,7 +204,7 @@ export function makePeople(db, edits) {
   }
 
   /** The whole email conversation that one email belongs to, oldest first. */
-  const thread = (ref) => db.q(`SELECT i.raw_id AS ref, i.at, i.title, i.body, i.url, i.meta->>'from' AS "from", i.meta->>'to' AS "to", (i.meta->>'sent')::boolean AS mine, i.meta->'attachments' AS attachments
+  const thread = (ref) => db.q(`SELECT i.raw_id AS ref, i.account, i.at, i.title, i.body, i.url, i.meta->>'from' AS "from", i.meta->>'to' AS "to", (i.meta->>'sent')::boolean AS mine, i.meta->'attachments' AS attachments
     FROM life.items me JOIN life.items i ON i.kind = 'email' AND i.source = me.source AND i.account = me.account AND i.meta->>'thread' = me.meta->>'thread' WHERE me.raw_id = $1 AND me.kind = 'email' ORDER BY i.at LIMIT 200`, [ref])
     .then((rows) => { if (!rows.length) throw bad('That email is no longer there.', 404); return rows; });
 

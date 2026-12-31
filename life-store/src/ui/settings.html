@@ -114,8 +114,9 @@ function drawConnect() {
   $('connect').replaceChildren(
     c.help ? el('p', { className: 'soft', textContent: c.help }) : '',
     ...c.fields.map((f) => input(f, 'secret')),
+    c.borrows ? el('label', {}, 'Account it goes to', el('select', { name: 'x.login', required: true }, ...status.connections.filter((x) => x.source === c.needs).map((x) => el('option', { value: x.label, textContent: x.label })))) : '',
     type === 'p' && c.gives.length > 1 ? el('div', { style: 'margin-bottom:12px' }, ...opts.map((o) => el('label', { className: 'check' }, el('input', { type: 'checkbox', className: 'svc', value: o.id, checked: true }), o.name))) : '',
-    el('label', {}, 'Name for this account', el('input', { name: 'x.label', value: type === 'p' ? '' : c.name, required: true })),
+    el('label', {}, 'Name for this account', el('input', { name: 'x.label', value: type === 'p' ? '' : c.borrows ? 'Instagram' : c.name, required: true })),
     el('label', {}, 'Part of life', el('input', { name: 'x.area', value: 'personal' })),
     ...opts.flatMap((o) => (o.options || []).map((f) => input({ ...f, label: `${f.label} (optional)` }, `cfg-${o.id}`))),
     el('button', { className: 'main', textContent: type === 'p' ? 'Continue' : 'Connect' }), el('div', { id: 'finish' }));
