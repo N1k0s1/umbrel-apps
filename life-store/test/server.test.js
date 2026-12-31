@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import zlib from 'node:zlib';
 import { createApp } from '../src/server.js';
 import { FEATURES } from '../src/features/index.js';
+import { encrypt } from '../src/crypto.js';
 import { AuthError } from '../src/http.js';
 import { setup } from './helper.js';
 
@@ -12,6 +13,7 @@ const calls = { good: 0 };
 const connectors = {
   good: { id: 'good', name: 'Good', every: 60, fields: [{ key: 'token', label: 'Token', secret: true }], async sync(ctx) { calls.good++; calls.secret = ctx.secrets.token; await ctx.saveSecrets({ extra: 'kept' }); await ctx.put([{ kind: 'note', id: 1, payload: { title: 'Hello from good', text: 'body' } }]); await ctx.saveState({ n: (ctx.state.n || 0) + 1 }); } },
   broken: { id: 'broken', name: 'Broken', every: 60, fields: [], async sync() { throw new AuthError('Sign-in expired or refused.'); } },
+  lent: { id: 'lent', name: 'Lent', borrows: 'google', needs: 'drive', every: 60, fields: [], async sync(ctx) { calls.lent = ctx.secrets.refresh_token; } },
 };
 before(async () => { t = await setup(); app = await createApp(t.config, { db: t.db, connectors }); base = `http://127.0.0.1:${await app.listen()}`; });
 after(async () => { await app.close(); await t.done(); });
@@ -113,6 +115,13 @@ test('heart rate copies that differ only in the last decimals are one reading, a
 test('bad records are refused with a reason', async () => {
   const r = await post('/ingest/v1/records', { records: [{ source: 'x' }] }, { authorization: `Bearer ${tokens.ingest}` });
   assert.equal(r.status, 400); assert.match((await r.json()).error, /needs source/);
+});
+
+test('a source that borrows a sign-in uses the one the owner chose, and only one that covers it', async () => {
+  const [l] = await t.db.q("INSERT INTO core.logins (provider, label, secrets) VALUES ('google', 'Mine', $1) RETURNING id", [encrypt(t.config.encryptionKey, { refresh_token: 'borrowed' })]), connect = (login) => post('/api/connections', { source: 'lent', label: 'x', login }, { cookie });
+  const no = await connect('Mine'); assert.equal(no.status, 400); assert.match((await no.json()).error, /Google Drive connected/);
+  await t.db.q("INSERT INTO core.connections (source, label, area, login_id, enabled) VALUES ('drive', 'Mine', 'personal', $1, false)", [l.id]); assert.equal((await connect('Theirs')).status, 400);
+  const { id } = await (await connect('Mine')).json(); await app.scheduler.run(id); assert.equal(calls.lent, 'borrowed');
 });
 
 test('removing a connection can keep or delete its data', async () => {

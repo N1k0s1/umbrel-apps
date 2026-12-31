@@ -232,3 +232,32 @@ test('coding time says when nothing has been recorded for days', async () => {
   routes = days([iso(1)]); r = await run('coding', { secrets: { key: 'k' }, state: r.state }); assert.deepEqual(r.notices, []);
   routes = days([]); assert.deepEqual((await run('coding', { secrets: { key: 'k' } })).notices, []);
 });
+
+test('Instagram: reads the export Meta leaves in Google Drive, only from its own folder, and only what is new', async () => {
+  const at = (s) => Date.parse(s) / 1000, bent = Buffer.from('Zoë 🎉').toString('latin1'), label = (l, value) => ({ label: l, value });
+  const files = {
+    chat: ['message_1.json', 'inbox1', { participants: [{ name: 'Alex Roe' }, { name: bent }], title: bent, thread_path: 'inbox/zoe_1', messages: [
+      { sender_name: 'Alex Roe', timestamp_ms: at('2027-01-02T03:00:00Z') * 1000, content: 'on my way' },
+      { sender_name: bent, timestamp_ms: at('2027-01-02T02:00:00Z') * 1000, content: `${bent} sent an attachment.`, share: { link: 'https://www.instagram.com/reel/x/', share_text: 'Ten knots' } },
+      { sender_name: bent, timestamp_ms: at('2027-01-02T01:00:00Z') * 1000, photos: [{ uri: 'a.jpg' }] },
+      { sender_name: bent, timestamp_ms: at('2026-12-20T01:00:00Z') * 1000, content: 'already here' }] }],
+    likes: ['liked_posts.json', 'act', [{ timestamp: at('2027-01-02T04:00:00Z'), label_values: [label('URL', 'https://www.instagram.com/p/abc/'), label('Caption', 'Good and tasty'), { title: 'Owner', dict: [{ dict: [label('Name', 'Cafe'), label('Username', 'cafe.nz')] }] }] }]],
+    saved: ['saved_posts.json', 'act', { saved_saved_media: [{ title: 'boat.shop', string_map_data: { 'Saved on': { href: 'https://www.instagram.com/reel/s/', timestamp: at('2027-01-02T05:00:00Z') } } }] }],
+    said: ['post_comments_1.json', 'act', [{ string_map_data: { Comment: { value: 'nice one' }, 'Media Owner': { value: 'cafe.nz' }, Time: { timestamp: at('2027-01-02T06:00:00Z') } } }]],
+    fans: ['followers_1.json', 'act', [{ string_list_data: [{ value: 'a.b', timestamp: at('2027-01-02T07:00:00Z') }] }]],
+    follows: ['following.json', 'act', { relationships_following: [{ title: 'a.b', string_list_data: [{ href: 'https://www.instagram.com/_u/a.b', timestamp: at('2027-01-02T08:00:00Z') }] }] }],
+    other: ['message_1.json', 'club', { title: 'Not mine', thread_path: 'inbox/no_1', messages: [{ sender_name: 'Someone', timestamp_ms: at('2027-01-02T03:00:00Z') * 1000, content: 'private to them' }] }],
+    ads: ['ads_viewed.json', 'act', []], broken: ['reposts.json', 'act', 'not json'],
+  }, parents = { inbox1: ['zoe', 'act'], act: ['your_instagram_activity', 'mine'], mine: ['instagram-alex.roe-2027-01-02-Ab', 'meta'], club: ['instagram-the.club-2027-01-02-Cd', 'meta'], meta: ['meta-2027-Jan-02'] };
+  let asked; routes = [token,
+    [/\/files\/[^?]+\?alt=media/, (u) => { const f = files[u.pathname.split('/').pop()]; return new Response(typeof f[2] === 'string' ? f[2] : JSON.stringify(f[2])); }],
+    [/\/files\/[^?]+\?fields=/, (u) => { const [name, parent] = parents[u.pathname.split('/').pop()]; return { name, ...(parent && { parents: [parent] }) }; }],
+    [/\/files\?/, (u) => { asked = u.searchParams.get('q'); return { files: Object.entries(files).map(([id, [name, parent]]) => ({ id, name, parents: [parent], size: '900', modifiedTime: '2027-01-03T00:00:00.000Z' })) }; }]];
+  const config = { me: 'alex roe', folder: 'instagram-alex.roe', after: '2026-12-27T12:19:00Z' }, r = await run('instagram', { secrets: { ...google }, config }), of = (kind) => r.records.filter((x) => x.kind === kind).map((x) => x.payload).sort((a, b) => a.at.localeCompare(b.at));
+  assert.deepEqual(of('message').map((p) => [p.chat, p.chat_id, p.from, p.mine, p.text, p.attachment]), [['Zoë 🎉', 'inbox/zoe_1', 'Zoë 🎉', false, undefined, 'photo'], ['Zoë 🎉', 'inbox/zoe_1', 'Zoë 🎉', false, 'https://www.instagram.com/reel/x/\nTen knots', undefined], ['Zoë 🎉', 'inbox/zoe_1', 'Alex Roe', true, 'on my way', undefined]]);
+  assert.deepEqual(of('activity').map((p) => [p.title, p.url, p.detail]), [['Liked a post by Cafe @cafe.nz', 'https://www.instagram.com/p/abc/', 'Good and tasty'], ['Saved a post by @boat.shop', 'https://www.instagram.com/reel/s/', undefined], ["Commented on @cafe.nz's post: nice one", undefined, 'nice one']]);
+  assert.deepEqual(of('connection').map((p) => [p.name, p.note, p.at]), [['a.b', 'Instagram: follow each other', '2027-01-02T07:00:00.000Z']]);
+  assert.match(asked, /modifiedTime > '2026-12-27T12:19:00\.000Z'/); assert.equal(log.some((l) => l.includes('/files/ads')), false, 'only the files it wants are opened'); assert.equal(log.some((l) => l.includes('/files/other?alt')), false, 'another account is never opened');
+  assert.deepEqual(rows('instagram', r.records.find((x) => x.payload.text === 'on my way')).filter(([table]) => table === 'items').map(([, i]) => i.title), ['Zoë 🎉']);
+  const again = await run('instagram', { secrets: { ...google }, config, state: r.state }); assert.deepEqual(again.records.map((x) => x.id).sort(), r.records.filter((x) => x.kind !== 'connection').map((x) => x.id).sort(), 'the same things keep the same ids'); assert.notEqual(r.state.since, undefined);
+});

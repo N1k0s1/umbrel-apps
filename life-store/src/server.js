@@ -164,7 +164,7 @@ export async function createApp(config, deps = {}) {
       totals: (await db.q("SELECT (SELECT count(*) FROM core.raw) AS records, pg_database_size(current_database()) AS bytes"))[0],
     }),
     'GET /api/catalog': async () => ({
-      connectors: Object.values(connectors).map(({ id, name, help, fields, options, group, every }) => ({ id, name, help, fields, options, group, every })),
+      connectors: Object.values(connectors).map(({ id, name, help, fields, options, group, every, borrows, needs }) => ({ id, name, help, fields, options, group, every, borrows, needs })),
       providers: Object.values(PROVIDERS).map(({ id, name, help, fields, gives, device, redirect }) => ({ id, name, help, fields, gives, device: !!device, redirect })),
     }),
     'GET /api/runs': async (_, url) => db.q('SELECT source, account, started_at, finished_at, ok, received, changed, detail FROM core.runs WHERE ($1::text IS NULL OR source = $1) ORDER BY id DESC LIMIT 100', [url.searchParams.get('source')]),
@@ -172,8 +172,9 @@ export async function createApp(config, deps = {}) {
     'GET /api/day': async (_, url) => queries.day(url.searchParams.get('date')),
     'POST /api/connections': async (b) => {
       const c = connectors[b.source];
-      if (!c || c.group) throw bad('Unknown source.');
-      return { id: await addConnection({ source: c.id, label: String(b.label || c.name).trim(), area: b.area, config: b.config, secrets: pick(c.fields, b.secrets) }) };
+      if (!c || c.group) throw bad('Unknown source.'); let loginId;
+      if (c.borrows) { [{ id: loginId } = {}] = await db.q('SELECT l.id FROM core.logins l JOIN core.connections n ON n.login_id = l.id AND n.source = $3 WHERE l.provider = $1 AND l.label = $2', [c.borrows, String(b.login || ''), c.needs]); if (!loginId) throw bad('Choose which Google account it goes to. That account needs Google Drive connected here first.'); }
+      return { id: await addConnection({ source: c.id, label: String(b.label || c.name).trim(), area: b.area, config: b.config, secrets: c.borrows ? null : pick(c.fields, b.secrets), loginId }) };
     },
     'POST /api/connections/update': async (b) => {
       const r = await db.q('UPDATE core.connections SET enabled = coalesce($2, enabled), area = coalesce($3, area), config = coalesce($4, config), state = CASE WHEN $5 THEN \'{}\' ELSE state END WHERE id = $1 RETURNING id', [b.id, b.enabled ?? null, b.area ?? null, b.config ? JSON.stringify(b.config) : null, !!b.start_over]);
