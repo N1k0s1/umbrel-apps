@@ -1,18 +1,18 @@
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-  case home, briefing, ask, people, touch, events, reminders, replies, goals, journal, notes, money, trips, map, year, saved, report, links, search, settings
+  case home, briefing, ask, inbox, calendar, people, touch, events, reminders, replies, goals, journal, notes, money, trips, map, year, saved, report, links, search, settings
   var id: Self { self }
   var name: String { switch self { case .touch: "Keep in touch"; case .replies: "Needs reply"; case .saved: "Saved posts"; case .report: "Monthly report"; case .year: "Your year"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
   var icon: String {
     switch self {
-    case .home: "house"; case .briefing: "sun.horizon"; case .ask: "bubble.left.and.text.bubble.right"; case .people: "person.2"; case .touch: "arrow.trianglehead.2.clockwise"; case .events: "calendar"; case .reminders: "checkmark.circle"; case .replies: "arrowshape.turn.up.left"
+    case .home: "house"; case .briefing: "sun.horizon"; case .ask: "bubble.left.and.text.bubble.right"; case .people: "person.2"; case .touch: "arrow.trianglehead.2.clockwise"; case .inbox: "tray"; case .calendar: "calendar"; case .events: "calendar.day.timeline.left"; case .reminders: "checkmark.circle"; case .replies: "arrowshape.turn.up.left"
     case .goals: "chart.line.uptrend.xyaxis"; case .journal: "book.closed"; case .notes: "note.text"; case .money: "creditcard"; case .trips: "airplane"; case .map: "map"; case .year: "sparkles.rectangle.stack"; case .saved: "bookmark"; case .report: "doc.text"; case .links: "link"; case .search: "magnifyingglass"; case .settings: "gearshape"
     }
   }
 }
-enum Route: Hashable { case page(Page), person(Int), event(Int), days(String), note(Int), chat(Int, String), email(Int), journal(String), trip(String), apple(Int) }
-struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var undo: Int?; var bad = false }
+enum Route: Hashable { case page(Page), person(Int), event(Int), days(String), note(Int), chat(Int, String), email(Int), journal(String), trip(String), apple(Int), mail(J) }
+struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var undo: Int?; var bad = false; var sending: String? }
 
 /// Everything the pages share.
 @MainActor @Observable final class Sauron {
@@ -26,6 +26,12 @@ struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var u
   var finding = false
   var outline = false
   var question: String?
+  /// What is open over the page: an email being written, an event being planned, an account to be allowed.
+  var drafting: Draft?
+  var planning: Plan?
+  var allowing: Named?
+  var senders: [J] = []
+  @ObservationIgnored var unsent: (id: String, draft: Draft)?
   /// Goes up with every change, so whatever is on screen asks again.
   var turn = 0
   /// The last answer for each page, so going back shows something at once.

@@ -13,6 +13,7 @@ xcrun simctl uninstall "$phone" store.life.phone || true; xcrun simctl install "
 code=0; rm -rf "$work/taps.xcresult" "$work/pictures"
 xcodebuild test-without-building "${taps[@]}" -resultBundlePath "$work/taps.xcresult" > "$work/taps.log" 2>&1 || code=1
 grep -E "Taps.swift:[0-9]+: error|Test Case|\*\* TEST|error:" "$work/taps.log" || true
+[ -z "${GITHUB_ACTIONS:-}" ] || grep -E "Taps.swift:[0-9]+: error" "$work/taps.log" | sed 's/^/::error::/' | head -5 || true
 xcrun xcresulttool export attachments --path "$work/taps.xcresult" --output-path "$work/pictures" >/dev/null
 /usr/bin/python3 - "$work/pictures" "$out" <<'PY'
 import json, re, shutil, sys

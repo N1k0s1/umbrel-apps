@@ -89,6 +89,9 @@ struct Root: View {
     .preferredColorScheme(paint.dark ? .dark : .light)
     #endif
     .sheet(isPresented: Bindable(app).finding) { QuickFind().environment(\.paint, paint).environment(app) }
+    .sheet(item: Bindable(app).drafting) { Compose(d: $0).environment(\.paint, paint).environment(app) }
+    .sheet(item: Bindable(app).planning) { PlanForm(plan: $0).environment(\.paint, paint).environment(app) }
+    .sheet(item: Bindable(app).allowing) { Allow(name: $0.id).environment(\.paint, paint).environment(app) }
     .onOpenURL { u in app.open(address: u.absoluteString) }
     .task {
       // For trying the app out against a server of made-up people.
@@ -116,9 +119,9 @@ struct Toasts: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
   var body: some View {
     if let t = app.toast {
-      HStack(spacing: 14) { Text(t.text).font(.system(size: 15, weight: .medium)).fixedSize(horizontal: false, vertical: true); if let id = t.undo { Button("Undo") { app.toast = nil; app.undo(id) }.buttonStyle(.quiet).fontWeight(.bold).underline() } }
+      HStack(spacing: 14) { Text(t.text).font(.system(size: 15, weight: .medium)).fixedSize(horizontal: false, vertical: true); if let id = t.undo { Button("Undo") { app.toast = nil; app.undo(id) }.buttonStyle(.quiet).fontWeight(.bold).underline() }; if let s = t.sending { Button("Undo") { app.toast = nil; app.takeBack(s) }.buttonStyle(.quiet).fontWeight(.bold).underline() } }
         .foregroundStyle(p.dark ? Color(0x1a0f20) : .white).padding(.horizontal, 20).padding(.vertical, 13).background(RoundedRectangle(cornerRadius: 22).fill(p.ink)).shadow(radius: 14, y: 6).padding(.horizontal, 20).padding(.bottom, wide ? 26 : 74)
-        .transition(.move(edge: .bottom).combined(with: .opacity)).task(id: t.id) { try? await Task.sleep(for: .seconds(t.undo == nil ? 4 : 7)); if !Task.isCancelled { withAnimation { app.toast = nil } } }
+        .transition(.move(edge: .bottom).combined(with: .opacity)).task(id: t.id) { try? await Task.sleep(for: .seconds(t.sending != nil ? 9.5 : t.undo == nil ? 4 : 7)); if !Task.isCancelled { withAnimation { app.toast = nil } } }
     }
   }
 }
@@ -205,7 +208,7 @@ struct PageView: View {
   let page: Page
   var body: some View {
     switch page {
-    case .home: HomeView(); case .briefing: BriefingView(); case .ask: AskView(); case .people: PeopleView(); case .touch: TouchView(); case .events: EventsView(); case .reminders: RemindersView(); case .replies: RepliesView()
+    case .home: HomeView(); case .briefing: BriefingView(); case .ask: AskView(); case .inbox: InboxView(); case .calendar: CalendarView(); case .people: PeopleView(); case .touch: TouchView(); case .events: EventsView(); case .reminders: RemindersView(); case .replies: RepliesView()
     case .goals: GoalsView(); case .journal: JournalView(day: nil); case .notes: NotesView(); case .money: MoneyView(); case .trips: TripsView(); case .map: MapView(); case .year: YearView(); case .saved: SavedView(); case .report: ReportView(); case .links: LinksView(); case .search: SearchView(); case .settings: SettingsView()
     }
   }
@@ -215,7 +218,7 @@ struct RouteView: View {
   var body: some View {
     switch route {
     case .page(let p): PageView(page: p); case .person(let id): PersonView(id: id); case .event(let r): EventView(ref: r); case .days(let w): DaysView(what: w); case .note(let id): NoteView(id: id)
-    case .chat(let r, let n): ChatView(ref: r, name: n); case .email(let r): EmailView(ref: r); case .journal(let d): JournalView(day: d); case .trip(let t): TripView(id: t); case .apple(let r): AppleNoteView(ref: r)
+    case .chat(let r, let n): ChatView(ref: r, name: n); case .email(let r): EmailView(ref: r); case .journal(let d): JournalView(day: d); case .trip(let t): TripView(id: t); case .apple(let r): AppleNoteView(ref: r); case .mail(let t): MailView(t: t)
     }
   }
 }

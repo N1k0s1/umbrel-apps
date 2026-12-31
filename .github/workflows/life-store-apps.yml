@@ -39,6 +39,7 @@ jobs:
           pg="$(brew --prefix postgresql@17)/bin"
           "$pg/initdb" -D "$RUNNER_TEMP/pg" -U life -A trust -E UTF8 --locale=C >/dev/null
           "$pg/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 55432 -c unix_socket_directories=''" -l "$RUNNER_TEMP/pg.log" -w start
+          command -v magick >/dev/null || brew install -q imagemagick # draws the made-up faces and photos
           (cd life-store && npm ci --silent)
           TEST_DATABASE_URL=postgres://life:x@127.0.0.1:55432/postgres nohup node apps/native/try/server.mjs > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:18099/health >/dev/null && exit 0; sleep 1; done

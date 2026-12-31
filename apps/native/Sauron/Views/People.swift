@@ -164,7 +164,11 @@ struct EmailView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; let ref: Int
   var body: some View {
     ScrollView { Load(path: "thread", query: ["ref": String(ref)]) { t in VStack(alignment: .leading, spacing: 14) {
-      Text(t.list.first?.title.str ?? "Email").font(.system(size: 26, weight: .bold)); if let u = t.list.last?.url.text.flatMap(URL.init) { Link(destination: u) { Label("Reply in Gmail", systemImage: "arrowshape.turn.up.left") }.buttonStyle(.main) }
+      Text(t.list.first?.title.str ?? "Email").font(.system(size: 26, weight: .bold)); HStack {
+        // An older Sauron does not say which account it is in, and then Gmail is the place to answer.
+        if let a = t.list.first?.account.text, let m = t.list.last(where: { !$0.mine.on }) ?? t.list.last { Button("Reply", systemImage: "arrowshape.turn.up.left") { let s = m.title.str; app.write(Draft(account: a, to: m.mine.on ? m.to.str : m["from"].str, subject: s.lowercased().hasPrefix("re:") ? s : "Re: \(s)", body: quoted(m), answers: t.list.last?.ref.int)) }.buttonStyle(.main) }
+        if let u = t.list.last?.url.text.flatMap(URL.init) { Link(t.list.first?.account.exists == true ? "Open in Gmail" : "Reply in Gmail", destination: u).buttonStyle(.pill) }
+      }
       ForEach(t.list, id: \.ref) { m in VStack(alignment: .leading, spacing: 8) { HStack { Text(m.mine.on ? "You" : m["from"].str).fontWeight(.semibold).lineLimit(1); Spacer(); Text("\(Day.short(Day.write(m.at.date ?? .now))), \(Day.time(m.at.date))").soft() }; Text(m.body.str).font(.system(size: 15)).textSelection(.enabled); ForEach(m.attachments.list, id: \.self) { Label($0.name.text ?? $0.str, systemImage: "paperclip").soft() } }.padding(18).frame(maxWidth: .infinity, alignment: .leading).panel() }
     } }.padding(16).frame(maxWidth: 820).frame(maxWidth: .infinity) }
   }
@@ -277,6 +281,7 @@ struct EventView: View {
   var body: some View {
     ScrollView { Load(path: "event", query: ["ref": String(ref)]) { e in VStack(alignment: .leading, spacing: 14) {
       VStack(alignment: .leading, spacing: 6) { Text(e.title.text ?? "No title").font(.system(size: 28, weight: .bold)); Text("\(Day.long(Day.write(e.at.date ?? .now)))\(e.all_day.on ? "" : ", \(Day.time(e.at.date))\(e.end_at.date.map { " to " + Day.time($0) } ?? "")")").soft(15); if let u = e.url.text.flatMap(URL.init) { Link("Open in \(e.source.str == "calendar" ? "Calendar" : appName(e.source.str))", destination: u).buttonStyle(.pill).padding(.top, 6) } }
+      if e.source.str == "calendar" { EventDoing(ref: ref) }
       if !e.people.list.isEmpty { Card("person.2", "Who is there") { Brief(ref: ref, people: e.people.list) } }
       if let b = e.body.text { Card("text.alignleft", "Notes") { Text(b).textSelection(.enabled) } }
     } }.padding(16).frame(maxWidth: 760).frame(maxWidth: .infinity) }
