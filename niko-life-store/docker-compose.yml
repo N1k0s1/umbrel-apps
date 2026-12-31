@@ -9,7 +9,7 @@ services:
       PROXY_AUTH_WHITELIST: "/mcp,/ingest/*,/api/*"
 
   app:
-    image: ghcr.io/n1k0s1/life-store:1.12.1
+    image: ghcr.io/n1k0s1/life-store:1.13.0
     restart: on-failure
     stop_grace_period: 30s
     user: "1000:1000"

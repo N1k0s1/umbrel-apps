@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.12.1"
+version: "1.13.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Heart rate from the phone is kept once a minute, even when its copies differ in the last decimals, and copies stored by older versions can be cleared.
+  The morning briefing is now written out to read, one for each part of life and one for everything. Press Edit to say what each should cover, in your own words. The whole day and the personal one also have the weather, birthdays and yesterday in numbers.
 dependencies: []
 path: ""
 defaultUsername: ""
