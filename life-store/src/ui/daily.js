@@ -16,7 +16,7 @@ async function promptDialog(area, again) {
 /** Looks again until the words have changed, for as long as the page is open. */
 function watch(area, was, again, tries = 40) { const here = location.pathname + location.search; setTimeout(async () => { if (location.pathname + location.search !== here || !tries) return; const w = (await api(`briefing${area ? `?for=${encodeURIComponent(area)}` : ''}`).catch(() => null))?.written; if (w && w.at !== was && !w.writing) again(); else watch(area, was, again, tries - 1); }, 8000); }
 function writtenCard(n, b, area, again) {
-  const w = b.written, body = w.body && markdown(el('div', { className: 'words' }), w.body), late = w.writing && Date.now() - new Date(w.asked) > 6 * 60_000;
+  const w = b.written, body = w.body && markdown(el('div', { className: 'told' }), w.body), late = w.writing && Date.now() - new Date(w.asked) > 6 * 60_000;
   const write = el('button', { type: 'button', className: 'plain', textContent: w.body ? 'Write it again' : 'Write it now', disabled: w.writing && !late, onclick: guard(async () => { await api('briefing/write', { for: area }); await again(); }) });
   if (w.writing && !late) watch(area, w.at, again);
   return card(n, 'wide', 'spark', 'Your briefing', el('button', { type: 'button', className: 'end plain', textContent: 'Edit', 'aria-label': 'Edit what goes in this briefing', onclick: guard(() => promptDialog(area, again)) }), body || el('p', { className: 'soft', textContent: w.writing ? 'It is being written. This takes a minute or two.' : 'It is written early each morning. You can also have it now.' }),
@@ -24,7 +24,7 @@ function writtenCard(n, b, area, again) {
 }
 function weatherCard(n, w) {
   const t = w.today, bit = (name, value) => el('span', {}, el('span', { className: 'small soft', textContent: name }), el('strong', { textContent: value }));
-  return card(n, 'wide', 'wave', `Weather${w.place ? ` in ${w.place}` : ''}`, null, el('div', { className: 'wx' }, el('div', { className: 'wnow' }, el('strong', { textContent: `${w.now.temp}\u00b0` }), el('span', {}, w.now.words, el('span', { className: 'small soft cut', textContent: `${t.low}\u00b0 to ${t.high}\u00b0 today` }))),
+  return card(n, 'wide', 'sun', `Weather${w.place ? ` in ${w.place}` : ''}`, null, el('div', { className: 'wx' }, el('div', { className: 'wnow' }, el('strong', { textContent: `${w.now.temp}\u00b0` }), el('span', {}, w.now.words, el('span', { className: 'small soft cut', textContent: `${t.low}\u00b0 to ${t.high}\u00b0 today` }))),
     el('div', { className: 'wbits' }, bit('Rain', `${t.rain ?? 0}%`), bit('Wind', `${t.wind} kn ${t.from}`), bit('Gusts', `${t.gusts} kn`), bit('UV', String(t.uv)), bit('Sunset', t.sunset))),
     el('div', { className: 'whours' }, w.hours.map((h) => el('span', {}, el('span', { className: 'small soft', textContent: h.time }), el('strong', { textContent: `${h.temp}\u00b0` }), el('span', { className: 'small', textContent: h.words }), el('span', { className: 'small soft', textContent: `${h.rain ?? 0}%, ${h.wind} kn` })))),
     el('p', { className: 'small soft wtom' }, `Tomorrow: ${w.tomorrow.words.toLowerCase()}, ${w.tomorrow.low}\u00b0 to ${w.tomorrow.high}\u00b0, wind to ${w.tomorrow.wind} kn. `, el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer', textContent: 'Open-Meteo' })));
