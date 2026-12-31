@@ -37,6 +37,7 @@ struct TripView: View {
 struct SavedView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var q = ""; @State private var asked = ""; @AppStorage("shelf") private var shelf = "best"; @State private var extra: [J] = []; @State private var done = false
   var body: some View {
+    let _ = (extra, done) // Read here so the page redraws whichever answer comes first. See NotesView.
     Sheet(title: "Saved posts", under: "What you saved on Instagram.", most: 1000) {
       TextField("Search what you saved", text: $q).textFieldStyle(Field()).autocorrectionDisabled().task(id: q) { try? await Task.sleep(for: .milliseconds(280)); if !Task.isCancelled { asked = q.trimmingCharacters(in: .whitespaces) } }
       Load(path: "saved", query: ["q": asked.isEmpty ? nil : asked, "shelf": shelf.isEmpty ? nil : shelf]) { d in

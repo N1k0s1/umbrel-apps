@@ -90,6 +90,7 @@ struct FactsCard: View {
 struct NotesView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var q = ""; @State private var asked = ""; @State private var folder = -1; @State private var apples: [J] = []
   var body: some View {
+    let _ = apples // Read here, not only inside the page: what is read only there does not redraw it when it arrives first.
     Sheet(title: "Notes", most: 1000, side: { Button("New note", systemImage: "square.and.pencil") { app.open(.note(0)) }.buttonStyle(.main) }) {
       TextField("Search notes", text: $q).textFieldStyle(Field()).task(id: q) { try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { asked = q } }
       // In a stack, because a task on what is inside it is thrown away each time that changes from waiting to showing.

@@ -39,6 +39,7 @@ struct InboxView: View {
   private let views = [("main", "Main"), ("unread", "Unread"), ("starred", "Starred"), ("updates", "Updates"), ("promotions", "Promotions"), ("social", "Social"), ("sent", "Sent"), ("all", "All mail"), ("bin", "Bin")]
   private var query: [String: String?] { ["account": account.isEmpty ? nil : account, "view": view, "q": asked.isEmpty ? nil : asked] }
   var body: some View {
+    let _ = (older, before, accounts) // Read here so the page redraws whichever answer comes first. See NotesView.
     Sheet(title: "Inbox", most: 900, side: { HStack { Button("New email", systemImage: "square.and.pencil") { app.write(Draft(account: account.isEmpty || !can(account) ? nil : account)) }.buttonStyle(.main); Button("Needs reply") { app.go(.replies) }.buttonStyle(.pill); Button(choosing ? "Done" : "Choose") { choosing.toggle(); picked = [] }.buttonStyle(.pill) } }) {
       Load(path: "inbox/accounts") { d in VStack(alignment: .leading, spacing: 12) {
         if d.accounts.list.count > 1 { Seg(all: [("", named("All", d.accounts.list.reduce(0) { $0 + ($1.unread.int ?? 0) }))] + d.accounts.list.map { ($0.name.str, named($0.name.str, $0.unread.int ?? 0)) }, on: $account) }
@@ -85,6 +86,7 @@ struct MailView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.dismiss) private var close
   let t: J; @State private var starred = false; @State private var unread = false; @State private var labels: [String] = []; @State private var can = false; @State private var me = ""; @State private var labelling = false; @State private var set = false
   var body: some View {
+    let _ = (starred, unread, labels, can, me) // Read here so the page redraws whichever answer comes first. See NotesView.
     ScrollView { Load(path: "thread", query: ["ref": t.ref.str]) { d in
       let mails = d.list, theirs = mails.last { !$0.mine.on } ?? mails.last ?? .none
       VStack(alignment: .leading, spacing: 14) {
