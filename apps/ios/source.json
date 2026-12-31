@@ -14,11 +14,11 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "2.0.0",
-          "buildVersion": "2.0.0",
-          "date": "2026-12-31T06:17:45Z",
-          "downloadURL": "https://github.com/N1k0s1/umbrel-apps/releases/download/apps-2.0.0/Sauron.ipa",
-          "size": 1697476,
+          "version": "2.2.0",
+          "buildVersion": "2.2.0",
+          "date": "2026-12-31T16:11:16Z",
+          "downloadURL": "https://github.com/N1k0s1/umbrel-apps/releases/download/apps-2.2.0/Sauron.ipa",
+          "size": 2180764,
           "minOSVersion": "18.0"
         }
       ],
