@@ -74,9 +74,29 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 /**
  * Flights in a Jetstar itinerary: [{ref, number, from, to, leaves, lands, who}]. Times are at the airport, with no zone, because that is how they are written.
  */
+const stamp = (day, month, year, time) => { const k = MONTHS.indexOf(String(month).slice(0, 3).toLowerCase()), m = time.match(/(\d{1,2}):(\d{2})\s*([AP]M)?/i); if (k < 0 || !m) return null; const h = m[3] ? (m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0) : +m[1]; return `${year}-${String(k + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(h).padStart(2, '0')}:${m[2]}:00`; };
+const some = (o) => { const out = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '')); return Object.keys(out).length ? out : undefined; };
+/** Jetstar's itinerary has the most in it: who sits where, bags, terminals, the plane, and what was paid. */
+function jetstar(p, t) {
+  if (!/Flight Itinerary/i.test(p.subject || '')) return []; const ref = (t.match(/Booking reference\s*\n?\s*([A-Z0-9]{6})\b/) || String(p.subject).match(/ref#?\s*([A-Z0-9]{6})/i))?.[1]; if (!ref) return [];
+  const when = (s) => { const m = s?.match(/(\d{1,2}) ([A-Z][a-z]{2})[a-z]* (\d{4})\s*\n[^\n]*?(\d{2}):(\d{2})\s*(?:\n|$)/); return m && stamp(m[1], m[2], m[3], `${m[4]}:${m[5]}`); }, paid = t.match(/Payment of \$([\d,]+\.\d{2}) ([A-Z]{3}) received/);
+  const all = [...t.matchAll(/Flight number: ([A-Z0-9]{2}\d{1,4})\b([\s\S]*?)Departing: ([^\n]+)\n([\s\S]*?)Arriving: ([^\n]+)\n([^\n]*\n[^\n]*)(?:\n([^\n]*))?/g)], names = (s) => [...s.matchAll(/Passenger: (?:(?:MR|MRS|MS|MISS|MSTR|DR) )?([^\n]+?) Seat:(?: \(?(\d{1,2}[A-K])\)?)?([^\n]*)/g)].map((m) => some({ name: tidy(m[1], 80), seat: m[2], bag: m[3].match(/Baggage: \d+ ?kg[\s\S]*?Baggage: ([1-9]\d*) ?kg/)?.[1] }));
+  const everyone = [...new Set(names(t).map((x) => x.name))].join(', ') || null;
+  return all.map((m, i) => { const people = names(t.slice(m.index, all[i + 1]?.index)), end = (s) => (/terminal/i.test(s || '') ? tidy(s, 80) : undefined);
+    return { ref, number: m[1], from: tidy(m[3], 60), to: tidy(m[5], 60), leaves: when(m[4]), lands: when(m[6] + '\n'), who: everyone, more: some({ plane: tidy(m[2].match(/\n((?:Airbus|Boeing|ATR|Bombardier|Dash|Embraer)[^\n]*)/)?.[1] || '', 40), fare: m[2].match(/Fare: ([^\n]+)/)?.[1], cabin: m[2].match(/Cabin: ([^\n]+)/)?.[1], from_terminal: end(m[4].trim().split('\n').at(-1)), to_terminal: end(m[7]), people: people.length ? people : undefined, paid: paid ? { total: Number(paid[1].replace(/,/g, '')), currency: paid[2] } : undefined }) }; }).filter((f) => f.leaves);
+}
+/** Air New Zealand puts the flight number and reference in the subject, and the rest in the email. */
+function airnz(p, t) {
+  const m = String(p.subject || '').match(/booked to fly ([A-Z]{2}) ?(\d{1,4}) on .*reference ([A-Z0-9]{6})/i); if (!m) return []; const who = t.match(/Kia ora ([^\n,]+),/)?.[1];
+  return [...t.matchAll(/([A-Z][^\n]{1,50}?) to ([A-Z][^\n]{1,50})\s*\n\s*Departure\s+(\d{1,2}:\d{2} [AP]M)\s+[A-Z][a-z]{2} (\d{1,2}) ([A-Z][a-z]{2})[a-z]* (\d{4})[\s\S]{0,200}?Arrival\s+(\d{1,2}:\d{2} [AP]M)\s+[A-Z][a-z]{2} (\d{1,2}) ([A-Z][a-z]{2})[a-z]* (\d{4})/g)]
+    .map((x, i) => ({ ref: m[3], number: i ? null : m[1].toUpperCase() + m[2], from: tidy(x[1], 60), to: tidy(x[2], 60), leaves: stamp(x[4], x[5], x[6], x[3]), lands: stamp(x[8], x[9], x[10], x[7]), who: who ? tidy(who, 80) : null }));
+}
+function american(p, t) {
+  const ref = t.match(/AA Record Locator:\s*([A-Z0-9]{6})\b/)?.[1]; if (!ref) return []; const at = String.raw`([A-Z]{3}) ([^\n]+)\s+([A-Z][a-z]{2}) (\d{2}), (\d{4})\s+(\d{2}:\d{2} [AP]M)`, who = [...new Set([...t.split(/Traveler Information/)[1]?.matchAll(/\n([A-Z][A-Z' -]{4,60})\n\s*(?:Economy|Premium|Business|First)/g) || []].map((m) => m[1].trim()))].join(', ') || null;
+  return [...t.matchAll(new RegExp(String.raw`AMERICAN AIRLINES\s+(\d{1,4})\s+${at}\s+${at}`, 'g'))].map((m) => ({ ref, number: `AA${m[1]}`, from: tidy(`${m[3]} ${m[2]}`, 60), to: tidy(`${m[9]} ${m[8]}`, 60), leaves: stamp(m[5], m[4], m[6], m[7]), lands: stamp(m[11], m[10], m[12], m[13]), who }));
+}
+/** Every flight an airline's email says was booked. Times are the ones on the clock at each airport. */
 export function flightsOf(p) {
-  if (p.sent || !/Flight Itinerary/i.test(p.subject || '')) return []; const t = String(p.text || '').replace(/\r/g, ''), ref = (t.match(/Booking reference\s*\n?\s*([A-Z0-9]{6})\b/) || String(p.subject).match(/ref#?\s*([A-Z0-9]{6})/i))?.[1]; if (!ref) return [];
-  const who = [...new Set([...t.matchAll(/Passenger: (?:(?:MR|MRS|MS|MISS|MSTR|DR) )?([^\n]+?) Seat:/g)].map((m) => tidy(m[1], 80)))];
-  const when = (s) => { const m = s?.match(/(\d{1,2}) ([A-Z][a-z]{2})[a-z]* (\d{4})\s*\n[^\n]*?(\d{2}):(\d{2})\s*(?:\n|$)/), k = m ? MONTHS.indexOf(m[2].toLowerCase()) : -1; return k < 0 ? null : `${m[3]}-${String(k + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}T${m[4]}:${m[5]}:00`; };
-  return [...t.matchAll(/Flight number: ([A-Z0-9]{2}\d{1,4})\b([\s\S]*?)Departing: ([^\n]+)\n([\s\S]*?)Arriving: ([^\n]+)\n([^\n]*\n[^\n]*)/g)].map((m) => ({ ref, number: m[1], from: tidy(m[3], 60), to: tidy(m[5], 60), leaves: when(m[4]), lands: when(m[6] + '\n'), who: who.join(', ') || null })).filter((f) => f.leaves);
+  if (p.sent) return []; const t = String(p.text || '').replace(/\r/g, ''), from = String(p.from || '');
+  return (/jetstar/i.test(from) ? jetstar(p, t) : /airnz|airnewzealand/i.test(from) ? airnz(p, t) : /\baa\.com|americanairlines/i.test(from) ? american(p, t) : []).filter((f) => f.leaves && f.from && f.to);
 }

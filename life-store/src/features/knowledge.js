@@ -106,7 +106,9 @@ function make({ db, edits, need, ask, done }) {
 
   /** Apple Notes stay where they are. This copies one, once, and nothing keeps the two the same. */
   const appleNotes = async (q) => ({ notes: await db.q(`SELECT DISTINCT ON (at, i.raw_id) i.raw_id AS ref, coalesce(nullif(i.title, ''), 'No title') AS title, i.meta->>'folder' AS folder, i.at, left(i.body, 160) AS start, (SELECT max(n.id) FROM mine.knowledge n WHERE n.uid LIKE 'apple:' || i.raw_id || ':%' AND n.deleted_at IS NULL) AS copied
-    FROM life.items i WHERE i.source = 'apple-notes' AND i.kind = 'note' AND i.body IS NOT NULL AND ($1 = '' OR strpos(lower(concat_ws(' ', i.title, i.body)), lower($1)) > 0) ORDER BY i.at DESC NULLS LAST, i.raw_id LIMIT 50`, [line(q, 200)]) });
+    FROM life.items i WHERE i.source = 'apple-notes' AND i.kind = 'note' AND i.body IS NOT NULL AND ($1 = '' OR strpos(lower(concat_ws(' ', i.title, i.body)), lower($1)) > 0) ORDER BY i.at DESC NULLS LAST, i.raw_id LIMIT 2000`, [line(q, 200)]) });
+  /** One Apple Note in full. It is only read here: Apple Notes on the owner's devices stays the place it is written. */
+  async function appleNote(ref) { const [a] = await db.q("SELECT i.raw_id AS ref, coalesce(nullif(i.title, ''), 'No title') AS title, i.meta->>'folder' AS folder, i.at, i.body, (SELECT max(n.id) FROM mine.knowledge n WHERE n.uid LIKE 'apple:' || i.raw_id || ':%' AND n.deleted_at IS NULL) AS copied FROM life.items i WHERE i.raw_id = $1 AND i.source = 'apple-notes' AND i.kind = 'note' LIMIT 1", [need(ref, 'ref')]); if (!a) throw gone(); const [first, ...rest] = String(a.body || '').trim().split('\n'); return { ...a, body: line(first, 300) === line(a.title, 300) ? rest.join('\n').trim() : String(a.body || '').trim() }; }
   async function copyApple(b) {
     const [a] = await db.q("SELECT title, body FROM life.items WHERE raw_id = $1 AND source = 'apple-notes' AND kind = 'note'", [need(b.ref, 'ref')]); if (!a) throw gone();
     const title = line(a.title, 300), [first, ...rest] = (a.body || '').trim().split('\n'), body = line(first, 300) === title ? rest.join('\n').trim() : (a.body || '').trim(), folder_id = await inFolder(b.folder);
@@ -117,7 +119,7 @@ function make({ db, edits, need, ask, done }) {
   return { api: {
     'GET /api/knowledge': (_, url) => { const p = ask(url); return all({ show: p('show'), q: p('q') }); },
     'GET /api/knowledge/note': (_, url) => get(need(ask(url)('id'))),
-    'GET /api/knowledge/apple': (_, url) => appleNotes(ask(url)('q')),
+    'GET /api/knowledge/apple': (_, url) => appleNotes(ask(url)('q')), 'GET /api/knowledge/apple/note': (_, url) => appleNote(ask(url)('ref')),
     'POST /api/knowledge/save': save, 'POST /api/knowledge/list': list, 'POST /api/knowledge/change': change, 'POST /api/knowledge/folder': folder, 'POST /api/knowledge/row': row, 'POST /api/knowledge/apple': copyApple,
     'POST /api/knowledge/remove': (b) => remove(need(b.id)), 'POST /api/knowledge/restore': (b) => restore(need(b.id)),
   } };

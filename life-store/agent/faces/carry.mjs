@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Takes faces from Umbrel Photos to Sauron. It runs on another machine, on a timer, and holds a key that can do one thing on the Umbrel: run faces.py.
+ * Takes faces, and small pictures of the photos taken on trips, from Umbrel Photos to Sauron. It runs on another machine, on a timer, and holds a key that can do one thing on the Umbrel: run faces.py.
  * Address and token: LIFE_URL and FACES_TOKEN (an ingest token), or the files url and faces-token in ~/.config/life-store.
  * FACES_COMMAND is what to run, as a JSON list, such as ["ssh", "umbrel-faces"].
  */
@@ -27,6 +27,13 @@ const read = (known) => new Promise((yes, no) => {
 try {
   const faces = await read(await send('faces/known', {})), r = await send('faces', faces);
   console.log(`${r.groups} people, ${faces.groups.filter((g) => g.crop).length} new pictures, ${Object.keys(faces.moved).length} moved`);
+  // A few dozen at a time, until there are no more. An older Sauron does not know about these.
+  let added = 0, gone = 0;
+  for (let i = 0; i < 200; i++) {
+    let want; try { want = await send('photos/wanted', {}); } catch (e) { if (/said 404/.test(e.message)) break; throw e; } if (!want.days.length) break;
+    const got = await read({ photos: want }), s = await send('photos', { photos: got.photos, all: got.all }); added += s.added; gone += s.gone; if (!got.more || !got.photos.length) break;
+  }
+  console.log(`${added} trip photos added, ${gone} gone`);
 } catch (e) {
   console.error(e.message); await send('feed', { source: 'umbrel-photos', ok: false, error: e.message, every_min: 360 }).catch(() => {}); process.exitCode = 1;
 }

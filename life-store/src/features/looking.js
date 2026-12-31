@@ -1,15 +1,20 @@
+import { SHELVES } from './posts.js';
+
 /**
  * Three ways of looking at what is already here: posts the owner saved, who they are about to meet, and a month of one part of life written up.
  */
 
 function make({ db, home, people, need, ask, bad }) {
-  /** Saved posts, by the words in them or who made them. With nothing to look for, a few from the past come up instead. */
-  async function saved(q) {
-    const row = "raw_id AS ref, at, regexp_replace(title, '^Saved a (post|reel)? ?(by )?', '') AS who, left(body, 500) AS text, url", from = "life.items WHERE source = 'instagram' AND kind = 'activity' AND title LIKE 'Saved a%'";
-    const words = String(q || '').trim().slice(0, 200); const [{ n }] = await db.q(`SELECT count(*)::int AS n FROM ${from}`);
-    if (!words) return { n, posts: await db.q(`SELECT ${row} FROM ${from} AND body IS NOT NULL ORDER BY md5(raw_id::text || life.local_day(now())::text) LIMIT 12`), today: true };
-    const prefix = (words.match(/[\p{L}\p{N}]+/gu) || []).map((w) => w + ':*').join(' & '); if (!prefix) return { n, posts: [] };
-    return { n, posts: await db.q(`SELECT ${row} FROM ${from} AND (tsv @@ (websearch_to_tsquery('english', $1) || to_tsquery('simple', $2)) OR title ILIKE '%' || $3 || '%') ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('english', $1), 1) DESC, at DESC LIMIT 60`, [words, prefix, words.replace(/[\\%_]/g, '\\$&')]) };
+  /** Saved posts, by shelf or by the words in them or who made them. The best come first, and which of the equals lead changes each day. */
+  async function saved(q, shelf, from) {
+    const row = "i.raw_id AS ref, i.at, regexp_replace(i.title, '^Saved a (post|reel)? ?(by )?', '') AS who, left(i.body, 500) AS text, i.url, s.shelf, s.worth, s.about", all = "life.items i LEFT JOIN core.post_shelves s ON s.raw_id = i.raw_id WHERE i.source = 'instagram' AND i.kind = 'activity' AND i.title LIKE 'Saved a%'";
+    const words = String(q || '').trim().slice(0, 200), on = shelf && (shelf === 'best' || SHELVES.some(([id]) => id === shelf)) ? shelf : null, skip = Math.max(0, Math.min(20_000, Number(from) || 0));
+    const counts = await db.q(`SELECT s.shelf, count(*)::int AS n, count(*) FILTER (WHERE s.worth = 3)::int AS best FROM ${all} GROUP BY 1`), n = counts.reduce((a, c) => a + c.n, 0), of = new Map(counts.map((c) => [c.shelf, c])), sorted = n - (of.get(null)?.n || 0);
+    const shelves = sorted ? [{ id: 'best', name: 'Best', n: counts.reduce((a, c) => a + (c.shelf === 'meme' ? 0 : c.best), 0) }, ...SHELVES.map(([id, name]) => ({ id, name, n: of.get(id)?.n || 0 }))].filter((x) => x.n) : [];
+    const where = `($1::text IS NULL OR ($1 = 'best' AND s.worth = 3 AND s.shelf <> 'meme') OR s.shelf = $1)`, base = { n, sorted, shelves, shelf: on };
+    if (!words) return { ...base, today: !on, posts: await db.q(`SELECT ${row} FROM ${all} AND ${where} AND ($1::text IS NOT NULL OR i.body IS NOT NULL) ORDER BY ${on ? 's.worth DESC,' : ''} md5(i.raw_id::text || life.local_day(now())::text) LIMIT ${on ? 48 : 12} OFFSET $2`, [on, skip]) };
+    const prefix = (words.match(/[\p{L}\p{N}]+/gu) || []).map((w) => w + ':*').join(' & '); if (!prefix) return { ...base, posts: [] };
+    return { ...base, posts: await db.q(`SELECT ${row} FROM ${all} AND ${where} AND (i.tsv @@ (websearch_to_tsquery('english', $2) || to_tsquery('simple', $3)) OR i.title ILIKE '%' || $4 || '%' OR s.about ILIKE '%' || $4 || '%') ORDER BY ts_rank_cd(i.tsv, websearch_to_tsquery('english', $2), 1) DESC, i.at DESC LIMIT 60`, [on, words, prefix, words.replace(/[\\%_]/g, '\\$&')]) };
   }
 
   /** Before meeting somebody: when they last met and what it was about, what was last said, and what is still open. */
@@ -47,6 +52,6 @@ function make({ db, home, people, need, ask, bad }) {
     return { area, name: a.name, month, text, steps: steps.length, meetings: notes.length };
   }
   const from = (url) => ask(url);
-  return { api: { 'GET /api/saved': (_, url) => saved(from(url)('q')), 'GET /api/brief': (_, url) => brief(from(url)('ref')), 'GET /api/report': (_, url) => report(from(url)('for'), from(url)('month')) } };
+  return { api: { 'GET /api/saved': (_, url) => { const p = from(url); return saved(p('q'), p('shelf'), p('from')); }, 'GET /api/brief': (_, url) => brief(from(url)('ref')), 'GET /api/report': (_, url) => report(from(url)('for'), from(url)('month')) } };
 }
 export default { name: 'looking', pages: ['/saved', '/report'], make };

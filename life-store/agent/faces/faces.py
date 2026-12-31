@@ -6,7 +6,12 @@ to umbrelOS changes them, it stops and says which column is missing instead of g
 
 In, on stdin:  {"groups": [{"id", "key", "anchors": ["<photo>/<face>", ...]}]}   what Sauron has already
 Out, on stdout: {"groups": [{"id", "photos", "first", "last", "key", "crop"?, "anchors"}], "moved": {"<old id>": "<new id>"}}
-crop is a JPEG in base64, there only when it is new. Whole photos, file names, places and names never leave.
+crop is a JPEG in base64, there only when it is new. File names, places and names never leave.
+
+Or, for the photos of a trip:
+In:  {"photos": {"days": [["2026-07-06", "2026-07-08"], ...], "have": ["<photo>", ...]}}
+Out: {"photos": [{"hash", "taken", "day", "video", "w", "h", "picture"}], "all": ["<photo>", ...], "more": true}
+picture is the small preview Umbrel made itself, about 500 pixels across. all is every photo it shows for those days.
 """
 import base64, json, os, sqlite3, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +22,7 @@ FEWEST = 3         # photos someone has to be in, the same as Umbrel's own Peopl
 MOST, SECONDS = 300, 420  # crops made in one go. The rest come next time.
 SIZE, ROOM = 320, 1.8     # pixels, and how much wider than the face a crop is
 ANCHORS, TRIES = 24, 4
+PHOTOS, PREVIEW = 40, "thumbnails/content/preview-512-webp-v2"  # sent in one go, and where the previews are
 NEEDS = {
     "umbrel": {"photos_people": "id account_id is_hidden hides_photos cover_content_hash", "photos_faces": "account_id content_hash face person_id clarity at_ms"},
     "embeddings": {"faces": "hash face x y width height score"},
@@ -89,14 +95,50 @@ def day(f):
         return None
 
 
+def previews(c, root, asked):
+    """The previews of what was taken on the days asked for, a few at a time."""
+    have, days = set(asked.get("have", [])), []
+    for a, b in asked.get("days", [])[:200]:
+        days.append((datetime.fromisoformat(a).date().isoformat(), datetime.fromisoformat(b).date().isoformat()))
+    rows = c.execute("""SELECT content_hash AS hash, kind, logical_taken_at AS taken, taken_at_offset_minutes AS offset, width AS w, height AS h FROM files.photos_library_items
+        WHERE account_id = ? AND root_kind = 'home' AND is_hidden = 0 AND logical_taken_at IS NOT NULL GROUP BY content_hash ORDER BY logical_taken_at""", (OWNER,)).fetchall()
+    out, every, more = [], [], False
+    for r in rows:
+        on = day(r)
+        if not on or not any(a <= on <= b for a, b in days):
+            continue
+        name = r["hash"].hex()
+        file = os.path.join(root, PREVIEW, name[:2], f"{name}.webp")
+        if name not in have:
+            if len(out) >= PHOTOS:
+                more = True
+            else:
+                try:
+                    with open(file, "rb") as f:
+                        data = f.read(400_001)
+                except OSError:
+                    continue  # no preview yet, so it is asked for again next time
+                if data[:4] != b"RIFF" or data[8:12] != b"WEBP" or len(data) > 400_000:
+                    continue
+                out.append({"hash": name, "taken": datetime.fromtimestamp(r["taken"] / 1000, timezone.utc).isoformat(), "day": on, "video": r["kind"] == "video", "w": r["w"], "h": r["h"], "picture": base64.b64encode(data).decode()})
+        every.append(name)
+    json.dump({"photos": out, "all": every, "more": more}, sys.stdout)
+
+
 def main():
     root = os.path.realpath(sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/umbrel"))
     home, until = os.path.join(root, "home"), time.monotonic() + SECONDS
     try:
-        known = {g["id"]: g for g in json.loads(sys.stdin.read() or "{}").get("groups", [])}
+        asked = json.loads(sys.stdin.read() or "{}")
+        known = {g["id"]: g for g in asked.get("groups", [])}
     except (ValueError, KeyError, TypeError, AttributeError):
         stop("What is already known was not in the right form.")
     c = connect(root)
+    if "photos" in asked:
+        try:
+            return previews(c, root, asked["photos"])
+        except (ValueError, TypeError, AttributeError):
+            stop("The days asked for were not in the right form.")
     # Someone hidden in Umbrel, and any photo in its Hidden section, stays there.
     people = {}
     for r in c.execute("""SELECT p.id, p.cover_content_hash AS cover, f.content_hash AS hash, f.face, f.clarity, f.at_ms, e.x, e.y, e.width AS fw, e.height AS fh, e.score,

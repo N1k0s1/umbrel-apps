@@ -28,7 +28,7 @@ test('adverts, free tickets, other shops, sent mail and half an email are not pu
 
 const TRIP = { from: 'Jetstar <no-reply@jetstar.com>', subject: 'Jetstar Flight Itinerary for (Booking ref# ABC123) JQ1 25/09/2026', date: '2026-09-01T00:00:00Z', text: 'Booking reference\nABC123\n\nDate: Fri 25 Sep 2026\n6:00am / 06:00\nFlight number: JQ251\nAirbus A320\nDeparting: Auckland\nFri 25 Sep 2026\n6:00am / 06:00\nDomestic\nArriving: Wellington\nFri 25 Sep 2026\n7:05am / 07:05\nDomestic\n\nPassenger: MR Sam Example Seat: (11C) Baggage: 7kg\n\nFlight number: JQ262\nDeparting: Wellington\nSun 27 Sep 2026\n5:45pm / 17:45\nDomestic\nArriving: Auckland\nSun 27 Sep 2026\n6:50pm / 18:50\nDomestic\nPassenger: MR Sam Example Seat: (11D)' };
 test('flights come out of an itinerary with times at the airport', () => {
-  assert.deepEqual(flightsOf(TRIP), [{ ref: 'ABC123', number: 'JQ251', from: 'Auckland', to: 'Wellington', leaves: '2026-09-25T06:00:00', lands: '2026-09-25T07:05:00', who: 'Sam Example' }, { ref: 'ABC123', number: 'JQ262', from: 'Wellington', to: 'Auckland', leaves: '2026-09-27T17:45:00', lands: '2026-09-27T18:50:00', who: 'Sam Example' }]);
+  assert.deepEqual(flightsOf(TRIP).map(({ more, ...f }) => f), [{ ref: 'ABC123', number: 'JQ251', from: 'Auckland', to: 'Wellington', leaves: '2026-09-25T06:00:00', lands: '2026-09-25T07:05:00', who: 'Sam Example' }, { ref: 'ABC123', number: 'JQ262', from: 'Wellington', to: 'Auckland', leaves: '2026-09-27T17:45:00', lands: '2026-09-27T18:50:00', who: 'Sam Example' }]);
   assert.deepEqual(flightsOf({ ...TRIP, subject: 'Cheap flights' }), []);
 });
 

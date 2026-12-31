@@ -9,7 +9,7 @@ const COLUMNS = {
   money_accounts: 'raw_id bigint, account_id text, name text, institution text, type text, balance numeric, currency text, updated_at timestamptz, source text',
   money_tx: 'raw_id bigint, account_id text, at timestamptz, amount numeric, currency text, description text, merchant text, category text, is_transfer boolean, source text',
   receipts: 'raw_id bigint, vendor text, at timestamptz, total numeric, currency text, title text, meta jsonb',
-  flights: 'raw_id bigint, ref text, number text, "from" text, "to" text, leaves timestamp, lands timestamp, who text',
+  flights: 'raw_id bigint, ref text, number text, "from" text, "to" text, leaves timestamp, lands timestamp, who text, more jsonb',
   app_usage: 'raw_id bigint, app text, at timestamptz, end_at timestamptz, seconds float8, device text, method text',
   plays: 'raw_id bigint, at timestamptz, track text, artist text, album text, seconds float8, url text, source text',
   coding: 'raw_id bigint, day date, project text, seconds float8, source text',

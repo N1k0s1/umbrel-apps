@@ -83,12 +83,23 @@ test('an update that changed Umbrel\'s tables stops it with a reason', { skip },
 });
 
 test('the carrier takes what is known to the reader and brings the faces back, and says when it failed', { skip }, async () => {
-  const got = []; const server = http.createServer(async (req, res) => { let s = ''; for await (const c of req) s += c; got.push([req.url, JSON.parse(s), req.headers.authorization]); res.setHeader('content-type', 'application/json'); res.end(req.url.endsWith('/known') ? '{"groups":[]}' : '{"groups":1}'); }).listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r));
+  const got = []; const server = http.createServer(async (req, res) => { let s = ''; for await (const c of req) s += c; got.push([req.url, JSON.parse(s), req.headers.authorization]); res.setHeader('content-type', 'application/json'); res.end(req.url.endsWith('/known') ? '{"groups":[]}' : req.url.endsWith('/wanted') ? '{"days":[["2026-05-01","2026-05-02"]],"have":[]}' : req.url.endsWith('/photos') ? '{"added":0,"gone":0}' : '{"groups":1}'); }).listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r));
   const go = (command) => new Promise((r) => { const c = spawn(process.execPath, [carry], { env: { ...process.env, LIFE_URL: `http://127.0.0.1:${server.address().port}`, FACES_TOKEN: 'tok', FACES_COMMAND: JSON.stringify(command) } }); let err = ''; c.stderr.on('data', (d) => { err += d; }); c.on('close', (code) => r({ code, err })); });
   try {
     assert.equal((await go(['python3', '-I', reader, root])).code, 0);
-    assert.deepEqual(got.map((g) => g[0]), ['/ingest/v1/faces/known', '/ingest/v1/faces']); assert.ok(got[1][1].groups.length >= 4); assert.equal(got[1][2], 'Bearer tok');
+    assert.deepEqual(got.map((g) => g[0]), ['/ingest/v1/faces/known', '/ingest/v1/faces', '/ingest/v1/photos/wanted', '/ingest/v1/photos']); assert.ok(got[1][1].groups.length >= 4); assert.equal(got[1][2], 'Bearer tok');
     got.length = 0; assert.notEqual((await go(['python3', '-I', reader, '/nowhere'])).code, 0);
     assert.deepEqual([got[1][0], got[1][1].source, got[1][1].ok], ['/ingest/v1/feed', 'umbrel-photos', false]); assert.match(got[1][1].error, /database/i);
   } finally { server.close(); }
+});
+
+test('photos of the days asked for come as the small previews Umbrel made', { skip }, () => {
+  const dir = path.join(root, 'thumbnails/content/preview-512-webp-v2'), webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([16, 0, 0, 0]), Buffer.from('WEBP'), Buffer.alloc(20)]);
+  for (const n of [1, 2, 6, 9]) { const h = hash(n); fs.mkdirSync(path.join(dir, h.slice(0, 2)), { recursive: true }); fs.writeFileSync(path.join(dir, h.slice(0, 2), `${h}.webp`), webp); }
+  const ask = (photos) => { const r = spawnSync('python3', ['-I', reader, root], { input: JSON.stringify({ photos }), maxBuffer: 1e8 }); return r.status ? String(r.stderr) : JSON.parse(r.stdout); };
+  const got = ask({ days: [['2026-05-01', '2026-05-02'], ['2026-05-06', '2026-05-09']], have: [] });
+  assert.equal(typeof got, 'object', String(got)); assert.deepEqual(got.photos.map((p) => [p.hash, p.day, p.video]), [[hash(1), '2026-05-01', false], [hash(2), '2026-05-02', false], [hash(6), '2026-05-06', true]], 'not other days, one with no preview, or one that is hidden');
+  assert.deepEqual(Buffer.from(got.photos[0].picture, 'base64'), webp); assert.equal(got.more, false); assert.doesNotMatch(JSON.stringify(got), /Pics|\.jpg/, 'no file names');
+  const again = ask({ days: [['2026-05-01', '2026-05-02']], have: [hash(1)] }); assert.deepEqual(again.photos.map((p) => p.hash), [hash(2)]); assert.deepEqual(again.all, [hash(1), hash(2)]);
+  assert.match(ask({ days: [['yesterday', 'today']] }), /not in the right form/);
 });
