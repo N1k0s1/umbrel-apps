@@ -1,4 +1,4 @@
-/** Gmail, Calendar and Drive share one Google sign-in. All read-only. */
+/** Gmail, Calendar and Drive share one Google sign-in. Collecting only ever reads. Changing things is src/google.js, and needs a sign-in the owner widened. */
 import { request } from '../http.js';
 import { chunks, htmlToText, list, pool } from '../util.js';
 
@@ -22,7 +22,7 @@ export const google = {
   },
 };
 
-async function call(ctx, url, opts = {}) {
+export async function call(ctx, url, opts = {}) {
   const s = ctx.secrets;
   if (!s.access_token || Date.now() > (s.expires_at || 0) - 60_000) {
     const t = await request('https://oauth2.googleapis.com/token', { method: 'POST', form: { client_id: s.client_id, client_secret: s.client_secret, refresh_token: s.refresh_token, grant_type: 'refresh_token' }, signal: ctx.signal });

@@ -276,8 +276,8 @@ export async function createApp(config, deps = {}) {
     },
   };
 
-  const exposed = {};
-  for (const f of FEATURES) { const made = f.make?.({ db, api, edits, people, store, find, moments, money, reminders, replies, touch, home, insights, ai, exposed, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.often) scheduler.often(made.often); if (made.expose) Object.assign(exposed, made.expose); if (made.raw) Object.assign(raw, made.raw); }
+  const exposed = {}, session = {}, stops = []; // session: only for the owner signed in on a page or in the app, never for a token
+  for (const f of FEATURES) { const made = f.make?.({ db, api, edits, people, store, find, moments, money, reminders, replies, touch, home, insights, ai, exposed, scheduler, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.often) scheduler.often(made.often); if (made.expose) Object.assign(exposed, made.expose); if (made.raw) Object.assign(raw, made.raw); if (made.session) Object.assign(session, made.session); if (made.stop) stops.push(made.stop); }
 
   const server = http.createServer(async (req, res) => {
     /** Text goes out squeezed when the browser can take it. A page's files are only sent again when they changed. */
@@ -313,6 +313,7 @@ export async function createApp(config, deps = {}) {
         if (!auth.hasCookie(req) && !await auth.token(req, ['admin'])) throw bad('Sign in first.', 401);
         const fresh = auth.renewed(req); if (fresh) res.setHeader('set-cookie', fresh);
         if (raw[key]) return await raw[key](req, res, url);
+        if (session[key]) { if (!auth.hasCookie(req)) throw bad('Only you can do that, signed in on a page or in the app.', 403); return send(200, await session[key](await readJson(req, 1024 * 1024), url)); }
         if (!api[key]) throw bad('Not found.', 404);
         return send(200, await api[key](req.method === 'POST' ? await readJson(req, 1024 * 1024) : {}, url));
       }
@@ -328,7 +329,7 @@ export async function createApp(config, deps = {}) {
   return {
     server, db, store, scheduler, auth, queries, people, ai, ...exposed,
     async listen() { await new Promise((r) => server.listen(config.port, r)); if (config.scheduler) await scheduler.start(); return server.address().port; },
-    async close() { await scheduler.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); if (!deps.db) await db.close(); },
+    async close() { for (const f of stops) f(); await scheduler.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); if (!deps.db) await db.close(); },
   };
 }
 

@@ -84,5 +84,13 @@ export function makeHome(db, { reminders, touch, moments }) {
     const kept = rows.filter((e) => { const t = String(e.title || '').trim(), key = `${t.toLowerCase()}|${+e.at}`; return e.rsvp !== 'declined' && !AVAILABILITY.test(t) && !seen.has(key) && seen.add(key); }), there = await moments.present(kept.map((e) => e.ref));
     return kept.map(({ rsvp, ...e }) => ({ ...e, people: (there.get(e.ref) || []).map(({ id, name }) => ({ id, name })) }));
   }
-  return { get, on };
+  /** Every event on any day between two, each once, with the ones that began before and are still going. For the calendar. */
+  async function span(from, to) {
+    const rows = await db.q(`SELECT raw_id AS ref, at, end_at, title, area, account, meta->>'calendar' AS calendar, coalesce((meta->>'all_day')::boolean, false) AS all_day, meta->>'rsvp' AS rsvp, life.local_day(at)::text AS "from", life.local_day(greatest(at, coalesce(end_at, at) - interval '1 second'))::text AS "to"
+      FROM life.items WHERE kind = 'event' AND at > $1::date - 45 AND at < $2::date + 2 AND life.local_day(at) <= $2 AND life.local_day(greatest(at, coalesce(end_at, at) - interval '1 second')) >= $1 ORDER BY at, end_at DESC NULLS LAST, raw_id`, [from, to]), one = new Map();
+    for (const e of rows) { const t = String(e.title || '').trim(), key = `${t.toLowerCase()}|${+e.at}`, had = one.get(key); if (AVAILABILITY.test(t)) continue; if (!had) one.set(key, e); else if (!had.rsvp && e.rsvp) had.rsvp = e.rsvp; }
+    const shown = [...one.values()].filter((e) => e.rsvp !== 'declined'), there = await moments.present(shown.map((e) => e.ref));
+    return shown.map((e) => ({ ...e, people: (there.get(e.ref) || []).map(({ id, name }) => ({ id, name })) }));
+  }
+  return { get, on, span };
 }
