@@ -154,7 +154,7 @@ struct Pushes: View {
   @Environment(Sauron.self) private var app; @State private var d: J = .none; @State private var morning = Date.now; @State private var evening = Date.now; @State private var ready = false
   private let here = "sauron://open"
   var body: some View {
-    Group { if d.exists { Card("bell.badge", "Morning and evening") {
+    VStack(spacing: 0) { if d.exists { Card("bell.badge", "Morning and evening") {
       time("Briefing", d.morning.text, $morning, "morning"); time("Check-in", d.evening.text, $evening, "evening")
       Toggle("Open them in this app", isOn: Binding { d.site.str == here } set: { on in save(["site": on ? here : app.client.base?.absoluteString ?? ""]) })
       Text("Needs this app on the phone that gets them. When it is off, they open the web page.").soft()

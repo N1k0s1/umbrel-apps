@@ -139,7 +139,7 @@ struct PlanForm: View {
 struct EventDoing: View {
   @Environment(Sauron.self) private var app; @Environment(\.dismiss) private var close; let ref: Int; @State private var d: J = .none; @State private var sure = false
   var body: some View {
-    Group { if d.exists { Flow(gap: 8) {
+    VStack(alignment: .leading, spacing: 0) { if d.exists { Flow(gap: 8) {
       Button("Change", systemImage: "pencil") { app.plan(ref: ref) }.buttonStyle(.pill)
       if let me = d.guests.list.first(where: { $0.me.on }), !d.mine.on { ForEach([("yes", "Going", "accepted"), ("maybe", "Maybe", "tentative"), ("no", "Not going", "declined")], id: \.0) { k, t, now in Button(t) { ready { _ = await app.act("calendar/answer", ["ref": ref, "answer": k], "Answered.") } }.buttonStyle(Pill(on: me.answer.str == now)).accessibilityAddTraits(me.answer.str == now ? .isSelected : []) } }
       if d.mine.on { Button("Call it off", role: .destructive) { ready { sure = true } }.buttonStyle(.pill) }

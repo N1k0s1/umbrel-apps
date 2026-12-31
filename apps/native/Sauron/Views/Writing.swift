@@ -92,13 +92,14 @@ struct NotesView: View {
   var body: some View {
     Sheet(title: "Notes", most: 1000, side: { Button("New note", systemImage: "square.and.pencil") { app.open(.note(0)) }.buttonStyle(.main) }) {
       TextField("Search notes", text: $q).textFieldStyle(Field()).task(id: q) { try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { asked = q } }
-      Load(path: "knowledge", query: ["q": asked.isEmpty ? nil : asked]) { d in
+      // In a stack, because a task on what is inside it is thrown away each time that changes from waiting to showing.
+      VStack(alignment: .leading, spacing: 16) { Load(path: "knowledge", query: ["q": asked.isEmpty ? nil : asked]) { d in
         // What is in Apple Notes sits among the rest, newest first. One already copied in shows once, as the copy.
         let has = (d.apple.int ?? 0) > 0, mine = d.notes.list.filter { folder < 0 || $0.folder.int == folder }, theirs = folder == -2 ? apples : folder == -1 ? apples.filter { !$0.copied.exists } : []
         if has || !d.folders.list.isEmpty { Seg(all: [(-1, "All")] + (has ? [(-2, "Apple Notes \(d.apple.int ?? 0)")] : []) + d.folders.list.map { ($0.id.int ?? 0, $0.name.str) }, on: $folder) }
         let all = folder == -2 ? theirs : mine.filter { $0.pinned.on } + (mine.filter { !$0.pinned.on } + theirs).sorted { ($0.updated_at.date ?? $0.at.date ?? .distantPast) > ($1.updated_at.date ?? $1.at.date ?? .distantPast) }
         if all.isEmpty { Empty(asked.isEmpty ? "Nothing written yet." : "Nothing found.").panel() } else { LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14)], spacing: 14) { ForEach(all, id: \.self) { n in Button { if let r = n.ref.int { app.open(.apple(r)) } else if let i = n.id.int { app.open(.note(i)) } } label: { tile(n) }.buttonStyle(.quiet) } } }
-      }.task(id: "\(asked)#\(app.turn)") { apples = (try? await app.client.get("knowledge/apple", ["q": asked]))?.notes.list ?? apples }
+      } }.task(id: "\(asked)#\(app.turn)") { for _ in 0..<3 { if let j = try? await app.client.get("knowledge/apple", ["q": asked]) { apples = j.notes.list; return }; if Task.isCancelled { return }; try? await Task.sleep(for: .seconds(1)) } }
     }
   }
   private func tile(_ n: J) -> some View {
