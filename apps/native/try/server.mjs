@@ -1,4 +1,5 @@
 // A server with made-up people in it, for the simulated iPhone and the Mac app to open. Needs TEST_DATABASE_URL, like the tests. PORT and HOURS can be set.
+process.env.TZ ||= 'Pacific/Auckland'; // where the test database says it is
 import { fileURLToPath } from 'node:url';
 const R=fileURLToPath(new URL('../../../life-store/', import.meta.url));
 const { setup } = await import(R+'test/helper.js'); const { createApp } = await import(R+'src/server.js');

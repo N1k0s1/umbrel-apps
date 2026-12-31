@@ -33,6 +33,8 @@ jobs:
           persist-credentials: false
       - name: Start a server
         run: |
+          sudo systemsetup -settimezone Pacific/Auckland >/dev/null 2>&1 || true # the made-up people live there, and the phone has to agree with them on what day it is
+          date
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 LC_ALL=en_US.UTF-8
           command -v node >/dev/null && node -v
           brew list postgresql@17 >/dev/null 2>&1 || brew install -q postgresql@17
