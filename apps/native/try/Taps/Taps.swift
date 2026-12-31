@@ -10,7 +10,9 @@ final class Taps: XCTestCase {
   override func tearDown() { shot("99 the end") }
   func tab(_ name: String) { let b = app.tabBars.buttons[name]; XCTAssert(b.waitForExistence(timeout: 20)); b.tap() }
   func more(_ name: String) { tab("More"); if !app.staticTexts["More"].exists || !app.buttons[name].exists { tab("More") }; press(name) }
-  func type(_ box: XCUIElement, _ words: String) { XCTAssert(box.waitForExistence(timeout: 20)); box.tap(); if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { box.tap() }; box.typeText(words) }
+  func type(_ box: XCUIElement, _ words: String) { XCTAssert(box.waitForExistence(timeout: 20)); 
+    // A slow machine can still be moving the page, so make sure this box has the keyboard, not the one before it.
+    let has = { (box.value(forKey: "hasKeyboardFocus") as? Bool) ?? false }; for _ in 0..<5 where !has() { box.tap(); for _ in 0..<8 where !has() { usleep(400_000) } }; box.typeText(words) }
 
   func testEverything() throws {
     continueAfterFailure = false
