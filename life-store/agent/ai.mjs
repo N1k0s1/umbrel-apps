@@ -52,5 +52,5 @@ async function worker() {
   }
 }
 await Promise.all(Array.from({ length: side }, worker));
-log(`${fine} done, ${failed} failed, about US$${cost.toFixed(2)} at list price`);
+if (fine || failed || only !== 'written') log(`${fine} done, ${failed} failed, about US$${cost.toFixed(2)} at list price`);
 process.exit(limited ? 75 : 0);
