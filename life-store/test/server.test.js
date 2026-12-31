@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { after, before, test } from 'node:test';
 import zlib from 'node:zlib';
 import { createApp } from '../src/server.js';
+import { FEATURES } from '../src/features/index.js';
 import { AuthError } from '../src/http.js';
 import { setup } from './helper.js';
 
@@ -27,6 +29,11 @@ test('the password opens the API and nothing else does', async () => {
   assert.match((await fetch(base + '/api/areas', { headers: { cookie } })).headers.get('x-version'), /^\d+\.\d+\.\d+$/, 'pages can tell when there is a newer version');
   assert.equal((await fetch(base + '/api/status', { headers: { cookie: cookie.replace(/.$/, (c) => (c === '0' ? '1' : '0')) } })).status, 401);
   assert.equal((await fetch(base + '/api/rebuild', { method: 'POST', headers: { cookie, 'content-type': 'text/plain' }, body: '{}' })).status, 415);
+});
+
+test('every part of the app that has styles is linked from the page', () => {
+  const page = fs.readFileSync(new URL('../src/ui/app.html', import.meta.url), 'utf8');
+  for (const f of FEATURES.filter((x) => x.css)) assert.ok(page.includes(`href="/${f.name}.css"`), `${f.name}.css is not linked`);
 });
 
 test('each token kind only opens its own door', async () => {
