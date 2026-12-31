@@ -49,12 +49,13 @@ async function readJson(req, max = 64 * 1024 * 1024) {
 
 /**
  * The phone can send the same heart rate many times for one minute. One is kept, the first, so sending a day again changes nothing.
+ * The copies differ in the last decimals (86 and 86.00000000000001), so numbers are compared to two places.
  * Only for heart rate: two equal step counts in one minute are both real, and add up.
  */
 function oncePerMinute({ name, data = [] }) {
   if (name !== 'heart_rate') return data;
   const seen = new Set();
-  return data.filter(({ date, startDate, ...rest }) => { const at = Date.parse(iso(date || startDate)), key = `${Math.floor(at / 60_000)}|${JSON.stringify(rest)}`; return Number.isNaN(at) || (!seen.has(key) && seen.add(key)); });
+  return data.filter(({ date, startDate, ...rest }) => { const at = Date.parse(iso(date || startDate)), key = `${Math.floor(at / 60_000)}|${JSON.stringify(rest, (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v))}`; return Number.isNaN(at) || (!seen.has(key) && seen.add(key)); });
 }
 
 export async function createApp(config, deps = {}) {

@@ -85,6 +85,24 @@ test('one heart rate is kept for a minute, and every step count', async () => {
   assert.deepEqual(rows, { heart_rate: [3, 191], step_count: [5, 50], basal_energy: [1, 5], blood_oxygen_saturation: [1, 0.98] });
 });
 
+test('heart rate copies that differ only in the last decimals are one reading, and the ones already stored can be cleared', async () => {
+  const at = (s) => `2026-12-03 09:0${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} +1300`, hr = (s, Avg, more = {}) => ({ date: at(s), Avg, Min: Avg, Max: Avg, source: 'Watch', ...more });
+  await post('/ingest/v1/health', { data: { metrics: [{ name: 'heart_rate', units: 'count/min', data: [hr(0, 86), hr(1, 86.00000000000001), hr(2, 86), hr(60, 86)] }] } }, { authorization: `Bearer ${tokens.ingest}` });
+  const n = async () => (await t.db.q("SELECT count(*)::int AS n FROM life.health_samples WHERE metric = 'heart_rate' AND life.local_day(at) = '2026-12-03'"))[0].n;
+  assert.equal(await n(), 2);
+  // As an older version stored them: every copy. A different Max, another device and another minute are real, and so is the same number of steps.
+  const old = (s, name, more) => ({ source: 'apple-health', account: 'iphone', kind: 'sample', id: `${name}/${at(s)}/${more.source || ''}`, payload: { date: at(s), metric: name, units: 'x', ...more } }), h = (s, Avg, more = {}) => old(s, 'heart_rate', { Avg, Min: Avg, Max: Avg, source: 'Watch', ...more });
+  await app.store.putRecords([h(121, 70), h(120, 70.00000000000001), h(125, 70), h(126, 70, { Max: 74 }), h(127, 70, { source: 'Ring' }), h(180, 70), h(181, 70), old(120, 'step_count', { qty: 9, source: 'Watch' }), old(121, 'step_count', { qty: 9, source: 'Watch' })]);
+  const tidy = async (body) => { const r = await fetch(base + '/api/health/tidy', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return [r.status, await r.json()]; };
+  const all = async () => (await t.db.q("SELECT count(*)::int AS n FROM core.raw"))[0].n, before = await all();
+  const [code, look] = await tidy({}); assert.equal(code, 200); assert.equal(look.copies, 3); assert.equal(look.removed, 0); assert.equal(await all(), before);
+  assert.equal((await tidy({ remove: 2 }))[0], 409); assert.equal(await all(), before);
+  assert.equal((await tidy({ remove: 3 }))[1].removed, 3); assert.equal(await all(), before - 3);
+  assert.deepEqual((await t.db.q("SELECT extract(minute FROM at)::int AS m, extract(second FROM at)::int AS s FROM life.health_samples WHERE metric = 'heart_rate' AND life.local_day(at) = '2026-12-03' ORDER BY at")).map((r) => [r.m, r.s]), [[0, 0], [1, 0], [2, 0], [2, 6], [2, 7], [3, 0]]);
+  assert.equal((await t.db.q("SELECT count(*)::int AS n FROM life.health_samples WHERE metric = 'step_count' AND life.local_day(at) = '2026-12-03'"))[0].n, 2);
+  assert.equal((await tidy({}))[1].copies, 0);
+});
+
 test('bad records are refused with a reason', async () => {
   const r = await post('/ingest/v1/records', { records: [{ source: 'x' }] }, { authorization: `Bearer ${tokens.ingest}` });
   assert.equal(r.status, 400); assert.match((await r.json()).error, /needs source/);

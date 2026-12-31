@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.12.0"
+version: "1.12.1"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Your year in one page: who you talked to, where you went, what you played and what you built. A flight that was rebooked now shows once in Trips. Late nights on the phone show in Worth doing. The new Sauron app for iPhone and Mac has a map of everywhere you took photos.
+  Heart rate from the phone is kept once a minute, even when its copies differ in the last decimals, and copies stored by older versions can be cleared.
 dependencies: []
 path: ""
 defaultUsername: ""
