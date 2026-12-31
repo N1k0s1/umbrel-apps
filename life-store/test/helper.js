@@ -14,7 +14,7 @@ export async function setup(extra = {}) {
   await admin.connect();
   await admin.query(`CREATE DATABASE ${name}`);
   const url = new URL(base); url.pathname = '/' + name;
-  const config = loadConfig({ APP_SEED: 'test-seed-that-is-long-enough', APP_PASSWORD: 'setup-password', DATABASE_URL: url.href, READER_ROLE: `${name}_reader`, LIFE_TZ: 'Pacific/Auckland', SCHEDULER: 'off', PORT: '0', ...extra });
+  const config = loadConfig({ APP_SEED: 'test-seed-that-is-long-enough', APP_PASSWORD: 'setup-password', DATABASE_URL: url.href, READER_ROLE: `${name}_reader`, LIFE_TZ: 'Pacific/Auckland', SCHEDULER: 'off', WEATHER_URL: '', PORT: '0', ...extra });
   const db = await openDb(config);
   const store = makeStore(db);
   return {

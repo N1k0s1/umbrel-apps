@@ -111,12 +111,15 @@ export function makeAi(db, { replies, now = () => new Date() } = {}) {
     return hand('groups', ['group' + c.source + c.chat], `Today is ${await today()}. The group is called "${text(c.title, 100)}".\n${f}\n${lines.join('\n')}\n${f}`, { key: `group|${c.source}|${c.chat}`, title: c.title, to: c.last, refs: rows.map((r) => r.raw_id) });
   }
 
-  const JOBS = { people, mail, meetings, groups, texts };
+  const JOBS = { people, mail, meetings, groups, texts }, MORE = new Map();
+  /** Another kind of reading, from a feature: next(taken) gives {key, system, prompt, schema, model, about} or null, and save(about, result) keeps the answer. These go first. */
+  const add = (name, job) => { MORE.set(name, job); };
+  async function more(name) { const j = await MORE.get(name).next(new Set(busy())); if (!j) return null; const id = crypto.randomUUID(); out.set(id, { job: name, keys: [j.key], since: Date.now(), about: j.about }); return { id, job: name, model: j.model || 'small', system: j.system, prompt: j.prompt, schema: j.schema }; }
   /** One at a time, or two that ask together are given the same job. */
   let turn = Promise.resolve();
   const next = (o) => (turn = turn.catch(() => {}).then(() => pick(o)));
   async function pick({ only } = {}) {
-    for (const k of only ? [only] : Object.keys(JOBS)) { if (!JOBS[k]) throw bad('Unknown job.'); const j = await JOBS[k](); if (j) return j; }
+    for (const k of only ? [only] : [...MORE.keys(), ...Object.keys(JOBS)]) { if (!JOBS[k] && !MORE.has(k)) throw bad('Unknown job.'); const j = await (MORE.has(k) ? more(k) : JOBS[k]()); if (j) return j; }
     return { id: null };
   }
 
@@ -156,7 +159,7 @@ export function makeAi(db, { replies, now = () => new Date() } = {}) {
   async function done({ id, result, error }) {
     const j = out.get(id); if (!j) throw bad('That job is not waiting any more.', 409);
     if (error || !result || typeof result !== 'object') { if ((j.tries = (j.tries || 0) + 1) && !error) throw bad('Send the result.'); return { ok: false }; } // stays taken for a while, so a bad one does not come straight back
-    const saved = await SAVE[j.job](j, result); out.delete(id); return { ok: true, job: j.job, ...saved };
+    const saved = await (MORE.has(j.job) ? MORE.get(j.job).save(j.about, result) : SAVE[j.job](j, result)); out.delete(id); return { ok: true, job: j.job, ...saved };
   }
 
   async function status() {
@@ -164,5 +167,5 @@ export function makeAi(db, { replies, now = () => new Date() } = {}) {
       (SELECT count(*) FROM life.people p LEFT JOIN mine.about a ON a.person_id = p.id WHERE p.last_at IS NOT NULL AND a.verdict IS NULL) AS to_check, (SELECT max(updated_at) FROM mine.about) AS last_at`);
     return { ...r, running: out.size };
   }
-  return { next, done, status };
+  return { next, done, status, add };
 }

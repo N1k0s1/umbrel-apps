@@ -277,7 +277,7 @@ export async function createApp(config, deps = {}) {
   };
 
   const exposed = {};
-  for (const f of FEATURES) { const made = f.make?.({ db, api, edits, people, store, find, moments, money, reminders, replies, touch, home, insights, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.often) scheduler.often(made.often); if (made.expose) Object.assign(exposed, made.expose); if (made.raw) Object.assign(raw, made.raw); }
+  for (const f of FEATURES) { const made = f.make?.({ db, api, edits, people, store, find, moments, money, reminders, replies, touch, home, insights, ai, exposed, config, enc, dec: (v) => decrypt(config.encryptionKey, v), need, ask, done, bad }) || {}; Object.assign(api, made.api); Object.assign(ingest, made.ingest); if (made.daily) scheduler.daily(made.daily); if (made.often) scheduler.often(made.often); if (made.expose) Object.assign(exposed, made.expose); if (made.raw) Object.assign(raw, made.raw); }
 
   const server = http.createServer(async (req, res) => {
     /** Text goes out squeezed when the browser can take it. A page's files are only sent again when they changed. */

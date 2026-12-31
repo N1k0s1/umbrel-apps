@@ -62,6 +62,6 @@ function make({ db, dec, home, insights, people, bad, ask }) {
     await put('daily', out); return { ok: true };
   }
 
-  return { often: tick, expose: { daily: { tick, briefing } }, api: { 'GET /api/briefing': (_, url) => briefing({ area: ask(url)('for') || null }), 'GET /api/daily': settings, 'POST /api/daily': save } };
+  return { often: tick, expose: { daily: { tick, briefing, areas: async () => areasOf(await settings()) } }, api: { 'GET /api/briefing': (_, url) => briefing({ area: ask(url)('for') || null }), 'GET /api/daily': settings, 'POST /api/daily': save } };
 }
 export default { name: 'daily', pages: ['/briefing'], css: true, make };

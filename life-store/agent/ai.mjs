@@ -5,10 +5,10 @@
  *
  *   ai.mjs                 do everything that is waiting, then stop
  *   ai.mjs --max 20        at most 20 jobs
- *   ai.mjs --only people   one kind: people, mail, meetings, groups or texts
+ *   ai.mjs --only people   one kind: written (the briefing), people, mail, meetings, groups or texts
  *
  * Address and token: LIFE_URL and LIFE_TOKEN, or the files url and admin-token in ~/.config/life-store.
- * LIFE_MODEL picks another model. LIFE_AT_ONCE says how many jobs run side by side (3).
+ * LIFE_MODEL picks another model, and LIFE_BETTER the one that writes the briefing (sonnet). LIFE_AT_ONCE says how many jobs run side by side (3).
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const saved = (f) => { try { return fs.readFileSync(path.join(os.homedir(), '.config/life-store', f), 'utf8').trim(); } catch { return ''; } };
-const url = (process.env.LIFE_URL || saved('url')).replace(/\/$/, ''), token = process.env.LIFE_TOKEN || saved('admin-token'), model = process.env.LIFE_MODEL || 'haiku', side = Number(process.env.LIFE_AT_ONCE || 3);
+const url = (process.env.LIFE_URL || saved('url')).replace(/\/$/, ''), token = process.env.LIFE_TOKEN || saved('admin-token'), model = process.env.LIFE_MODEL || 'haiku', better = process.env.LIFE_BETTER || 'sonnet', side = Number(process.env.LIFE_AT_ONCE || 3);
 if (!url || !token) { console.error('Set LIFE_URL and LIFE_TOKEN.'); process.exit(1); }
 const opt = (n) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
 const max = Number(opt('max') || 100_000), only = opt('only'), log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -35,7 +35,7 @@ async function api(p, body) {
  */
 function read(job) {
   return new Promise((ok, no) => {
-    const c = spawn('claude', ['-p', '--model', model, '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', '', '--permission-mode', 'dontAsk', '--disable-slash-commands', '--settings', '{"permissions":{"deny":["Read","Edit","Write","Bash","WebFetch","WebSearch","Agent"]}}', '--output-format', 'json', '--system-prompt', job.system, '--json-schema', JSON.stringify(job.schema)], { cwd: os.tmpdir(), env: { ...process.env, CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const c = spawn('claude', ['-p', '--model', job.model === 'good' ? better : model, '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', '', '--permission-mode', 'dontAsk', '--disable-slash-commands', '--settings', '{"permissions":{"deny":["Read","Edit","Write","Bash","WebFetch","WebSearch","Agent"]}}', '--output-format', 'json', '--system-prompt', job.system, '--json-schema', JSON.stringify(job.schema)], { cwd: os.tmpdir(), env: { ...process.env, CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = ''; const timer = setTimeout(() => c.kill('SIGKILL'), 300_000);
     c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; }); c.on('error', no);
     c.on('close', () => { clearTimeout(timer); try { const r = JSON.parse(out); if (r.is_error || !r.structured_output) throw new Error(String(r.result || r.subtype || 'no answer').slice(0, 200)); ok({ result: r.structured_output, cost: r.total_cost_usd || 0 }); } catch (e) { no(new Error(out ? e.message : err.slice(0, 200) || 'no answer')); } });
