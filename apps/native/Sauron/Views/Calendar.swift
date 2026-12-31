@@ -144,7 +144,7 @@ struct EventDoing: View {
       if let me = d.guests.list.first(where: { $0.me.on }), !d.mine.on { ForEach([("yes", "Going", "accepted"), ("maybe", "Maybe", "tentative"), ("no", "Not going", "declined")], id: \.0) { k, t, now in Button(t) { ready { _ = await app.act("calendar/answer", ["ref": ref, "answer": k], "Answered.") } }.buttonStyle(Pill(on: me.answer.str == now)).accessibilityAddTraits(me.answer.str == now ? .isSelected : []) } }
       if d.mine.on { Button("Call it off", role: .destructive) { ready { sure = true } }.buttonStyle(.pill) }
     } } }.task(id: app.turn) { if let j = try? await app.client.get("calendar/event", ["ref": String(ref)]) { d = j } }
-      .confirmationDialog(d.guests.list.count > 1 ? "Call it off and tell the guests?" : "Call it off?", isPresented: $sure, titleVisibility: .visible) { Button("Call it off", role: .destructive) { Task { if await app.act("calendar/remove", ["ref": ref], d.guests.list.count > 1 ? "Called off, and the guests were told." : "Called off.") != nil { close() } } } }
+      .confirmationDialog(d.guests.list.count > 1 ? "Call it off and tell the guests?" : "Call it off?", isPresented: $sure, titleVisibility: .visible) { Button("Yes, call it off", role: .destructive) { Task { if await app.act("calendar/remove", ["ref": ref], d.guests.list.count > 1 ? "Called off, and the guests were told." : "Called off.") != nil { close() } } } }
   }
   private func ready(_ then: @escaping () async -> Void) { if d.can.on { Task { await then() } } else { app.allowing = Named(id: d.account.str) } }
 }

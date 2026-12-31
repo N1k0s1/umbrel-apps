@@ -284,7 +284,7 @@ struct EventView: View {
       if e.source.str == "calendar" { EventDoing(ref: ref) }
       if !e.people.list.isEmpty { Card("person.2", "Who is there") { Brief(ref: ref, people: e.people.list) } }
       if let b = e.body.text { Card("text.alignleft", "Notes") { Text(b).textSelection(.enabled) } }
-    } }.padding(16).frame(maxWidth: 760).frame(maxWidth: .infinity) }
+    }.frame(maxWidth: .infinity, alignment: .leading) }.padding(16).frame(maxWidth: 760).frame(maxWidth: .infinity) }
   }
 }
 /// Everybody at an event, with what to know before seeing them. A server too old to have a brief shows just the names.
