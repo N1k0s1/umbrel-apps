@@ -11,7 +11,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
     }
   }
 }
-enum Route: Hashable { case page(Page), person(Int), event(Int), days(String), note(Int), chat(Int, String), email(Int), journal(String), trip(String) }
+enum Route: Hashable { case page(Page), person(Int), event(Int), days(String), note(Int), chat(Int, String), email(Int), journal(String), trip(String), apple(Int) }
 struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var undo: Int?; var bad = false }
 
 /// Everything the pages share.

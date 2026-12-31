@@ -88,16 +88,25 @@ struct FactsCard: View {
 }
 
 struct NotesView: View {
-  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var q = ""; @State private var asked = ""; @State private var folder = -1
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var q = ""; @State private var asked = ""; @State private var folder = -1; @State private var apples: [J] = []
   var body: some View {
     Sheet(title: "Notes", most: 1000, side: { Button("New note", systemImage: "square.and.pencil") { app.open(.note(0)) }.buttonStyle(.main) }) {
       TextField("Search notes", text: $q).textFieldStyle(Field()).task(id: q) { try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { asked = q } }
       Load(path: "knowledge", query: ["q": asked.isEmpty ? nil : asked]) { d in
-        if !d.folders.list.isEmpty { Seg(all: [(-1, "All")] + d.folders.list.map { ($0.id.int ?? 0, $0.name.str) }, on: $folder) }
-        let all = d.notes.list.filter { folder < 0 || $0.folder.int == folder }
-        if all.isEmpty { Empty(asked.isEmpty ? "Nothing written yet." : "Nothing found.").panel() } else { LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14)], spacing: 14) { ForEach(all, id: \.id) { n in Button { if let i = n.id.int { app.open(.note(i)) } } label: { VStack(alignment: .leading, spacing: 6) { HStack { Text(n.title.text ?? "No title").font(.system(size: 16, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(); if n.pinned.on { Image(systemName: "pin.fill").foregroundStyle(p.hot) } }; Text(n.kind.str == "list" ? plural(n.rows.int ?? 0, "row") : n.snippet.text?.replacingOccurrences(of: "**", with: "") ?? n.start.str).soft(14).lineLimit(4).multilineTextAlignment(.leading); Spacer(minLength: 0); Text(Day.ago(n.updated_at.date)).soft(12) }.padding(16).frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading).panel(18) }.buttonStyle(.quiet) } } }
-      }
+        // What is in Apple Notes sits among the rest, newest first. One already copied in shows once, as the copy.
+        let has = (d.apple.int ?? 0) > 0, mine = d.notes.list.filter { folder < 0 || $0.folder.int == folder }, theirs = folder == -2 ? apples : folder == -1 ? apples.filter { !$0.copied.exists } : []
+        if has || !d.folders.list.isEmpty { Seg(all: [(-1, "All")] + (has ? [(-2, "Apple Notes \(d.apple.int ?? 0)")] : []) + d.folders.list.map { ($0.id.int ?? 0, $0.name.str) }, on: $folder) }
+        let all = folder == -2 ? theirs : mine.filter { $0.pinned.on } + (mine.filter { !$0.pinned.on } + theirs).sorted { ($0.updated_at.date ?? $0.at.date ?? .distantPast) > ($1.updated_at.date ?? $1.at.date ?? .distantPast) }
+        if all.isEmpty { Empty(asked.isEmpty ? "Nothing written yet." : "Nothing found.").panel() } else { LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14)], spacing: 14) { ForEach(all, id: \.self) { n in Button { if let r = n.ref.int { app.open(.apple(r)) } else if let i = n.id.int { app.open(.note(i)) } } label: { tile(n) }.buttonStyle(.quiet) } } }
+      }.task(id: "\(asked)#\(app.turn)") { apples = (try? await app.client.get("knowledge/apple", ["q": asked]))?.notes.list ?? apples }
     }
+  }
+  private func tile(_ n: J) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack { Text(n.title.text ?? "No title").font(.system(size: 16, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(); if n.pinned.on { Image(systemName: "pin.fill").foregroundStyle(p.hot) } }
+      Text(n.kind.str == "list" ? plural(n.rows.int ?? 0, "row") : n.snippet.text?.replacingOccurrences(of: "**", with: "") ?? n.start.str.replacingOccurrences(of: n.title.str, with: "").trimmingCharacters(in: .whitespacesAndNewlines)).soft(14).lineLimit(4).multilineTextAlignment(.leading); Spacer(minLength: 0)
+      Text((n.ref.exists ? "Apple Notes, " : "") + Day.ago(n.updated_at.date ?? n.at.date)).soft(12)
+    }.padding(16).frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading).panel(18)
   }
 }
 struct NoteView: View {

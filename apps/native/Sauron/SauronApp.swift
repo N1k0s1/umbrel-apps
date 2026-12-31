@@ -215,7 +215,7 @@ struct RouteView: View {
   var body: some View {
     switch route {
     case .page(let p): PageView(page: p); case .person(let id): PersonView(id: id); case .event(let r): EventView(ref: r); case .days(let w): DaysView(what: w); case .note(let id): NoteView(id: id)
-    case .chat(let r, let n): ChatView(ref: r, name: n); case .email(let r): EmailView(ref: r); case .journal(let d): JournalView(day: d); case .trip(let t): TripView(id: t)
+    case .chat(let r, let n): ChatView(ref: r, name: n); case .email(let r): EmailView(ref: r); case .journal(let d): JournalView(day: d); case .trip(let t): TripView(id: t); case .apple(let r): AppleNoteView(ref: r)
     }
   }
 }
