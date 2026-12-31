@@ -90,7 +90,9 @@ export const cancel = (t = 'Cancel') => el('button', { type: 'button', textConte
 export const marked = (text) => String(text).split('**').map((part, i) => (i % 2 ? el('mark', { textContent: part }) : part));
 
 /** The clipboard API needs https, which this app does not have on a private network, so fall back to the old way. */
-export async function toClipboard(text) {
+export async function toClipboard(text, html) {
+  // With html, pasting into a document keeps the headings and lists, and pasting into plain text still gives the words.
+  if (html) { const put = (ev) => { ev.preventDefault(); ev.clipboardData.setData('text/plain', text); ev.clipboardData.setData('text/html', html); }; document.addEventListener('copy', put, { once: true, capture: true }); try { if (document.execCommand('copy')) return; } finally { document.removeEventListener('copy', put, { capture: true }); } }
   if (navigator.clipboard && isSecureContext) return navigator.clipboard.writeText(text);
   const t = el('textarea', { value: text, readOnly: true, style: 'position:fixed;left:-9999px' }), home = $('dialog').open ? $('dialog') : document.body;
   home.append(t); t.focus(); t.select(); const ok = document.execCommand('copy'); t.remove(); if (!ok) throw new Error('The browser would not copy. Use Download instead.');

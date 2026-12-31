@@ -326,7 +326,7 @@ export async function createApp(config, deps = {}) {
   server.keepAliveTimeout = 65_000;
 
   return {
-    server, db, store, scheduler, auth, queries, people, ...exposed,
+    server, db, store, scheduler, auth, queries, people, ai, ...exposed,
     async listen() { await new Promise((r) => server.listen(config.port, r)); if (config.scheduler) await scheduler.start(); return server.address().port; },
     async close() { await scheduler.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); if (!deps.db) await db.close(); },
   };

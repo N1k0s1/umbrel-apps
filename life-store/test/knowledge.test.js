@@ -86,6 +86,7 @@ test('an Apple Note can be copied in, and stays where it is', async () => {
   await t.store.putRecords([{ source: 'apple-notes', account: 'mac', kind: 'note', id: 'a1', payload: { title: 'Packing', text: 'Packing\nsocks\nhat', folder: 'Notes', modified: '2026-10-01T00:00:00Z' } }, { source: 'documents', account: 'mac', kind: 'note', id: 'a2', payload: { title: 'Packing report', text: 'no' } }]);
   assert.equal((await get('knowledge')).apple, 1);
   const { notes: [a] } = await get('knowledge/apple?q=sock'); assert.deepEqual([a.title, a.folder, a.copied], ['Packing', 'Notes', null]);
+  const whole = await get(`knowledge/apple/note?ref=${a.ref}`); assert.deepEqual([whole.title, whole.body, whole.folder], ['Packing', 'socks\nhat', 'Notes']); await get('knowledge/apple/note?ref=99999', 404);
   const { key, id } = await send('knowledge/apple', { ref: a.ref }); assert.deepEqual([(await view(key)).title, (await view(key)).body], ['Packing', 'socks\nhat']); assert.equal((await get('knowledge/apple')).notes[0].copied, key);
   await send('undo', { id }); assert.equal((await get('knowledge/apple')).notes[0].copied, null); await send('knowledge/apple', { ref: 99999 }, 404);
 });

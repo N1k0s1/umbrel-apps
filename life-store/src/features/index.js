@@ -10,6 +10,8 @@ import knowledge from './knowledge.js';
 import ledger from './ledger.js';
 import links from './links.js';
 import looking from './looking.js';
+import pictures from './pictures.js';
+import posts from './posts.js';
 import tidy from './tidy.js';
 import trips from './trips.js';
 import written from './written.js';
@@ -21,4 +23,4 @@ import year from './year.js';
  *   make(ctx) -> { api: {'GET /api/x': async (body, url) => ...}, raw: {'POST /api/file': async (req, res, url) => ...}, ingest, daily: async () => ..., often: async () => ... (every minute) }
  * Migrations run in this order after the ones in schema.js. A released list only ever grows at the end.
  */
-export const FEATURES = [ledger, journal, knowledge, ask, days, faces, alerts, goals, links, daily, bought, trips, looking, year, tidy, written];
+export const FEATURES = [ledger, journal, knowledge, ask, days, faces, alerts, goals, links, daily, bought, trips, looking, year, tidy, written, pictures, posts];
