@@ -214,20 +214,75 @@ struct BriefingView: View {
       Load(path: "briefing", query: ["for": area.isEmpty ? nil : area]) { b in
         let today = b.today.str
         VStack(spacing: 14) {
+          if b.written.exists { WrittenCard(w: b.written, area: area) }
+          if b.weather.exists { WeatherCard(w: b.weather) }
           if let one = b.one_thing.text { Card("sparkles", "You said today\u{2019}s one thing is") { Text(one).font(.system(size: 20, weight: .semibold)) } }
           if b.sleep.exists { Card("moon", "Last night") { Text("You slept \(hm((b.sleep.hours.num ?? 0) * 60)), from \(Day.time(b.sleep.start.date)) to \(Day.time(b.sleep.end.date)).") } }
           if !b.events.list.isEmpty { Card("calendar", "Today") { Lines(b.events.list, pad: 8) { EventLine(e: $0, day: today) } } }
+          if !b.birthdays.list.isEmpty { Card("gift", "Birthdays") { Lines(b.birthdays.list, pad: 7) { x in Button { if let id = x.id.int { app.open(.person(id)) } } label: { HStack { Text(x.turns.int.map { "\(x.name.str) turns \($0)" } ?? x.name.str); Spacer(); Text(x.day.str == today ? "Today" : Day.short(x.day.str)).foregroundStyle(p.soft) } }.buttonStyle(.quiet) } } }
           if !b.reminders.list.isEmpty { Card(icon: "bell", title: "Due", end: { Button("All") { app.go(.reminders) } }) { Lines(b.reminders.list, pad: 3) { DueLine(r: $0, today: today) } } }
           said("arrowshape.turn.up.left", "Waiting for you to reply", b.reply.list, today); said("hand.raised", "You said you would", b.promised.list, today); said("hourglass", "Waiting on them", b.waiting.list, today)
           if !b.goals.list.isEmpty { Card(icon: "chart.line.uptrend.xyaxis", title: "Goals", end: { Button("All") { app.go(.goals) } }) { Lines(b.goals.list) { GoalRow(g: $0, areas: areas) } } }
           let emails = b.fresh.emails.int ?? 0
           if emails > 0 || !b.fresh.chats.list.isEmpty { Card("tray", "Since last night") { if emails > 0 { HStack { Text("Email"); Spacer(); Text(plural(emails, "email")).foregroundStyle(p.soft) } }; Lines(b.fresh.chats.list, pad: 7) { c in HStack { VStack(alignment: .leading, spacing: 0) { Text(c.name.str).lineLimit(1); Text(appName(c.source.str)).soft(12) }; Spacer(); Text(plural(c.n.int ?? 0, "message")).foregroundStyle(p.soft) } } } }
-          if b.events.list.isEmpty && b.reminders.list.isEmpty && b.reply.list.isEmpty && b.promised.list.isEmpty { Empty("A clear day.").panel() }
+          let y = b.yesterday, numbers: [(String, String)] = [("Steps", y.steps.num.map { Int($0.rounded()).formatted() }), ("Phone", y.phone_minutes.num.map(hm)), ("Computer", y.screen_minutes.num.map(hm)), ("Coding", y.coding_minutes.num.map(hm)), ("Messages", y.messages.int.map { $0.formatted() })].compactMap { k, v in v.map { (k, $0) } }
+          if !numbers.isEmpty { Card("chart.bar", "Yesterday") { Flow { ForEach(numbers, id: \.0) { Fact(name: $0.0, value: $0.1) } } } }
+          if !b.written.exists && b.events.list.isEmpty && b.reminders.list.isEmpty && b.reply.list.isEmpty && b.promised.list.isEmpty { Empty("A clear day.").panel() }
         }.onAppear { areas = b.areas.list }.onChange(of: b) { areas = b.areas.list }
       }
     }
   }
   @ViewBuilder private func said(_ icon: String, _ title: String, _ all: [J], _ today: String) -> some View {
     if !all.isEmpty { Card(icon, title) { Lines(all, pad: 8) { x in Button { if let id = x.person.id.int { app.open(.person(id)) } else { app.go(.replies) } } label: { HStack { VStack(alignment: .leading, spacing: 2) { Text(x.title.str).font(.system(size: 15, weight: .medium)).multilineTextAlignment(.leading); let a = [x.person.name.text, x.due.text.map { $0 < today ? "was due \(Day.dayMonth($0))" : $0 == today ? "today" : "by \(Day.dayMonth($0))" }].compactMap { $0 }.joined(separator: " \u{b7} "); if !a.isEmpty { Text(a).soft() } }; Spacer(minLength: 0) } }.buttonStyle(.quiet) } } }
+  }
+}
+
+struct Fact: View { let name: String, value: String; var body: some View { VStack(alignment: .leading, spacing: 1) { Text(name).soft(12); Text(value).font(.system(size: 16, weight: .semibold)).monospacedDigit() }.padding(.trailing, 14).accessibilityElement(children: .combine) } }
+
+/// The briefing as something to read, and a way to change what goes in it.
+struct WrittenCard: View {
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p
+  let w: J, area: String
+  @State private var editing = false
+  var body: some View {
+    let late = w.writing.on && (w.asked.date.map { Date.now.timeIntervalSince($0) > 360 } ?? false), busy = w.writing.on && !late
+    Card(icon: "text.alignleft", title: "Your briefing", end: { Button("Edit") { editing = true }.accessibilityLabel("Edit what goes in this briefing") }) {
+      if let t = w["body"].text { Written(text: t).lineSpacing(4) } else { Text(busy ? "It is being written. This takes a minute or two." : "It is written early each morning. You can also have it now.").foregroundStyle(p.soft) }
+      HStack {
+        Text(late ? "It has not been written yet. The machine that writes it may be off." : busy && w["body"].exists ? "Being written again." : w.at.exists ? "Written at \(Day.time(w.at.date))" : "").soft()
+        Spacer(); if busy { ProgressView().controlSize(.small) } else { Button(w["body"].exists ? "Write it again" : "Write it now") { app.do("briefing/write", ["for": area]) }.buttonStyle(.smallPill) }
+      }.frame(minHeight: 30)
+    }.sheet(isPresented: $editing) { PromptForm(area: area) }
+      // Looks again until it is done, for as long as it is on screen.
+      .task(id: "\(area)|\(busy)") { while busy, !Task.isCancelled { try? await Task.sleep(for: .seconds(6)); if !Task.isCancelled { app.turn += 1 } } }
+  }
+}
+struct PromptForm: View {
+  @Environment(Sauron.self) private var app; let area: String
+  @State private var words = ""; @State private var original = ""; @State private var name = ""
+  var body: some View {
+    Ask(title: name.isEmpty ? "Edit briefing" : "\(name) briefing", go: "Save", ready: !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+      await app.act("briefing/prompt", ["for": area, "prompt": words], "Saved. It is being written again.") != nil
+    } content: {
+      Section { TextField("What to write", text: $words, axis: .vertical).lineLimit(8...30).accessibilityLabel("What to write") } footer: { Text("Say it the way you would to a person: what to start with, what to leave out, how long, and how it should sound. It can only use what Sauron has.") }
+      if words != original, !original.isEmpty { Button("Put the original back") { words = original } }
+    }.task { do { let j = try await app.client.get("briefing/prompt", ["for": area]); words = j.prompt.str; original = j.original.str; name = j.name.str } catch { app.fail(error) } }
+  }
+}
+struct WeatherCard: View {
+  @Environment(\.paint) private var p; let w: J
+  static func icon(_ kind: String) -> String { switch kind { case "sun": "sun.max.fill"; case "partly": "cloud.sun.fill"; case "fog": "cloud.fog.fill"; case "rain": "cloud.rain.fill"; case "snow": "cloud.snow.fill"; case "storm": "cloud.bolt.rain.fill"; default: "cloud.fill" } }
+  var body: some View {
+    let t = w.today, now = w.now, next = w.tomorrow
+    Card("cloud.sun", w.place.text.map { "Weather in \($0)" } ?? "Weather") {
+      HStack(spacing: 14) {
+        Image(systemName: Self.icon(now.kind.str)).symbolRenderingMode(.multicolor).font(.system(size: 34)).accessibilityHidden(true)
+        Text("\(now.temp.int ?? 0)\u{b0}").font(.system(size: 42, weight: .bold)).tracking(-1)
+        VStack(alignment: .leading, spacing: 1) { Text(now.words.str).fontWeight(.semibold); Text("\(t.low.int ?? 0)\u{b0} to \(t.high.int ?? 0)\u{b0} today").soft() }
+      }
+      Flow { Fact(name: "Rain", value: "\(t.rain.int ?? 0)%"); Fact(name: "Wind", value: "\(t.wind.int ?? 0) kn \(t["from"].str)"); Fact(name: "Gusts", value: "\(t.gusts.int ?? 0) kn"); Fact(name: "UV", value: "\(t.uv.int ?? 0)"); Fact(name: "Sunset", value: t.sunset.str) }
+      ScrollView(.horizontal) { HStack(spacing: 18) { ForEach(w.hours.list, id: \.self) { h in VStack(spacing: 5) { Text(h.time.str).soft(12); Image(systemName: Self.icon(h.kind.str)).symbolRenderingMode(.multicolor).font(.system(size: 18)).frame(height: 22); Text("\(h.temp.int ?? 0)\u{b0}").fontWeight(.semibold); Text("\(h.rain.int ?? 0)%").soft(12); Text("\(h.wind.int ?? 0) kn").soft(12) }.accessibilityElement(children: .combine).accessibilityLabel("\(h.time.str), \(h.words.str), \(h.temp.int ?? 0) degrees, \(h.rain.int ?? 0)% rain, wind \(h.wind.int ?? 0) knots") } } }.scrollIndicators(.hidden)
+      HStack(alignment: .firstTextBaseline) { Text("Tomorrow: \(next.words.str.lowercased()), \(next.low.int ?? 0)\u{b0} to \(next.high.int ?? 0)\u{b0}, wind to \(next.wind.int ?? 0) kn").soft(); Spacer(); Link("Open-Meteo", destination: URL(string: "https://open-meteo.com/")!).font(.system(size: 12)).foregroundStyle(p.soft) }
+    }
   }
 }
