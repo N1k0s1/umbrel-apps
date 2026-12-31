@@ -19,7 +19,7 @@ function google(url, o) {
   if (id && what) { for (const x of G.mail[id]) x.labelIds = what === 'trash' ? ['TRASH'] : [...new Set([...x.labelIds, ...(body.addLabelIds || [])])].filter((l) => !(body.removeLabelIds || []).includes(l)); return {}; }
   if (id) return { messages: G.mail[id] };
   if (path.endsWith('/calendarList')) return { items: [{ id: 'me@example.com', summary: 'Me', primary: true, backgroundColor: '#336699' }, { id: 'club', summary: 'Club' }] };
-  if (/\/events$/.test(path)) return { id: 'ev1', status: 'confirmed', htmlLink: 'https://calendar.google.com/x', organizer: { self: true }, ...body, attendees: [{ email: 'me@example.com', self: true, responseStatus: 'accepted' }, ...(body.attendees || [])] };
+  if (/\/events$/.test(path)) return { id: 'ev1', status: 'confirmed', htmlLink: 'https://calendar.google.com/x', organizer: { self: true }, ...body, ...Object.fromEntries(['start', 'end'].filter((k) => body[k]?.dateTime).map((k) => [k, { ...body[k], dateTime: `${body[k].dateTime}+13:00` }])), attendees: [{ email: 'me@example.com', self: true, responseStatus: 'accepted' }, ...(body.attendees || [])] };
   if (/\/events\/ev1$/.test(path)) return o.method === 'DELETE' ? '' : { id: 'ev1', status: 'confirmed', summary: 'Lunch', start: { dateTime: '2027-02-02T12:00:00+13:00' }, end: { dateTime: '2027-02-02T13:00:00+13:00' }, ...body };
   throw new Error(`nobody asked for ${m}`);
 }

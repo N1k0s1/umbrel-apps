@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.14.0"
+version: "1.15.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Trips look like the ticket: flight numbers, times at each airport, seats, bags, terminals, booking and cost, with the photos you took there from Umbrel Photos. Apple Notes show among your notes. Saved Instagram posts are sorted onto shelves, such as self improvement, startups and memes, with the best first. The monthly report shows its formatting, and keeps it when you copy it.
+  An inbox for all your Google accounts together or one at a time: read, search, label, archive, reply and send. A sent email waits ten seconds so you can take it back. The calendar now shows a month, a week or a day, and you can add events to the calendar you choose and invite people. Sauron can only read each account until you press Allow changes for it, and only you, signed in, can send, sort or invite.
 dependencies: []
 path: ""
 defaultUsername: ""
