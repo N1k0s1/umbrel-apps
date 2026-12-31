@@ -18,7 +18,7 @@ final class Taps: XCTestCase {
 
     // Signing in: a wrong password is refused in words, then the right one opens Home.
     type(app.textFields.firstMatch, "127.0.0.1:18099"); shot("01 address"); press("Continue")
-    let password = app.secureTextFields.firstMatch; type(password, "wrong\n"); see("password"); sleep(1); shot("02 wrong password")
+    let password = app.secureTextFields.firstMatch; type(password, "wrong\n"); see("Wrong password"); sleep(1); shot("02 wrong password")
     type(password, String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "setup-password\n")
     see("Worth doing"); see("Against a usual day"); sleep(2); shot("03 home"); app.swipeUp(); sleep(1); shot("04 home further down"); app.swipeUp(); sleep(1); shot("05 home further still"); app.swipeUp(); sleep(1); shot("06 home end")
 
