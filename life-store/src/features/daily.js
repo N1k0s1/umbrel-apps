@@ -41,7 +41,8 @@ function make({ db, dec, home, insights, people, bad, ask }) {
 
   const words = {
     async morning(now) { const b = await briefing({ now }), some = [b.events.length && plural(b.events.length, 'event'), b.reminders.length && `${plural(b.reminders.length, 'reminder')} due`, b.reply.length && `${plural(b.reply.length, 'person', 'people')} waiting on you`].filter(Boolean); return { title: 'Your morning briefing', message: some.length ? `${some.join(', ')}.` : 'A clear day.', path: '/briefing' }; },
-    async evening(now, s, today) { const [j] = await db.q("SELECT 1 FROM mine.journal WHERE day = $1 AND deleted_at IS NULL AND body ~ '\\S'", [today]); return j ? null : { title: 'Five minutes for today', message: s.outline.map((x) => `\u2022 ${x}`).join('\n'), path: '/journal?outline=1' }; },
+    async evening(now, s, today) { const [j] = await db.q("SELECT 1 FROM mine.journal WHERE day = $1 AND deleted_at IS NULL AND body ~ '\\S'", [today]); const left = (await goalsOf(db)).filter((g) => !g.done_at && g.every === 'day' && !g.counts && !g.met).length, tail = left ? `${plural(left, 'daily goal')} to tick.` : '';
+      return j ? (left ? { title: 'One more thing today', message: tail, path: '/goals' } : null) : { title: 'Five minutes for today', message: [...s.outline.map((x) => `\u2022 ${x}`), ...(tail ? [tail] : [])].join('\n'), path: '/journal?outline=1' }; },
   };
   async function tick(now = new Date()) {
     const to = await get('alerts').then((v) => v && dec(v).url), s = await settings(); if (!to) return;

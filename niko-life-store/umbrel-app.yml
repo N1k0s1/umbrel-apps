@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.16.0"
+version: "1.17.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Instagram can keep itself up to date. Ask Meta for a daily export to Google Drive as JSON, then connect Instagram in Settings and choose the Google account it goes to. Messages, likes, saved posts, comments, searches and followers are read. Photos and videos stay in Drive.
+  A Training page with every run, gym session and ride. Your watch logs them through Apple Health, a stay at a place called Gym in Home Assistant counts as a session, and you can add what they missed. Goals can now repeat every day or week and count themselves, from training or from time on social media. Home Assistant switches can be recorded too, such as one that says an app is open.
 dependencies: []
 path: ""
 defaultUsername: ""

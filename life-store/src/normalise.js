@@ -116,6 +116,8 @@ const photo = (p) => [item('photo', {
 
 const session = (p) => [item('ai-chat', { at: iso(p.at), end_at: iso(p.end), title: p.title, body: p.text, url: p.url, meta: { app: p.app, project: p.project, messages: p.messages } })];
 const watched = (p) => [item('watched', { at: iso(p.at), title: p.title, body: p.detail, url: p.url, meta: { minutes: num(p.minutes), type: p.type } })];
+/** A switch in Home Assistant that went on or off. */
+const signal = (p) => [item('signal', { at: iso(p.at), title: `${p.name}: ${p.state}`, meta: { entity: p.entity, name: p.name, state: p.state } })];
 const place = (p) => [item('place', { at: iso(p.at), title: `${p.who}: ${p.state}`, meta: { who: p.who, state: p.state } })];
 
 const search = (p) => [item('search', { at: iso(p.at), title: p.query, meta: { engine: p.engine, lat: num(p.lat), lon: num(p.lon), place: p.at_place } })];
@@ -246,7 +248,7 @@ const school = (p) => [['school', { type: p.type || 'record', day: p.day || null
 
 /** Keyed by kind; a "source/kind" entry wins where two sources use the same word differently. */
 export const NORMALISERS = {
-  email, message, visit, call, photo, reminder, session, watched, search, activity, place, file, usage, play, workout, school,
+  email, message, visit, call, photo, reminder, session, watched, search, activity, place, signal, file, usage, play, workout, school,
   contact: contact('contact'), connection: contact('connection'),
   note: note('note'), meeting: note('meeting'), post: note('post'),
   commit: code('commit'), issue: code('issue'), pr: code('pr'), comment: code('comment'), star: code('star'),

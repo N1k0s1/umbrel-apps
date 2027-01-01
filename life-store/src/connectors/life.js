@@ -67,21 +67,21 @@ export const jellyfin = {
 
 export const homeAssistant = {
   id: 'home-assistant', name: 'Home Assistant', every: 60,
-  help: 'Records when people arrive and leave. Needs a long-lived token from your Home Assistant profile, under Security.',
+  help: 'Records when people arrive and leave, and any on and off switches you name. Needs a long-lived token from your Home Assistant profile, under Security.',
   fields: [{ key: 'url', label: 'Address' }, { key: 'token', label: 'Long-lived token', secret: true }],
-  options: [{ key: 'entities', label: 'Entities to record (empty means every person)' }],
+  options: [{ key: 'entities', label: 'People to record (empty means everyone)' }, { key: 'switches', label: 'Switches to record, such as input_boolean.instagram_open' }],
   async sync(ctx) {
     const get = (p) => request(ctx.secrets.url.replace(/\/$/, '') + p, { headers: { authorization: `Bearer ${ctx.secrets.token}` }, signal: ctx.signal });
     const chosen = list(ctx.config.entities);
     const ids = chosen.length ? chosen : (await get('/api/states')).filter((s) => s.entity_id.startsWith('person.')).map((s) => s.entity_id);
-    if (!ids.length) return;
+    const switches = list(ctx.config.switches); if (!ids.length && !switches.length) return;
     const from = ctx.state.since || new Date(Date.now() - 10 * 86_400_000).toISOString();
     const now = new Date().toISOString();
-    const j = await get(`/api/history/period/${from}?end_time=${encodeURIComponent(now)}&filter_entity_id=${ids.join(',')}&minimal_response`);
+    const j = await get(`/api/history/period/${from}?end_time=${encodeURIComponent(now)}&filter_entity_id=${[...ids, ...switches].join(',')}&minimal_response`);
     for (const h of j) {
       const who = h[0]?.attributes?.friendly_name || h[0]?.entity_id;
       // The first entry is the state at the start of the window, not a change.
-      await ctx.put(h.slice(1).filter((s) => !['unknown', 'unavailable'].includes(s.state)).map((s) => ({ kind: 'place', id: `${h[0].entity_id}/${s.last_changed}`, payload: { who, state: s.state, at: s.last_changed } })));
+      await ctx.put(h.slice(1).filter((s) => !['unknown', 'unavailable'].includes(s.state)).map((s) => ({ id: `${h[0].entity_id}/${s.last_changed}`, ...(switches.includes(h[0].entity_id) ? { kind: 'signal', payload: { entity: h[0].entity_id, name: who, state: s.state, at: s.last_changed } } : { kind: 'place', payload: { who, state: s.state, at: s.last_changed } }) })));
     }
     await ctx.saveState({ since: now });
   },
