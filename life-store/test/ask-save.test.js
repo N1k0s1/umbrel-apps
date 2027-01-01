@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { HOW, offers, withoutOffers } from '../src/features/ask-save.js';
+import { HOW, how, offers, withoutOffers } from '../src/features/ask-save.js';
 import { createApp } from '../src/server.js';
 import { setup } from './helper.js';
 
@@ -65,4 +65,29 @@ test('only the kinds that exist, with people and payments that exist, can be sav
   for (const o of all) assert.ok((await save(id, o.n)).status >= 400); assert.equal((await save(id, 50)).status, 404); assert.equal(await count('people'), was);
   assert.equal((await post('ask/save', { turn: await answer([{ do: 'page', title: 'x' }], 'writing'), n: 0 })).status, 404, 'not while it is still being written');
   assert.equal((await fetch(`${base}/api/ask/save`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+});
+
+test('goals, links, budgets, keeping in touch and reminders can be saved and undone', async () => {
+  const goal = (await (await post('goals/save', { title: 'Read', target: 10 })).json()).goal; await t.store.putRecords([{ source: 'reminders', account: 'mac', kind: 'reminder', id: 'r-1', payload: { title: 'Buy tape', done: false, list: 'Home' } }]); const [{ raw_id }] = await t.db.q("SELECT raw_id FROM life.items WHERE kind = 'reminder'");
+  const id = await answer([{ do: 'goal', title: 'Run a marathon', due: '2099-05-01' }, { do: 'progress', goal, by: 2 }, { do: 'link', url: 'https://example.com/a', title: 'A' }, { do: 'budget', category: 'Food', amount: 200 }, { do: 'touch', person: ann, every: 30 }, { do: 'change', reminder: raw_id, done: true }]);
+  const shown = (await get(`ask/offers?turn=${id}`)).offers; assert.deepEqual(shown.map((o) => o.problem).filter(Boolean), []); assert.equal(shown[5].title, 'Tick off: Buy tape');
+  for (const o of shown) { const s = await save(id, o.n); assert.equal(s.status, 200, `${o.kind}: ${s.error}`); } assert.equal((await t.db.q('SELECT now FROM life.goals WHERE id = $1', [goal]))[0].now, 2);
+  for (const o of shown.toReversed()) { const s = await save(id, o.n, true); assert.equal(s.status, 200, `${o.kind}: ${s.error}`); } assert.equal(await count('shortcuts') + await count('budgets') + await count('rhythms'), 0); assert.equal(await count('goals'), 1);
+});
+
+test('an email or an event opens to be finished by the owner, and is never saved or sent from Ask', async () => {
+  const id = await answer([{ do: 'email', to: 'Ann Doe <ann@example.com>', subject: 'Hi', text: 'Coming?' }, { do: 'invite', title: 'Lunch', at: '2099-01-05T12:00:00+13:00', guests: ['ann@example.com', 'not an address'] }]), { offers: [mail, event] } = await get(`ask/offers?turn=${id}`);
+  assert.deepEqual([mail.open.what, mail.open.to, mail.open.body], ['email', 'Ann Doe <ann@example.com>', 'Coming?']); assert.deepEqual([event.open.what, event.open.guests, event.open.minutes], ['event', 'ann@example.com', 60]);
+  for (const n of [0, 1]) assert.equal((await save(id, n)).status, 400); assert.equal((await t.db.q('SELECT count(*)::int AS n FROM core.sending'))[0].n, 0);
+});
+
+test('a reply is kept as the draft on that email, and undo brings back the one before', async () => {
+  await t.store.putRecords([{ source: 'gmail', account: 'Home', area: 'personal', kind: 'email', id: 'g1', payload: { from: 'Ann Doe <ann@example.com>', to: 'me@example.com', subject: 'Boat', text: 'Want to sail?', thread: 'tg', labels: ['INBOX'], date: new Date().toISOString() } }]); const [{ raw_id }] = await t.db.q("SELECT raw_id FROM life.items WHERE kind = 'email'");
+  const id = await answer([{ do: 'draft', email: raw_id, text: 'Yep, keen.' }]); assert.equal((await get(`ask/offers?turn=${id}`)).offers[0].title, 'Draft to Ann Doe: Boat'); assert.equal((await save(id)).status, 200); assert.equal((await get(`inbox/draft?ref=${raw_id}`)).body, 'Yep, keen.');
+  await save(id, 0, true); assert.equal((await get(`inbox/draft?ref=${raw_id}`)).body, null);
+});
+
+test('a kind the owner switched off is not offered to the assistant, and is refused', async () => {
+  const o = await (await post('ask/options', { off: ['note', 'made-up'], starters: ['What is next?', ''], length: 'short', about: 'Call me Sam.' })).json(); assert.deepEqual([o.off, o.starters], [['note'], ['What is next?']]); assert.ok(!how(['note']).includes('"do":"note"')); assert.ok(how().includes('"do":"note"'));
+  assert.match((await get(`ask/offers?turn=${await answer([{ do: 'note', person: ann, text: 'x' }])}`)).offers[0].problem, /switched that off/); assert.equal((await get('ask/starters')).starters[0], 'What is next?'); assert.equal((await post('ask/options', { length: 'huge' })).status, 400); await post('ask/options', { off: [], starters: [], length: 'normal', about: '' });
 });

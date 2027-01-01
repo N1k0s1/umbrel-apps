@@ -114,7 +114,7 @@ export function makeAi(db, { replies, now = () => new Date() } = {}) {
   const JOBS = { people, mail, meetings, groups, texts }, MORE = new Map();
   /** Another kind of reading, from a feature: next(taken) gives {key, system, prompt, schema, model, about} or null, and save(about, result) keeps the answer. These go first, unless they say last. */
   const add = (name, job) => { MORE.set(name, job); };
-  async function more(name) { const j = await MORE.get(name).next(new Set(busy())); if (!j) return null; const id = crypto.randomUUID(); out.set(id, { job: name, keys: [j.key], since: Date.now(), about: j.about }); return { id, job: name, model: j.model || 'small', system: j.system, prompt: j.prompt, schema: j.schema }; }
+  async function more(name) { const j = await MORE.get(name).next(new Set(busy())); if (!j) return null; const id = crypto.randomUUID(); out.set(id, { job: name, keys: [j.key], since: Date.now(), about: j.about }); return { id, job: name, model: j.model || 'small', ...(j.voice && { voice: j.voice }), system: j.system, prompt: j.prompt, schema: j.schema }; }
   /** One at a time, or two that ask together are given the same job. */
   let turn = Promise.resolve();
   const next = (o) => (turn = turn.catch(() => {}).then(() => pick(o)));

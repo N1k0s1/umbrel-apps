@@ -1,6 +1,6 @@
 import { decrypt } from '../crypto.js';
 import { makeOnce } from '../once.js';
-import { HOW, makeSaves, withoutOffers } from './ask-save.js';
+import { how, KINDS_SAID, makeSaves, withoutOffers } from './ask-save.js';
 
 /**
  * Ask: a chat with the owner's own assistant, which is Claude Code on another machine, reached through the bridge in agent/ask.mjs.
@@ -29,8 +29,13 @@ CREATE INDEX ON mine.ask_turns (replaces);
 const SAVED = "ALTER TABLE mine.ask_turns ADD COLUMN saved jsonb NOT NULL DEFAULT '{}'";
 const SHOWN = 't.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM mine.ask_turns n WHERE n.replaces = t.id AND n.deleted_at IS NULL)';
 
-function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
-  const once = makeOnce({ db, config }), saves = makeSaves({ db, edits, api, need, once });
+/** A chat about the web is a chat with somebody who knows nothing about the owner: no store, no notes, no options, no saving. So nothing private can end up in a search. */
+const WEB = 'ALTER TABLE mine.ask_chats ADD COLUMN web boolean NOT NULL DEFAULT false';
+const LENGTHS = { short: 'Keep answers very short: one to three sentences, unless they ask for more.', normal: '', long: 'They like full answers. Give the reasons and the detail, in short paragraphs.' };
+const ALL_KINDS = [...KINDS_SAID, 'time', 'home'];
+
+function make({ db, api, edits, exposed, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
+  const once = makeOnce({ db, config }), saves = makeSaves({ db, edits, api, need, once, drafts: () => exposed.drafts, off: async () => (await options()).off });
   const live = new Map(), opening = new Set(); // chats being answered now, by id
   let last = null; // what the bridge said when it was last tried
 
@@ -62,15 +67,24 @@ function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(confi
     return state(true);
   }
 
+  /** What the owner set for themselves: about them, how long, what it may offer, and questions to keep at hand. */
+  async function options() { const [r] = await db.q("SELECT value FROM core.settings WHERE key = 'ask_options'"); return { about: '', length: 'normal', model: 'quick', starters: [], off: [], ...r?.value }; }
+  async function setOptions(b) {
+    const o = await options(), clean = (v, max) => String(v ?? '').replaceAll('\u0000', '').toWellFormed().trim().slice(0, max);
+    if (b.about !== undefined) o.about = clean(b.about, 4000); if (b.length !== undefined) { if (!Object.hasOwn(LENGTHS, b.length)) throw bad('Choose short, normal or long.'); o.length = b.length; } if (b.model !== undefined) { if (!Object.hasOwn(MODELS, b.model)) throw bad('Choose Quick or Deeper.'); o.model = b.model; }
+    if (b.starters !== undefined) o.starters = (Array.isArray(b.starters) ? b.starters : []).map((x) => clean(x, 300)).filter(Boolean).slice(0, 12); if (b.off !== undefined) o.off = (Array.isArray(b.off) ? b.off : []).filter((k) => ALL_KINDS.includes(k));
+    await db.q("INSERT INTO core.settings VALUES ('ask_options', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(o)]); return { ...o, kinds: ALL_KINDS };
+  }
+
   /* ---------- reading ---------- */
 
-  const find = async (id) => { const [c] = await db.q('SELECT id, title, session FROM mine.ask_chats WHERE id = $1 AND deleted_at IS NULL', [id]); if (!c) throw bad('That chat is no longer there.', 404); return c; };
+  const find = async (id) => { const [c] = await db.q('SELECT id, title, session, web FROM mine.ask_chats WHERE id = $1 AND deleted_at IS NULL', [id]); if (!c) throw bad('That chat is no longer there.', 404); return c; };
   const turns = (id) => db.q(`SELECT t.id, t.role, t.text, t.state, t.model, t.looked, t.error, t.created_at AS at FROM mine.ask_turns t WHERE t.chat_id = $1 AND ${SHOWN} ORDER BY t.id`, [id]);
-  const chats = async () => (await db.q('SELECT id, title, last_at AS at FROM mine.ask_chats WHERE deleted_at IS NULL ORDER BY last_at DESC, id DESC LIMIT 500')).map((c) => ({ ...c, writing: live.has(c.id) }));
+  const chats = async () => (await db.q('SELECT id, title, web, last_at AS at FROM mine.ask_chats WHERE deleted_at IS NULL ORDER BY last_at DESC, id DESC LIMIT 500')).map((c) => ({ ...c, writing: live.has(c.id) }));
   async function chat(id) {
     const c = await find(id), job = live.get(id);
     // One still marked as writing that nothing is writing was cut off by a restart.
-    return { id: c.id, title: c.title, turns: (await turns(id)).map((t) => (t.state !== 'writing' ? t : job?.turn === t.id ? { ...t, text: job.text, looked: job.looked } : { ...t, state: 'stopped' })) };
+    return { id: c.id, title: c.title, web: c.web, turns: (await turns(id)).map((t) => (t.state !== 'writing' ? t : job?.turn === t.id ? { ...t, text: job.text, looked: job.looked } : { ...t, state: 'stopped' })) };
   }
   async function search(q) {
     const words = String(q ?? '').trim().slice(0, 200); if (!words) return { chats: await chats() };
@@ -92,15 +106,15 @@ function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(confi
       moments.list({ when: 'coming', limit: 12 }).then((r) => r.entries, () => []),
     ]);
     const next = coming.find((e) => !e.all_day && clean(e.title) && clean(e.title).length < 50 && new Date(e.at) - Date.now() < 7 * 864e5);
-    return [close[0] && `What did ${clean(close[0].name)} and I last talk about?`, next && `Help me get ready for ${clean(next.title)}.`, has?.talk && 'What did I say I would do this week, and have not done yet?', has?.money && 'Where did my money go this month?', quiet[0] && `What was going on when ${clean(quiet[0].name)} and I last talked?`, has?.sleep && 'How have I been sleeping lately?', close[1] && `What is coming up with ${clean(close[1].name)}?`, has?.email && 'Which emails should I answer first?', 'What have I been spending my time on?'].filter(Boolean).slice(0, 6);
+    const own = (await options()).starters; return [...own, close[0] && `What did ${clean(close[0].name)} and I last talk about?`, next && `Help me get ready for ${clean(next.title)}.`, has?.talk && 'What did I say I would do this week, and have not done yet?', has?.money && 'Where did my money go this month?', quiet[0] && `What was going on when ${clean(quiet[0].name)} and I last talked?`, has?.sleep && 'How have I been sleeping lately?', close[1] && `What is coming up with ${clean(close[1].name)}?`, has?.email && 'Which emails should I answer first?', 'What have I been spending my time on?'].filter(Boolean).slice(0, Math.max(6, own.length + 2));
   }
 
   /* ---------- asking ---------- */
 
-  async function context(before, chat) {
-    const [{ tz }] = await db.q('SELECT life.tz_at(now()) AS tz'), kept = chat ? await saves.sofar(chat) : [], times = await once.about();
+  async function context(before, chat, web) {
+    const [{ tz }] = await db.q('SELECT life.tz_at(now()) AS tz'), o = web ? null : await options(), kept = chat && !web ? await saves.sofar(chat) : [], times = web ? '' : await once.about(o.off);
     let old = before.map((t) => `${t.role === 'me' ? 'They asked' : 'You answered'}: ${t.text}`).join('\n\n'); if (old.length > HISTORY) old = `(the start is left out)\n${old.slice(-HISTORY)}`;
-    return `It is ${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date())} (${tz}).\n\n${HOW}${times && `\n\n${times}`}${kept.length ? `\n\nSaved from this chat already: ${kept.join('; ')}.` : ''}${old ? `\n\nThis chat so far:\n\n${old}` : ''}`;
+    return `It is ${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date())} (${tz}).${web ? '' : `\n\n${how(o.off)}`}${o?.about ? `\n\nWhat they want you to know, in their own words:\n${o.about}` : ''}${o && LENGTHS[o.length] ? `\n\n${LENGTHS[o.length]}` : ''}${times && `\n\n${times}`}${kept.length ? `\n\nSaved from this chat already: ${kept.join('; ')}.` : ''}${old ? `\n\nThis chat so far:\n\n${old}` : ''}`;
   }
 
   async function* events(res) {
@@ -166,31 +180,32 @@ function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(confi
 
   /** {text, chat?, model?} asks something. {chat, again: true, model?} answers the last question of a chat afresh. */
   async function send(req, res) {
-    const b = await read(req), model = b.model ?? 'quick', again = b.again === true;
+    const b = await read(req), model = b.model ?? (await options()).model, again = b.again === true;
     if (!Object.hasOwn(MODELS, model)) throw bad('Choose Quick or Deeper.');
     let text = String(b.text ?? '').trim(), id = b.chat ? need(b.chat, 'chat') : null;
     if (!again && !text) throw bad('Type a question first.'); if (text.length > LONGEST) throw bad('That is too long. Shorten it a little.'); if (again && !id) throw bad('Which chat?');
     const s = await saved(); if (!s) throw bad('Your assistant is not set up yet.', 409);
     const c = id ? await find(id) : null;
+    const web = c ? c.web : b.web === true;
     if (id && (live.has(id) || opening.has(id))) throw bad('It is still answering the last one.', 409);
     if (id) opening.add(id);
     try {
       let before = id ? await turns(id) : [], old = null;
       if (again) { const q = before.findLastIndex((t) => t.role === 'me'); if (q < 0) throw bad('There is nothing to ask again.'); text = before[q].text; old = before.slice(q + 1).findLast((t) => t.role === 'it')?.id ?? null; before = before.slice(0, q); }
       before = before.filter((t) => t.text);
-      const abort = new AbortController(), full = async () => ({ prompt: text, model: MODELS[model], context: await context(before, id) });
+      const abort = new AbortController(), full = async () => ({ prompt: text, model: MODELS[model], ...(web && { web }), context: await context(before, id, web) });
       const session = !again && c?.session; // asking again starts afresh, so the old answer is not in the way
-      const r = await open(s, session ? { prompt: text, model: MODELS[model], session, context: await context([], id) } : await full(), abort.signal);
+      const r = await open(s, session ? { prompt: text, model: MODELS[model], ...(web && { web }), session, context: await context([], id, web) } : await full(), abort.signal);
       let title = c?.title, question = null;
       const job = { text: '', looked: [], abort, watching: new Set(), stopped: false, again: old };
       try {
-        if (!id) { title = text.split('\n')[0].trim().slice(0, 80); [{ id }] = await db.q('INSERT INTO mine.ask_chats (title) VALUES ($1) RETURNING id', [title]); }
+        if (!id) { title = text.split('\n')[0].trim().slice(0, 80); [{ id }] = await db.q('INSERT INTO mine.ask_chats (title, web) VALUES ($1, $2) RETURNING id', [title, web]); }
         if (!again) [{ id: question }] = await db.q("INSERT INTO mine.ask_turns (chat_id, role, text) VALUES ($1, 'me', $2) RETURNING id", [id, text]);
         [{ id: job.turn }] = await db.q("INSERT INTO mine.ask_turns (chat_id, role, state, model, replaces) VALUES ($1, 'it', 'writing', $2, $3) RETURNING id", [id, model, old]);
         await db.q('UPDATE mine.ask_chats SET last_at = now() WHERE id = $1', [id]);
       } catch (e) { abort.abort(); throw e; }
       job.chat = id; live.set(id, job);
-      stream(res, job, [{ type: 'chat', chat: id, title, question, answer: job.turn }]);
+      stream(res, job, [{ type: 'chat', chat: id, title, web, question, answer: job.turn }]);
       write(job, r, async () => open(s, await full(), abort.signal)).catch((e) => console.error('ask:', e.message));
     } finally { if (id) opening.delete(id); }
   }
@@ -206,6 +221,7 @@ function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(confi
   return {
     api: {
       'GET /api/ask': async (_, url) => { const p = from(url); return p('only') === 'chats' ? { chats: await chats() } : p('check') ? { ...await state(true), chats: await chats() } : { ...await state(), chats: await chats() }; },
+      'GET /api/ask/options': async () => ({ ...await options(), kinds: ALL_KINDS }), 'POST /api/ask/options': setOptions,
       'GET /api/ask/starters': async () => ({ starters: await starters() }),
       'GET /api/ask/chat': async (_, url) => chat(need(from(url)('id'))),
       'GET /api/ask/search': async (_, url) => search(from(url)('q')),
@@ -220,4 +236,4 @@ function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(confi
   };
 }
 
-export default { name: 'ask', pages: ['/ask'], css: true, tables: ['ask_chats', 'ask_turns'], migrations: [MIGRATION, SAVED], make };
+export default { name: 'ask', pages: ['/ask'], css: true, tables: ['ask_chats', 'ask_turns'], migrations: [MIGRATION, SAVED, WEB], make };

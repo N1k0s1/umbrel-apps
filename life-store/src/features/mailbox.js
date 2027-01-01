@@ -12,7 +12,7 @@ CREATE TABLE core.sending (id uuid PRIMARY KEY, account text NOT NULL, mail json
 const GM = 'https://gmail.googleapis.com/gmail/v1/users/me', WAIT = 10_000, PAGE = 40, MOST = 100;
 const NOISE = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_FORUMS', 'CATEGORY_UPDATES'];
 const VIEWS = {
-  main: ['INBOX'], unread: ['INBOX', 'UNREAD'], updates: ['INBOX', 'CATEGORY_UPDATES'], promotions: ['INBOX', 'CATEGORY_PROMOTIONS'], social: ['INBOX', 'CATEGORY_SOCIAL'], forums: ['INBOX', 'CATEGORY_FORUMS'], starred: ['STARRED'], sent: ['SENT'], bin: ['TRASH'], all: [],
+  main: ['INBOX'], unread: ['INBOX', 'UNREAD'], updates: ['INBOX', 'CATEGORY_UPDATES'], promotions: ['INBOX', 'CATEGORY_PROMOTIONS'], social: ['INBOX', 'CATEGORY_SOCIAL'], forums: ['INBOX', 'CATEGORY_FORUMS'], starred: ['STARRED'], sent: ['SENT'], bin: ['TRASH'], all: [], drafts: ['INBOX'],
 };
 /** What each button does to Gmail's labels. */
 const DO = { archive: [[], ['INBOX']], inbox: [['INBOX'], []], read: [[], ['UNREAD']], unread: [['UNREAD'], []], star: [['STARRED'], []], unstar: [[], ['STARRED']] };
@@ -43,17 +43,19 @@ function make({ db, store, scheduler, need, bad, ask, enc, dec, exposed }) {
     const words = String(p('q') || '').trim().slice(0, 200), before = p('before') ? new Date(p('before')) : null; if (before && Number.isNaN(+before)) throw bad('before must be a date.');
     const want = label ? [label] : words && view === 'main' ? [] : VIEWS[view], not = label || view === 'bin' ? [] : ['TRASH', 'SPAM', ...(view === 'main' && !words ? NOISE : [])];
     const rows = await db.q(`WITH hit AS (SELECT account, meta->>'thread' AS thread, max(at) AS at FROM life.items WHERE source = 'gmail' AND kind = 'email' AND meta->>'thread' IS NOT NULL AND ($1::text IS NULL OR account = $1) AND coalesce(meta->'labels', '[]') ?& $2 AND NOT coalesce(meta->'labels', '[]') ?| $3
-          AND ($4 = '' OR tsv @@ websearch_to_tsquery('english', $4) OR title ILIKE '%' || $5 || '%' OR people ILIKE '%' || $5 || '%') GROUP BY 1, 2 HAVING $6::timestamptz IS NULL OR max(at) < $6 ORDER BY 3 DESC LIMIT ${PAGE + 1})
-      SELECT h.at AS "when", l.raw_id AS ref, l.account, l.area, l.title, l.at, left(l.body, 220) AS start, l.meta->>'from' AS "from", l.meta->>'to' AS "to", l.sent, t.n, t.unread, t.starred, t.labels, t.who, n.ask, n.needs FROM hit h
+          AND ($4 = '' OR tsv @@ websearch_to_tsquery('english', $4) OR title ILIKE '%' || $5 || '%' OR people ILIKE '%' || $5 || '%') AND (NOT $7 OR EXISTS (SELECT 1 FROM core.drafts d WHERE d.account = life.items.account AND d.thread = meta->>'thread' AND d.state = 'ready')) GROUP BY 1, 2 HAVING $6::timestamptz IS NULL OR max(at) < $6 ORDER BY 3 DESC LIMIT ${PAGE + 1})
+      SELECT h.at AS "when", l.raw_id AS ref, l.account, l.area, l.title, l.at, left(l.body, 220) AS start, l.meta->>'from' AS "from", l.meta->>'to' AS "to", l.sent, t.n, t.unread, t.starred, t.labels, t.who, n.ask, n.needs, d.state = 'ready' AS draft FROM hit h
       JOIN LATERAL (SELECT i.*, coalesce((i.meta->>'sent')::boolean, false) AS sent FROM life.items i WHERE i.source = 'gmail' AND i.kind = 'email' AND i.account = h.account AND i.meta->>'thread' = h.thread ORDER BY i.at DESC, i.raw_id DESC LIMIT 1) l ON true
       JOIN LATERAL (SELECT count(*)::int AS n, bool_or(i.meta->'labels' ? 'UNREAD') AS unread, bool_or(i.meta->'labels' ? 'STARRED') AS starred, (SELECT array_agg(DISTINCT x) FROM life.items k, jsonb_array_elements_text(coalesce(k.meta->'labels', '[]')) x WHERE k.source = 'gmail' AND k.kind = 'email' AND k.account = h.account AND k.meta->>'thread' = h.thread) AS labels, array_agg(DISTINCT i.meta->>'from') FILTER (WHERE NOT coalesce((i.meta->>'sent')::boolean, false)) AS who FROM life.items i WHERE i.source = 'gmail' AND i.kind = 'email' AND i.account = h.account AND i.meta->>'thread' = h.thread) t ON true
-      LEFT JOIN mine.mail_notes n ON n.raw_id = l.raw_id ORDER BY h.at DESC`, [p('account') || null, want, not, words, words.replace(/[\\%_]/g, '\\$&'), before]);
+      LEFT JOIN mine.mail_notes n ON n.raw_id = l.raw_id LEFT JOIN core.drafts d ON d.account = h.account AND d.thread = h.thread AND d.answers = l.raw_id ORDER BY h.at DESC`, [p('account') || null, want, not, words, words.replace(/[\\%_]/g, '\\$&'), before, view === 'drafts' && !label]);
     const more = rows.length > PAGE, shown = rows.slice(0, PAGE);
     return { threads: shown.map(({ when, ...r }) => ({ ...r, labels: (r.labels || []).filter((x) => !/^(CATEGORY_|INBOX$|UNREAD$|STARRED$|SENT$|IMPORTANT$|TRASH$|SPAM$|DRAFT$)/.test(x)) })), before: more ? shown.at(-1).when : null };
   }
   async function front() {
     const accounts = (await google.accounts()).filter((a) => a.mail), counts = await db.q("SELECT account, count(DISTINCT meta->>'thread')::int AS n FROM life.items WHERE source = 'gmail' AND kind = 'email' AND at > now() - interval '30 days' AND meta->'labels' ?& ARRAY['INBOX','UNREAD'] AND NOT meta->'labels' ?| $1 GROUP BY 1", [[...NOISE, 'TRASH', 'SPAM']]);
-    return { accounts: accounts.map((a) => ({ ...a, unread: counts.find((c) => c.account === a.name)?.n || 0 })), sending: await db.q("SELECT id, account, mail->>'subject' AS subject, status, error FROM core.sending WHERE status IN ('waiting','failed','unsure') AND created_at > now() - interval '3 days' ORDER BY created_at DESC") };
+    const tabs = await db.q(`SELECT account, CASE WHEN l ? 'CATEGORY_PROMOTIONS' THEN 'promotions' WHEN l ? 'CATEGORY_SOCIAL' THEN 'social' WHEN l ? 'CATEGORY_UPDATES' THEN 'updates' WHEN l ? 'CATEGORY_FORUMS' THEN 'forums' ELSE 'main' END AS tab, count(DISTINCT thread)::int AS n FROM (SELECT account, meta->>'thread' AS thread, meta->'labels' AS l FROM life.items WHERE source = 'gmail' AND kind = 'email' AND at > now() - interval '30 days' AND meta->'labels' ?& ARRAY['INBOX','UNREAD'] AND NOT meta->'labels' ?| ARRAY['TRASH','SPAM']) x GROUP BY 1, 2`);
+    const drafts = await db.q("SELECT d.account, count(*)::int AS n FROM core.drafts d JOIN life.items i ON i.raw_id = d.answers AND i.kind = 'email' WHERE d.state = 'ready' AND i.meta->'labels' ? 'INBOX' GROUP BY 1");
+    return { tabs, drafts, accounts: accounts.map((a) => ({ ...a, unread: counts.find((c) => c.account === a.name)?.n || 0 })), sending: await db.q("SELECT id, account, mail->>'subject' AS subject, status, error FROM core.sending WHERE status IN ('waiting','failed','unsure') AND created_at > now() - interval '3 days' ORDER BY created_at DESC") };
   }
 
   /** The conversation as Gmail has it now, put where the collector would. */

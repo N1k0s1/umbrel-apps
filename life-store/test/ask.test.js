@@ -235,3 +235,14 @@ test('turning it off forgets the address and token', async () => {
   assert.equal((await (await post('ask/settings', { off: true })).json()).set, false);
   assert.equal((await get('ask')).set, false); assert.deepEqual(await t.db.q("SELECT * FROM core.settings WHERE key = 'ask'"), []);
 });
+
+test('a chat about the web gets a search and nothing of the owner\u2019s, for as long as it lasts', async () => {
+  await post('ask/settings', { address: url, token: TOKEN }); await post('ask/options', { about: 'My secret project is Heron.', length: 'short' });
+  const first = await send({ text: 'Who won the cup?', web: true }), chat = first[0].chat; assert.equal(first[0].web, true); assert.equal(first.at(-1).type, 'done'); await send({ chat, text: 'And the year before?' });
+  for (const c of calls().slice(-2)) {
+    assert.equal(c.args[c.args.indexOf('--tools') + 1], 'WebSearch'); assert.equal(c.args[c.args.indexOf('--allowedTools') + 1], 'WebSearch'); assert.deepEqual(c.mcp, { mcpServers: {} }); assert.match(c.args[c.args.indexOf('--settings') + 1], /WebFetch/); assert.ok(!c.args[c.args.indexOf('--settings') + 1].includes('WebSearch'));
+    assert.ok(!/Heron|Pat|life_|"do":/.test(c.input + c.system), c.input);
+  }
+  const own = await send({ text: 'What is mine?' }); assert.equal(own[0].web, false); const c = calls().at(-1); assert.match(c.input, /Heron/); assert.match(c.input, /very short/); assert.equal(c.args[c.args.indexOf('--tools') + 1], ''); assert.ok(c.args[c.args.indexOf('--settings') + 1].includes('WebSearch'));
+  await send({ chat: own[0].chat, text: 'Search the web', web: true }); assert.equal(calls().at(-1).args[calls().at(-1).args.indexOf('--tools') + 1], '', 'a chat about their life never turns into one about the web');
+});

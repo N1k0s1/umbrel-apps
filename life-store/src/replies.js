@@ -12,7 +12,7 @@ const AUTOMATIC = [
   /\bverify(ing)? your (email|account)\b/i,
   /\b(order|booking|purchase|payment) confirmation\b|\bthank(s| you) for your (recent )?(order|purchase|payment)\b/i,
 ];
-const isAutomatic = (title) => !/^(re|fwd?):/i.test(title || '') && AUTOMATIC.some((re) => re.test(title || ''));
+export const isAutomatic = (title) => !/^(re|fwd?):/i.test(title || '') && AUTOMATIC.some((re) => re.test(title || ''));
 
 /**
  * Email conversations where someone the owner knows wrote last. Known means they have a page, or the owner has written to them.

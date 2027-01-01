@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, beforeEach, test } from 'node:test';
 import { encrypt } from '../src/crypto.js';
-import { timesOf } from '../src/once.js';
+import { thingsOf, timesOf } from '../src/once.js';
 import { createApp } from '../src/server.js';
 import { setup } from './helper.js';
 
@@ -16,6 +16,7 @@ const server = http.createServer(async (req, res) => {
   if (req.url === '/api/config') return say(200, { time_zone: ha.tz });
   const id = req.url.match(/^\/api\/states\/(.+)$/)?.[1]; if (id) return ha.states[id] === undefined ? say(404, {}) : say(200, { entity_id: id, state: ha.states[id] });
   if (req.method === 'POST' && req.url === '/api/services/input_datetime/set_datetime') { const b = JSON.parse(body); ha.calls.push(b); if (ha.states[b.entity_id] !== undefined) ha.states[b.entity_id] = b.datetime; return say(200, []); }
+  const turn = req.url.match(/^\/api\/services\/(\w+)\/turn_(on|off)$/); if (turn) { const b = JSON.parse(body); ha.calls.push([turn[2], b]); if (!['scene', 'script'].includes(turn[1])) ha.states[b.entity_id] = turn[2]; return say(200, []); }
   say(404, {});
 });
 
@@ -89,4 +90,16 @@ test('the assistant is told which times there are and what is set, and a questio
     assert.match(asked[0].context, /"do":"time"/); assert.match(asked[0].context, /Wake up: usually 5:30am on weekdays\. Set for \w{3} \d+ \w{3,4} at 7:00/); assert.match(asked[0].context, /Nag: usually 9pm to 4am\. Nothing set/);
     ha.down = true; await (await post('ask/send', { text: 'And now?' })).text(); assert.equal(asked.length, 2); assert.match(asked[1].context, /not answering/);
   } finally { bridge.close(); }
+});
+
+test('only things that are safe to switch can be named', () => {
+  assert.deepEqual(thingsOf({ controls: 'Lamp = light.lamp, Door = lock.front, Garage = cover.garage, Alarm = alarm_control_panel.home, Film = scene.film' }).map((x) => x.name), ['Lamp', 'Film']);
+});
+
+test('a light goes on after the tap, with undo, and one with no power says so', async () => {
+  await t.db.q("UPDATE core.connections SET config = config || $1 WHERE source = 'home-assistant'", [JSON.stringify({ controls: 'Lamp = light.lamp, Film = scene.film' })]); ha.states['light.lamp'] = 'off'; ha.states['scene.film'] = 'unknown';
+  const o = await offer([{ do: 'home', which: 'lamp', on: true, brightness: 40 }]); assert.equal(o.title, 'Turn on: Lamp'); assert.equal(o.verb, 'Do it'); assert.equal(ha.calls.length, 0);
+  assert.equal((await save(o.id)).status, 200); assert.deepEqual(ha.calls.at(-1), ['on', { entity_id: 'light.lamp', brightness_pct: 40 }]); assert.equal((await save(o.id, 0, true)).status, 200); assert.equal(ha.states['light.lamp'], 'off');
+  const f = await offer([{ do: 'home', which: 'Film' }]); assert.equal(f.verb, 'Start'); await save(f.id); assert.equal((await save(f.id, 0, true)).status, 409, 'a scene cannot be taken back');
+  ha.states['light.lamp'] = 'unavailable'; assert.match((await offer([{ do: 'home', which: 'Lamp', on: false }])).problem, /at the wall/); assert.ok((await offer([{ do: 'home', which: 'Lamp', on: true, brightness: 900 }])).problem); assert.ok((await offer([{ do: 'home', which: 'lock.front', on: true }])).problem);
 });
