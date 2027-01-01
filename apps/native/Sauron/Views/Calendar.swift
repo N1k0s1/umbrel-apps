@@ -1,14 +1,14 @@
 import SwiftUI
 
 /// What is being planned: a new event at a time, or changes to one.
-struct Plan: Identifiable { let id = UUID(); var at = Date.now; var ref: Int?; var was: J = .none; var calendars: [J] = [] }
+struct Plan: Identifiable { let id = UUID(); var at = Date.now; var ref: Int?; var was: J = .none; var start: J = .none; var calendars: [J] = [] }
 
 extension Sauron {
   /// Opens the form for an event, or asks to be allowed first when the calendar can only be read.
-  func plan(at: Date = Plan.soon, ref: Int? = nil) {
+  func plan(at: Date = Plan.soon, ref: Int? = nil, start: J = .none) {
     Task { do {
       let all = try await client.get("calendar/calendars"), was = ref == nil ? J.none : try await client.get("calendar/event", ["ref": ref.map(String.init)])
-      if ref != nil ? !was.can.on : all.calendars.list.isEmpty { if let n = ref != nil ? was.account.text : all.accounts.list.first?.name.text { allowing = Named(id: n) } else { say("Connect Google Calendar in Settings, in a browser, first.") } } else { planning = Plan(at: at, ref: ref, was: was, calendars: all.calendars.list) }
+      if ref != nil ? !was.can.on : all.calendars.list.isEmpty { if let n = ref != nil ? was.account.text : all.accounts.list.first?.name.text { allowing = Named(id: n) } else { say("Connect Google Calendar in Settings, in a browser, first.") } } else { planning = Plan(at: at, ref: ref, was: was, start: start, calendars: all.calendars.list) }
     } catch { fail(error) } }
   }
 }
@@ -131,6 +131,7 @@ struct PlanForm: View {
       .onAppear {
         guard !set else { return }; let e = plan.was; from = e.start.date ?? plan.at; to = e.end.date ?? from.addingTimeInterval(3600)
         if plan.ref != nil { title = e.title.str; all = e.all_day.on; place = e.place.str; notes = e.notes.str.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive]).replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression); guests = e.guests.list.filter { !$0.me.on }.map { g in g.name.text.map { "\($0.filter { !"\",<>".contains($0) }) <\(g.email.str)>" } ?? g.email.str }.joined(separator: ", ") }
+        else if plan.start.exists { let s = plan.start; title = s.title.str; all = s.all_day.on; to = from.addingTimeInterval(Double(s.minutes.int ?? 60) * 60); place = s.place.str; notes = s.notes.str; guests = s.guests.str }
         let last = UserDefaults.standard.string(forKey: "planwith") ?? ""; cal = plan.calendars.contains { key($0) == last } ? last : (plan.calendars.first { $0.main.on } ?? plan.calendars.first).map(key) ?? ""; Task { set = true }
       }
   }

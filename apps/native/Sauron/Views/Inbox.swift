@@ -36,26 +36,30 @@ struct InboxView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p
   @AppStorage("mailaccount") private var account = ""; @State private var view = "main"; @State private var q = ""; @State private var asked = ""
   @State private var older: [J] = []; @State private var before: String?; @State private var choosing = false; @State private var picked: Set<Int> = []; @State private var accounts: [J] = []
-  private let views = [("main", "Main"), ("unread", "Unread"), ("starred", "Starred"), ("updates", "Updates"), ("promotions", "Promotions"), ("social", "Social"), ("sent", "Sent"), ("all", "All mail"), ("bin", "Bin")]
+  @State private var setting = false; @State private var counts: J = .none
+  private let places = [("main", "Inbox"), ("starred", "Starred"), ("drafts", "Drafts ready"), ("unread", "Unread"), ("sent", "Sent"), ("all", "All mail"), ("bin", "Bin")], tabs = [("main", "Primary"), ("updates", "Updates"), ("promotions", "Promotions"), ("social", "Social"), ("forums", "Forums")]
+  private var sorting: Bool { asked.isEmpty && tabs.contains { $0.0 == view } }
+  private func sum(_ rows: J, _ tab: String? = nil) -> Int { rows.list.filter { (account.isEmpty || $0.account.str == account) && (tab == nil || $0.tab.str == tab) }.reduce(0) { $0 + ($1.n.int ?? 0) } }
   private var query: [String: String?] { ["account": account.isEmpty ? nil : account, "view": view, "q": asked.isEmpty ? nil : asked] }
   var body: some View {
-    let _ = (older, before, accounts) // Read here so the page redraws whichever answer comes first. See NotesView.
-    Sheet(title: "Inbox", most: 900, side: { HStack { Button("New email", systemImage: "square.and.pencil") { app.write(Draft(account: account.isEmpty || !can(account) ? nil : account)) }.buttonStyle(.main); Button("Needs reply") { app.go(.replies) }.buttonStyle(.pill); Button(choosing ? "Done" : "Choose") { choosing.toggle(); picked = [] }.buttonStyle(.pill) } }) {
+    let _ = (older, before, accounts, counts) // Read here so the page redraws whichever answer comes first. See NotesView.
+    Sheet(title: "Inbox", most: 900, side: { HStack { Button("New email", systemImage: "square.and.pencil") { app.write(Draft(account: account.isEmpty || !can(account) ? nil : account)) }.buttonStyle(.main); Button(choosing ? "Done" : "Choose") { choosing.toggle(); picked = [] }.buttonStyle(.pill); Button("Drafts", systemImage: "sparkles") { setting = true }.labelStyle(.iconOnly).buttonStyle(.pill) } }) {
       Load(path: "inbox/accounts") { d in VStack(alignment: .leading, spacing: 12) {
         if d.accounts.list.count > 1 { Seg(all: [("", named("All", d.accounts.list.reduce(0) { $0 + ($1.unread.int ?? 0) }))] + d.accounts.list.map { ($0.name.str, named($0.name.str, $0.unread.int ?? 0)) }, on: $account) }
         ForEach(d.sending.list.filter { $0.error.exists }, id: \.id) { s in Label("\u{201c}\(s.subject.text ?? "No subject")\u{201d} from \(s.account.str): \(s.error.str)", systemImage: "exclamationmark.triangle").font(.system(size: 14)).foregroundStyle(p.bad).padding(14).frame(maxWidth: .infinity, alignment: .leading).panel(16) }
         ForEach(d.accounts.list.filter { !$0.can.mail.on && (account.isEmpty || $0.name.str == account) }, id: \.name) { a in HStack { Text("Sauron can read \(a.name.str), but not sort or send from it yet.").font(.system(size: 14)); Spacer(); Button("Allow changes") { app.allowing = Named(id: a.name.str) }.buttonStyle(.smallPill) }.padding(14).panel(16) }
         if d.accounts.list.isEmpty { Empty("No email account yet. Connect Gmail in Settings, in a browser.").panel() }
-      }.onChange(of: d, initial: true) { accounts = d.accounts.list; if !account.isEmpty, !accounts.contains(where: { $0.name.str == account }) { account = "" } } }
+      }.onChange(of: d, initial: true) { accounts = d.accounts.list; counts = d; if !account.isEmpty, !accounts.contains(where: { $0.name.str == account }) { account = "" } } }
       TextField("Search all your mail", text: $q).textFieldStyle(Field()).autocorrectionDisabled().task(id: q) { try? await Task.sleep(for: .milliseconds(300)); if !Task.isCancelled { asked = q.trimmingCharacters(in: .whitespaces) } }
-      Seg(all: views, on: $view)
+      Seg(all: places.map { ($0.0, $0.0 == "drafts" ? named($0.1, sum(counts.drafts)) : $0.1) }, on: Binding { sorting ? "main" : view } set: { view = $0 })
+      if sorting { Seg(all: tabs.map { ($0.0, named($0.1, sum(counts.tabs, $0.0))) }, on: $view) }
       if choosing { HStack { Text("\(picked.count) chosen").fontWeight(.semibold); Spacer(); Button("Archive") { all("archive", "archived") }.buttonStyle(.smallPill); Button("Mark read") { all("read", "marked read") }.buttonStyle(.smallPill); Button("Bin") { all("bin", "moved to the bin") }.buttonStyle(.smallPill) }.disabled(picked.isEmpty).padding(12).panel(16) }
       Load(path: "inbox", query: query) { d in
         let rows = d.threads.list + older
         if rows.isEmpty { Empty(asked.isEmpty ? "Nothing here." : "No email with those words.").panel() } else { VStack(spacing: 0) { Lines(rows, pad: 11) { row($0) } }.padding(.horizontal, 16).panel() }
         if let b = older.isEmpty ? d.before.text : before { Button("Older") { Task { do { let j = try await app.client.get("inbox", query.merging(["before": b]) { $1 }); older += j.threads.list; before = j.before.text } catch { app.fail(error) } } }.buttonStyle(.pill).frame(maxWidth: .infinity) }
       }
-    }.onChange(of: query.description) { older = []; before = nil; picked = [] }.onChange(of: app.turn) { older = []; before = nil }
+    }.onChange(of: query.description) { older = []; before = nil; picked = [] }.onChange(of: app.turn) { older = []; before = nil }.sheet(isPresented: $setting) { DraftsForm() }
   }
   private func named(_ n: String, _ unread: Int) -> String { unread > 0 ? "\(n) \(unread.formatted())" : n }
   private func can(_ a: String) -> Bool { accounts.first { $0.name.str == a }?.can.mail.on ?? false }
@@ -66,7 +70,7 @@ struct InboxView: View {
         HStack(spacing: 6) { if t.unread.on { Circle().fill(p.hot).frame(width: 8, height: 8).accessibilityLabel("Unread") }; Text((t.sent.on ? "To \(sender(t.to.str))" : sender(t["from"].str)) + ((t.n.int ?? 1) > 1 ? " (\(t.n.int!))" : "")).fontWeight(t.unread.on ? .bold : .medium).lineLimit(1); Spacer(); if t.starred.on { Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(p.hot).accessibilityLabel("Starred") }; Text(when(t.at.date)).soft() }
         Text(t.title.text ?? "No subject").font(.system(size: 15, weight: t.unread.on ? .semibold : .regular)).lineLimit(1)
         Text(t.needs.on && t.ask.exists ? "Wants: \(t.ask.str)" : t.start.str.split(whereSeparator: \.isWhitespace).joined(separator: " ")).soft(14).lineLimit(1)
-        if account.isEmpty || !t.labels.list.isEmpty { HStack(spacing: 5) { if account.isEmpty { Tag(text: t.account.str) }; ForEach(t.labels.list.prefix(3), id: \.self) { Tag(text: $0.str) } }.padding(.top, 2) }
+        if account.isEmpty || t.draft.on || !t.labels.list.isEmpty { HStack(spacing: 5) { if t.draft.on { Text("Draft ready").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.hotInk).padding(.horizontal, 10).padding(.vertical, 3).background(Capsule().fill(p.hot)) }; if account.isEmpty { Tag(text: t.account.str) }; ForEach(t.labels.list.prefix(3), id: \.self) { Tag(text: $0.str) } }.padding(.top, 2) }
       }.frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.quiet)
         .contextMenu { Button("Archive", systemImage: "archivebox") { one(t, "archive", "Archived.") }; Button(t.starred.on ? "Unstar" : "Star", systemImage: "star") { one(t, t.starred.on ? "unstar" : "star", nil) }; Button(t.unread.on ? "Mark read" : "Mark unread", systemImage: "envelope.badge") { one(t, t.unread.on ? "read" : "unread", nil) }; Button("Bin", systemImage: "trash", role: .destructive) { one(t, "bin", "Moved to the bin.") } }
     }
@@ -104,6 +108,7 @@ struct MailView: View {
           Button("Bin", role: .destructive) { act("bin", "Moved to the bin.", leave: true) }.buttonStyle(.pill)
         }
         ForEach(mails, id: \.ref) { m in Letter(m: m, open: m == mails.last || m == theirs) }
+        if let r = t.ref.int, mails.last?.mine.on == false { Waiting(ref: r) { words in reply(mails, theirs, all: false, words: words) } }
         if let u = mails.last?.url.text.flatMap(URL.init) { Link("Open in Gmail", destination: u).font(.system(size: 14)).underline() }
       }
     }.padding(16).frame(maxWidth: 820).frame(maxWidth: .infinity) }
@@ -117,7 +122,7 @@ struct MailView: View {
   private func act(_ what: String, _ done: String?, leave: Bool = false, then: @escaping () -> Void = {}) { guard can else { app.allowing = Named(id: t.account.str); return }; Task { if await app.act("inbox/do", ["ref": t.ref.int, "do": what], done) != nil { then(); if leave { close() } } } }
   /// Everyone on it but the owner. A comma inside quotes is part of a name.
   private func everyone(_ m: J) -> [String] { var out = [""], quoted = false; for c in [m["from"].str, m.to.str].filter({ !$0.isEmpty }).joined(separator: ",") { if c == "\"" { quoted.toggle() }; if c == ",", !quoted { out.append("") } else { out[out.count - 1].append(c) } }; return out.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && (me.isEmpty || !$0.lowercased().contains(me.lowercased())) } }
-  private func reply(_ mails: [J], _ m: J, all: Bool) { app.write(Draft(account: t.account.str, to: all ? everyone(m).joined(separator: ", ") : m.mine.on ? m.to.str : m["from"].str, subject: t.title.str.lowercased().hasPrefix("re:") ? t.title.str : "Re: \(t.title.str)", body: quoted(m), answers: mails.last?.ref.int)) }
+  private func reply(_ mails: [J], _ m: J, all: Bool, words: String = "") { app.write(Draft(account: t.account.str, to: all ? everyone(m).joined(separator: ", ") : m.mine.on ? m.to.str : m["from"].str, subject: t.title.str.lowercased().hasPrefix("re:") ? t.title.str : "Re: \(t.title.str)", body: words + quoted(m), answers: mails.last?.ref.int)) }
 }
 /// One email, with what it quotes folded away.
 struct Letter: View {

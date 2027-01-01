@@ -66,3 +66,8 @@ test('an email passed on is read with what was passed on, and an answer without 
   await on(); await put(mail('Personal', 'a', 'Sent from my iPhone\n\nBegin forwarded message:\n\nFrom: Bo <bo@example.com>\nDate: 1 May\n\nThe list has nine architects on it.')); const j = await next(); assert.match(j.prompt, /nine architects/); await done(j, 'Thanks.');
   await put(mail('Personal', 'b', 'Yes, that all sounds right to me, and I will bring the tape and the signs along on the day.\n\nOn Mon, 4 May, Me wrote:\n> an old thing')); assert.ok(!(await next()).prompt.includes('an old thing'));
 });
+
+test('once it is answered, a draft is no longer counted or listed', async () => {
+  await on(); await put(mail('Personal', 'a', 'Are you coming on Saturday?')); await done(await next(), 'Yep.'); assert.equal((await get('inbox?view=drafts')).threads.length, 1);
+  await put(mail('Personal', 'a', 'Yes I am.', { sent: true, from: 'me@example.com', to: 'ann@example.com', hours: 0.1, labels: ['SENT'] })); assert.equal((await get('inbox?view=drafts')).threads.length, 0); assert.deepEqual((await get('inbox/accounts')).drafts, []);
+});

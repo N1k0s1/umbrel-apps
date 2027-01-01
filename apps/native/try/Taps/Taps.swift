@@ -55,4 +55,17 @@ final class Taps: XCTestCase {
     more("Inbox"); press("Allow changes"); see("Open Google"); sleep(1); shot("42 allow"); press("Cancel")
     more("Calendar"); see("Dentist"); sleep(1); shot("43 day"); press("Week"); sleep(2); shot("44 week"); press("Month"); sleep(2); shot("45 month"); press("Day"); press("New event"); type(app.textFields["What"], "Sail with Mia"); sleep(1); shot("46 new event"); press("Save"); see("Saved."); sleep(1); shot("47 event saved"); press("Sail with Mia"); press("Change"); see("Change event"); sleep(1); shot("48 change event"); press("Cancel"); press("Call it off"); see("Call it off?"); sleep(1); shot("49 call it off"); press("Yes, call it off"); see("Called off")
   }
+
+  /// A draft under an email, what Ask may do, and an alarm. Named to run last, because the first one signs in.
+  func testReplyDraftsAndOptions() throws {
+    continueAfterFailure = false
+    app.launchArguments = ["-scene", "dusk"]; app.launch()
+    if app.textFields["100.64.0.1:38591"].waitForExistence(timeout: 6) { type(app.textFields.firstMatch, "127.0.0.1:18099"); press("Continue"); type(app.secureTextFields.firstMatch, "setup-password\n") }
+    see("Worth doing")
+    more("Inbox"); see("Draft ready"); sleep(1); shot("50 inbox drafts"); press("Promotions"); see("Regatta results are in"); press("Drafts ready"); see("Is the club hall booked"); let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Is the club hall booked'")).firstMatch; row.tap()
+    see("Draft by Pat"); see("To fill in: [how many people]"); sleep(1); for _ in 0..<4 where !app.buttons["Check and send"].isHittable { app.swipeUp(velocity: .slow) }; shot("51 draft"); press("Check and send"); see("Reply"); see("Yep, it is booked"); sleep(1); shot("52 draft to send"); press("Cancel")
+    more("Inbox"); if app.buttons["Drafts"].waitForExistence(timeout: 10) { app.buttons["Drafts"].tap() }; see("Write drafts for me"); sleep(1); shot("53 draft settings"); press("Cancel")
+    tab("Ask"); see("The web"); press("The web"); see("sees nothing of yours"); shot("54 ask the web"); press("My life"); press("Options"); see("What it should know"); sleep(1); shot("55 ask options"); app.swipeUp(); sleep(1); shot("56 what it may do"); press("Cancel")
+    tab("More"); tab("More"); for _ in 0..<8 where !app.buttons["Add an alarm"].exists || !app.buttons["Add an alarm"].isHittable { app.swipeUp() }; press("Add an alarm"); see("through silent and Focus"); sleep(1); shot("57 alarm"); press("Cancel")
+  }
 }

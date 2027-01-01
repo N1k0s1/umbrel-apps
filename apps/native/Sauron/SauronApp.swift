@@ -90,6 +90,7 @@ struct Root: View {
     #endif
     .sheet(isPresented: Bindable(app).finding) { QuickFind().environment(\.paint, paint).environment(app) }
     .sheet(item: Bindable(app).drafting) { Compose(d: $0).environment(\.paint, paint).environment(app) }
+    .sheet(item: Bindable(app).ringing) { AlarmForm(r: $0).environment(\.paint, paint).environment(app) }
     .sheet(item: Bindable(app).planning) { PlanForm(plan: $0).environment(\.paint, paint).environment(app) }
     .sheet(item: Bindable(app).allowing) { Allow(name: $0.id).environment(\.paint, paint).environment(app) }
     .onOpenURL { u in app.open(address: u.absoluteString) }

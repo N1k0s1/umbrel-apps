@@ -3,36 +3,47 @@ import SwiftUI
 
 struct AskView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
-  @State private var turns: [Said] = []; @State private var chat: Int?; @State private var title = ""; @State private var text = ""; @State private var deeper = false; @State private var busy = false; @State private var doing: String?; @State private var starters: [String] = []; @State private var state: J = .none; @State private var listing = false; @State private var work: Task<Void, Never>?; @FocusState private var typing: Bool
+  @State private var turns: [Said] = []; @State private var chat: Int?; @State private var title = ""; @State private var text = ""; @State private var deeper = false; @State private var web = false; @State private var options = false; @State private var busy = false; @State private var doing: String?; @State private var starters: [String] = []; @State private var state: J = .none; @State private var listing = false; @State private var work: Task<Void, Never>?; @FocusState private var typing: Bool
   struct Said: Identifiable { let id = UUID(); let me: Bool; var text: String; var turn: Int?; var wrong: String?; var offers: [J] = [] }
   var body: some View {
     VStack(spacing: 0) {
       ScrollViewReader { r in ScrollView { VStack(alignment: .leading, spacing: 14) {
         if turns.isEmpty { VStack(alignment: .leading, spacing: 14) {
-          Text("Ask").font(.system(size: 38, weight: .bold)).tracking(-1); Text(state.exists && !state.set.on ? "Your assistant is not set up yet. Do it once on the Ask page in a browser." : "It reads what Sauron has collected. It can offer to save things, and saves nothing until you say so.").foregroundStyle(p.soft)
-          ForEach(starters, id: \.self) { s in Button { send(s) } label: { Text(s).multilineTextAlignment(.leading).padding(14).frame(maxWidth: .infinity, alignment: .leading).panel(16) }.buttonStyle(.quiet) }
+          Text("Ask").font(.system(size: 38, weight: .bold)).tracking(-1); Text(state.exists && !state.set.on ? "Your assistant is not set up yet. Do it once on the Ask page in a browser." : web ? "It searches the web, and sees nothing of yours. That keeps your records out of searches." : "It reads what Sauron has collected. It can offer to do things, and does nothing until you say so.").foregroundStyle(p.soft)
+          if state.set.on { Seg(all: [(false, "My life"), (true, "The web")], on: $web) }
+          if !web { ForEach(starters, id: \.self) { s in Button { send(s) } label: { Text(s).multilineTextAlignment(.leading).padding(14).frame(maxWidth: .infinity, alignment: .leading).panel(16) }.buttonStyle(.quiet) } }
         } }
         ForEach(turns) { t in
           if t.me { HStack { Spacer(minLength: 50); Text(t.text).textSelection(.enabled).padding(.horizontal, 16).padding(.vertical, 11).background(RoundedRectangle(cornerRadius: 20).fill(p.mine)) } }
           else { VStack(alignment: .leading, spacing: 10) {
             if !t.text.isEmpty { Written(text: t.text) } else if busy, t.id == turns.last?.id { HStack { ProgressView().controlSize(.small); Text(doing ?? "Thinking").soft() } }
             if let w = t.wrong { Text(w).foregroundStyle(p.bad) }
-            ForEach(Array(t.offers.enumerated()), id: \.offset) { i, o in Offer(o: o) { save(t, o.n.int ?? i, undo: $0) } }
+            ForEach(Array(t.offers.enumerated()), id: \.offset) { i, o in Offer(o: o, open: open) { save(t, o.n.int ?? i, undo: $0) } }
           }.padding(16).frame(maxWidth: .infinity, alignment: .leading).panel() }
         }; Color.clear.frame(height: 1).id("end")
       }.padding(16).frame(maxWidth: 820).frame(maxWidth: .infinity) }.onChange(of: turns.last?.text) { r.scrollTo("end", anchor: .bottom) }.onChange(of: turns.count) { withAnimation { r.scrollTo("end", anchor: .bottom) } }.scrollDismissesKeyboard(.interactively) }
       HStack(alignment: .bottom, spacing: 8) {
-        TextField("Ask anything", text: $text, axis: .vertical).lineLimit(1...6).textFieldStyle(Field()).focused($typing).onSubmit { send(text) }.submitLabel(.send).accessibilityLabel("Question")
+        TextField(web && turns.isEmpty ? "Ask the web" : "Ask anything", text: $text, axis: .vertical).lineLimit(1...6).textFieldStyle(Field()).focused($typing).onSubmit { send(text) }.submitLabel(.send).accessibilityLabel("Question")
         Menu { Picker("How", selection: $deeper) { Label("Quick", systemImage: "hare").tag(false); Label("Deeper", systemImage: "brain").tag(true) } } label: { Image(systemName: deeper ? "brain" : "hare").frame(width: 40, height: 40).background(Circle().fill(p.lift)) }.menuIndicator(.hidden).fixedSize()
         Button(busy ? "Stop" : "Send", systemImage: busy ? "stop.fill" : "arrow.up") { busy ? stop() : send(text) }.labelStyle(.iconOnly).buttonStyle(.main).disabled(!busy && text.trimmingCharacters(in: .whitespaces).isEmpty)
       }.padding(12).frame(maxWidth: 820).glass(26).padding(.horizontal, 12).padding(.bottom, 10)
     }
-    .toolbar { ToolbarItemGroup { Button("Chats", systemImage: "clock") { listing = true }; Button("New chat", systemImage: "square.and.pencil") { begin() } } }
+    .toolbar { ToolbarItemGroup { Button("Options", systemImage: "slider.horizontal.3") { options = true }; Button("Chats", systemImage: "clock") { listing = true }; Button("New chat", systemImage: "square.and.pencil") { begin() } } }
+    .sheet(isPresented: $options) { AskOptions { m in deeper = m == "deeper"; Task { starters = (try? await app.client.get("ask/starters"))?.starters.list.map(\.str) ?? starters } } }
     .sheet(isPresented: $listing) { Chats { open($0) } }
     .task { state = (try? await app.client.get("ask")) ?? .none; starters = (try? await app.client.get("ask/starters"))?.starters.list.map(\.str) ?? []; if let q = app.question { app.question = nil; if q.isEmpty { typing = true } else { begin(); send(q) } } }
     .onChange(of: app.question) { _, q in if let q, !q.isEmpty { app.question = nil; begin(); send(q) } }
   }
-  private func begin() { work?.cancel(); turns = []; chat = nil; busy = false; doing = nil }
+  /// What only opens a form, filled in, for the owner to finish.
+  private func open(_ o: J) {
+    switch o.what.str {
+    case "email": app.write(Draft(account: o.account.text, to: o.to.str, cc: o.cc.str, subject: o.subject.str, body: o["body"].str))
+    case "event": app.plan(at: o.at.date ?? Plan.soon, start: o)
+    case "alarm": if Alarms.can { app.ringing = Ringing(at: o.at.date ?? .now, title: o.title.str) } else { app.say("Alarms are set from the iPhone app, on iOS 26 or later.") }
+    default: break
+    }
+  }
+  private func begin() { work?.cancel(); turns = []; web = false; chat = nil; busy = false; doing = nil }
   private func stop() { if let chat { app.client.quietly("ask/stop", ["chat": chat]) }; work?.cancel(); busy = false }
   private func open(_ id: Int) {
     begin(); Task { do { let j = try await app.client.get("ask/chat", ["id": String(id)]); chat = id; turns = j.turns.list.map { Said(me: $0.role.str == "me", text: $0["text"].str, turn: $0.id.int, wrong: $0.error.text) }; for i in turns.indices where !turns[i].me { await offers(i) } } catch { app.fail(error) } }
@@ -41,11 +52,11 @@ struct AskView: View {
     let q = q.trimmingCharacters(in: .whitespacesAndNewlines); guard !q.isEmpty, !busy else { return }; text = ""; typing = false; busy = true; doing = nil; turns.append(Said(me: true, text: q)); turns.append(Said(me: false, text: "")); let at = turns.count - 1
     work = Task {
       do {
-        for try await e in try await app.client.lines("ask/send", ["text": q, "chat": chat, "model": deeper ? "deeper" : "quick"]) { guard turns.indices.contains(at) else { return }
+        for try await e in try await app.client.lines("ask/send", ["text": q, "chat": chat, "model": deeper ? "deeper" : "quick", "web": web && chat == nil ? true : nil]) { guard turns.indices.contains(at) else { return }
           switch e.type.str {
           case "chat": chat = e.chat.int; turns[at].turn = e.answer.int
           case "text": turns[at].text += e["text"].str
-          case "tool": doing = "Looking through your data"
+          case "tool": doing = e.name.str == "WebSearch" ? "Searching the web" : "Looking through your data"
           case "error": turns[at].wrong = e.error.str
           default: break
           } }
@@ -58,7 +69,7 @@ struct AskView: View {
   private func save(_ t: Said, _ n: Int, undo: Bool) { Task { if await app.act("ask/save", ["turn": t.turn, "n": n, "undo": undo], undo ? "Undone." : "Saved.") != nil, let i = turns.firstIndex(where: { $0.id == t.id }) { await offers(i) } } }
 }
 extension Client { func quietly(_ path: String, _ body: [String: Any?]) { Task { _ = try? await post(path, body) } } }
-struct Offer: View { @Environment(\.paint) private var p; let o: J, act: (Bool) -> Void; var body: some View { let saved = o.saved.exists; HStack { VStack(alignment: .leading, spacing: 1) { Text(o.title.text ?? o.what.str).fontWeight(.semibold); if let d = o.detail.text ?? o.about.text { Text(d).soft() }; if let e = o.problem.text { Text(e).font(.system(size: 13)).foregroundStyle(p.bad) } }; Spacer(); if !o.problem.exists { Button(saved ? "Undo" : "Save") { act(saved) }.buttonStyle(Pill(main: !saved, small: true)) } }.padding(12).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)) } }
+struct Offer: View { @Environment(\.paint) private var p; let o: J; var open: (J) -> Void = { _ in }; let act: (Bool) -> Void; var body: some View { let saved = o.saved.exists; HStack { VStack(alignment: .leading, spacing: 1) { Text(o.title.text ?? o.what.str).fontWeight(.semibold); if let d = o.detail.text ?? o.about.text { Text(d).soft().lineLimit(8) }; if let e = o.problem.text { Text(e).font(.system(size: 13)).foregroundStyle(p.bad) } }; Spacer(); if o.open.exists { Button(o.open.what.str == "email" ? "Check and send" : o.open.what.str == "alarm" ? "Set" : "Check and add") { open(o.open) }.buttonStyle(Pill(main: true, small: true)) } else if !o.problem.exists { Button(saved ? "Undo" : o.verb.text ?? "Save") { act(saved) }.buttonStyle(Pill(main: !saved, small: true)) } }.padding(12).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)) } }
 /// Headings, lists and bold, as the assistant writes them.
 struct Written: View {
   let text: String
@@ -178,6 +189,7 @@ struct SettingsView: View {
     Card("faceid", "Lock") { Toggle("Ask for Face ID when it opens", isOn: $lock) }
     #endif
     Pushes()
+    AlarmCard()
     Load(path: "status") { s in
       let wrong = s.sources.list.filter { ["failing", "stale"].contains($0.status.str) || $0.notice.exists }
       Card("antenna.radiowaves.left.and.right", "Sources") {

@@ -29,6 +29,7 @@ struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var u
   /// What is open over the page: an email being written, an event being planned, an account to be allowed.
   var drafting: Draft?
   var planning: Plan?
+  var ringing: Ringing?
   var allowing: Named?
   var senders: [J] = []
   @ObservationIgnored var unsent: (id: String, draft: Draft)?
