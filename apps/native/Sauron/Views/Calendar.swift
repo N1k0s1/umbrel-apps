@@ -31,24 +31,25 @@ struct CalendarView: View {
   private func monday(_ d: String) -> String { let w = Day.read(d).map { Calendar.current.component(.weekday, from: $0) } ?? 2; return Day.add(d, -((w + 5) % 7)) }
   private func name(_ e: J) -> String { e.calendar.text ?? e.account.str }
   private var hidden: Set<String> { Set(off.split(separator: "\n").map(String.init)) }
-  private var title: String { let d = Day.read(mode == "week" ? Day.add(monday(day), 3) : day) ?? .now; return mode == "day" ? (wide ? d.formatted(.dateTime.weekday(.wide).day().month(.wide)) : d.formatted(.dateTime.weekday(.abbreviated).day().month(.wide))) : d.formatted(.dateTime.month(.wide).year()) }
+  private var title: String { if mode == "list" { return "Calendar" }; let d = Day.read(mode == "week" ? Day.add(monday(day), 3) : day) ?? .now; return mode == "day" ? (wide ? d.formatted(.dateTime.weekday(.wide).day().month(.wide)) : d.formatted(.dateTime.weekday(.abbreviated).day().month(.wide))) : d.formatted(.dateTime.month(.wide).year()) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      HStack(alignment: .center) { Text(title).font(.system(size: wide ? 38 : 28, weight: .bold)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7); Spacer(); if wide { Button("As a list") { app.go(.events) }.buttonStyle(.pill) }; Button("New event", systemImage: "plus") { app.plan(at: day == Day.today ? Plan.soon : at(day, 9 * 60)) }.buttonStyle(.main) }
-      HStack(spacing: 6) {
-        Button("Before", systemImage: "chevron.left") { move(-1) }.labelStyle(.iconOnly).buttonStyle(.smallPill); Button("Today") { day = Day.today }.buttonStyle(.smallPill); Button("After", systemImage: "chevron.right") { move(1) }.labelStyle(.iconOnly).buttonStyle(.smallPill)
-        Spacer(); ForEach([("month", "Month"), ("week", "Week"), ("day", "Day")], id: \.0) { k, t in Button(t) { chosen = k }.buttonStyle(Pill(on: mode == k, small: true)).accessibilityAddTraits(mode == k ? .isSelected : []) }
-      }
-      Load(path: "calendar", query: ["from": days.first, "to": days.last]) { d in
+      HStack(alignment: .center) { Text(title).font(.system(size: wide ? 38 : 28, weight: .bold)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7); Spacer(); Button("New event", systemImage: "plus") { app.plan(at: day == Day.today ? Plan.soon : at(day, 9 * 60)) }.buttonStyle(.main) }
+      if wide { HStack(spacing: 6) { steps; Spacer(); switcher } } else { switcher.frame(maxWidth: .infinity, alignment: .leading); if mode != "list" { steps } }
+      if mode == "list" { EventsList().frame(maxHeight: .infinity, alignment: .top) } else { Load(path: "calendar", query: ["from": days.first, "to": days.last]) { d in
         let all = d.events.list.filter { !hidden.contains(name($0)) }, names = Array(Set(d.events.list.map(name))).sorted()
         VStack(alignment: .leading, spacing: 10) {
           if mode == "month" { month(all, d.today.str) } else { hours(all, d.today.str) }
           if names.count > 1 { ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(names, id: \.self) { n in let on = !hidden.contains(n); Button { var h = hidden; if on { h.insert(n) } else { h.remove(n) }; off = h.sorted().joined(separator: "\n") } label: { Label { Text(n) } icon: { Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(hue(n)) } }.buttonStyle(.smallPill).accessibilityAddTraits(on ? .isSelected : []) } } }.scrollIndicators(.hidden) }
         }
-      }.frame(maxHeight: .infinity, alignment: .top)
+      }.frame(maxHeight: .infinity, alignment: .top) }
     }.padding(.horizontal, wide ? 24 : 12).padding(.top, 8).padding(.bottom, wide ? 16 : 8).foregroundStyle(p.ink)
   }
+  @ViewBuilder private var steps: some View {
+    if mode != "list" { HStack(spacing: 6) { Button("Before", systemImage: "chevron.left") { move(-1) }.labelStyle(.iconOnly).buttonStyle(.smallPill); Button("Today") { day = Day.today }.buttonStyle(.smallPill); Button("After", systemImage: "chevron.right") { move(1) }.labelStyle(.iconOnly).buttonStyle(.smallPill) } }
+  }
+  private var switcher: some View { HStack(spacing: 6) { ForEach([("month", "Month"), ("week", "Week"), ("day", "Day"), ("list", "List")], id: \.0) { k, t in Button(t) { chosen = k }.buttonStyle(Pill(on: mode == k, small: true)).accessibilityAddTraits(mode == k ? .isSelected : []) } } }
   private func at(_ d: String, _ minutes: Int) -> Date { Calendar.current.date(byAdding: .minute, value: minutes, to: Day.read(d) ?? .now) ?? .now }
   private func move(_ k: Int) { day = mode == "month" ? Day.read(first).flatMap { Calendar.current.date(byAdding: .month, value: k, to: $0) }.map(Day.write) ?? day : Day.add(day, k * (mode == "week" ? 7 : 1)) }
   private func show(_ e: J) { if let r = e.ref.int { app.open(.event(r)) } }

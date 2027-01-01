@@ -3,6 +3,8 @@ import SwiftUI
 enum Page: String, CaseIterable, Identifiable, Hashable {
   case home, briefing, ask, inbox, calendar, people, touch, events, reminders, replies, goals, training, journal, notes, money, trips, map, year, saved, report, links, search, settings
   var id: Self { self }
+  /// Events are the list view of the calendar. The name stays, so older links still open it.
+  static let shown = allCases.filter { $0 != .events }
   var name: String { switch self { case .touch: "Keep in touch"; case .replies: "Needs reply"; case .saved: "Saved posts"; case .report: "Monthly report"; case .year: "Your year"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
   var icon: String {
     switch self {
@@ -53,7 +55,7 @@ struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var u
     if areas.isEmpty, let a = try? await client.get("areas") { areas = a.list }
   }
 
-  func go(_ p: Page) { page = p; paths[p] = [] }
+  func go(_ x: Page) { let p = x == .events ? .calendar : x; if x == .events { UserDefaults.standard.set("list", forKey: "calview") }; page = p; paths[p] = [] }
   func open(_ r: Route) {
     if case .page(let p) = r { return go(p) }
     paths[holder, default: []].append(r)

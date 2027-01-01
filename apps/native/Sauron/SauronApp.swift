@@ -162,7 +162,7 @@ struct Shell: View {
       HStack(spacing: 0) {
         ScrollView { VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 9) { Image(systemName: "sailboat.fill").foregroundStyle(p.hot); Text("Sauron").font(.system(size: 18, weight: .bold)) }.padding(.horizontal, 12).padding(.vertical, 10)
-          ForEach(Page.allCases) { x in Button { app.go(x) } label: { HStack(spacing: 11) { Image(systemName: x.icon).frame(width: 20); Text(x.name); Spacer(); if let n = count(x) { Text("\(n)").font(.system(size: 12, weight: .bold)).padding(.horizontal, 7).padding(.vertical, 1).background(Capsule().fill(p.hot)).foregroundStyle(p.hotInk) } }.font(.system(size: 14, weight: .medium)).padding(.horizontal, 12).frame(height: 35).background(RoundedRectangle(cornerRadius: 12).fill(app.page == x ? p.track : .clear)) }.buttonStyle(.quiet).accessibilityAddTraits(app.page == x ? .isSelected : []) }
+          ForEach(Page.shown) { x in Button { app.go(x) } label: { HStack(spacing: 11) { Image(systemName: x.icon).frame(width: 20); Text(x.name); Spacer(); if let n = count(x) { Text("\(n)").font(.system(size: 12, weight: .bold)).padding(.horizontal, 7).padding(.vertical, 1).background(Capsule().fill(p.hot)).foregroundStyle(p.hotInk) } }.font(.system(size: 14, weight: .medium)).padding(.horizontal, 12).frame(height: 35).background(RoundedRectangle(cornerRadius: 12).fill(app.page == x ? p.track : .clear)) }.buttonStyle(.quiet).accessibilityAddTraits(app.page == x ? .isSelected : []) }
         }.padding(10) }.scrollIndicators(.hidden).frame(width: 208).glass().padding(.leading, 16).padding(.vertical, 14)
         stack(app.page).id(app.page)
       }
@@ -182,7 +182,7 @@ struct Shell: View {
       if case .page(let x) = first { app.page = x; app.paths[x] = Array(new.dropFirst()) } else { app.paths[app.page] = new }
     }) {
       Sheet(title: "More", side: { Button("Go to anything", systemImage: "magnifyingglass") { app.finding = true }.buttonStyle(.main) }) {
-        VStack(spacing: 0) { ForEach(Page.allCases.filter { !Shell.tabs.contains($0) && $0 != .settings }) { x in NavigationLink(value: Route.page(x)) { MoreRow(icon: x.icon, name: x.name, n: count(x)) }.buttonStyle(.quiet); Rectangle().fill(p.line).frame(height: 1) }; NavigationLink(value: Route.days("sleep")) { MoreRow(icon: "chart.bar", name: "Charts") }.buttonStyle(.quiet) }.panel()
+        VStack(spacing: 0) { ForEach(Page.shown.filter { !Shell.tabs.contains($0) && $0 != .settings }) { x in NavigationLink(value: Route.page(x)) { MoreRow(icon: x.icon, name: x.name, n: count(x)) }.buttonStyle(.quiet); Rectangle().fill(p.line).frame(height: 1) }; NavigationLink(value: Route.days("sleep")) { MoreRow(icon: "chart.bar", name: "Charts") }.buttonStyle(.quiet) }.panel()
         SettingsView(bare: true)
       }.clear().navigationDestination(for: Route.self) { RouteView(route: $0).clear() }
     }
@@ -209,7 +209,7 @@ struct PageView: View {
   let page: Page
   var body: some View {
     switch page {
-    case .home: HomeView(); case .briefing: BriefingView(); case .ask: AskView(); case .inbox: InboxView(); case .calendar: CalendarView(); case .people: PeopleView(); case .touch: TouchView(); case .events: EventsView(); case .reminders: RemindersView(); case .replies: RepliesView()
+    case .home: HomeView(); case .briefing: BriefingView(); case .ask: AskView(); case .inbox: InboxView(); case .calendar: CalendarView(); case .people: PeopleView(); case .touch: TouchView(); case .events: CalendarView(); case .reminders: RemindersView(); case .replies: RepliesView()
     case .goals: GoalsView(); case .training: TrainingView(); case .journal: JournalView(day: nil); case .notes: NotesView(); case .money: MoneyView(); case .trips: TripsView(); case .map: MapView(); case .year: YearView(); case .saved: SavedView(); case .report: ReportView(); case .links: LinksView(); case .search: SearchView(); case .settings: SettingsView()
     }
   }

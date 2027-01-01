@@ -119,7 +119,7 @@ struct QuickFind: View {
   var body: some View {
     NavigationStack { List {
       ForEach(people, id: \.id) { x in Button { close(); if let i = x.id.int { app.open(.person(i)) } } label: { HStack { Face(id: x.id.int, name: x.name.str, size: 30); Text(x.name.str) } } }
-      ForEach(Page.allCases.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) }) { x in Button { close(); app.go(x) } label: { Label(x.name, systemImage: x.icon) } }
+      ForEach(Page.shown.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) }) { x in Button { close(); app.go(x) } label: { Label(x.name, systemImage: x.icon) } }
       if !q.isEmpty { Button { close(); app.question = q; app.go(.ask) } label: { Label("Ask: \(q)", systemImage: "bubble.left") }; Button { close(); app.do("reminders/add", ["title": q], "Reminder added.") } label: { Label("Remind me: \(q)", systemImage: "bell") } }
     }.searchable(text: $q, placement: placement, prompt: "Go to, find, ask or remind").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { close() } } }.navigationTitle("Go to") }.frame(minWidth: 460, minHeight: 440)
       .task(id: q) { try? await Task.sleep(for: .milliseconds(160)); guard !Task.isCancelled else { return }; people = q.count < 2 ? [] : Array(((try? await app.client.get("people", ["q": q, "show": "all"]))?.people.list ?? []).prefix(6)) }

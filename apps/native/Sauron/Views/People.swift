@@ -264,17 +264,18 @@ struct TouchView: View {
   private func list(_ all: [J], _ d: J) -> some View { VStack(spacing: 0) { Lines(all) { x in HStack { PersonLine(id: x.id.int, name: x.name.str, about: x.last_at.exists ? "\(Day.ago(x.last_at.date)), \(appName(x.last_source.str))" : "Never talked"); Menu(d.rhythms.list.first { $0.days == x.every }?.name.str ?? "Every \(x.every.int ?? 0) days") { ForEach(d.rhythms.list, id: \.self) { r in Button(r.name.str) { app.do("touch/set", ["person": x.id.int, "every": r.days.int], "Changed.") } }; Divider(); Button("In a week") { app.do("touch/snooze", ["person": x.id.int, "until": Day.iso(.now.addingTimeInterval(7 * 86400))], "Back in a week.") }; Button("Stop", role: .destructive) { app.do("touch/set", ["person": x.id.int, "every": nil], "Taken off.") } }.fixedSize().font(.system(size: 13)) } } }.padding(.horizontal, 16).panel() }
 }
 
-struct EventsView: View {
+/// Everything that happened or is coming, with who was there. The calendar shows it as its List view.
+struct EventsList: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var when = "coming"; @State private var all: [J] = []; @State private var next: Int?; @State private var busy = true
   var body: some View {
-    Sheet(title: "Events", most: 900) {
+    ScrollView { VStack(alignment: .leading, spacing: 12) {
       Seg(all: [("coming", "Coming up"), ("past", "Past")], on: $when)
       let months = all.reduce(into: [(String, [J])]()) { o, e in if o.last?.0 == e.month.str { o[o.count - 1].1.append(e) } else { o.append((e.month.str, [e])) } }
       ForEach(months, id: \.0) { m, rows in Heading(Day.read(m + "-01")?.formatted(.dateTime.month(.wide).year()) ?? m); VStack(spacing: 0) { Lines(rows) { e in Button { if let r = e.ref.int { app.open(.event(r)) } } label: { HStack(alignment: .top, spacing: 14) { VStack { Text(e.at.date?.formatted(.dateTime.weekday(.abbreviated)) ?? "").soft(12); Text(e.at.date?.formatted(.dateTime.day()) ?? "").font(.system(size: 20, weight: .bold)) }.frame(width: 40); VStack(alignment: .leading, spacing: 2) { Text(e.title.str).fontWeight(.semibold).multilineTextAlignment(.leading); Text([e.all_day.on ? "All day" : Day.time(e.at.date), e.place.text, (e.count.int ?? 1) > 1 ? "repeats" : nil, e.people.list.isEmpty ? nil : "with " + e.people.list.map(\.name.str).joined(separator: ", ")].compactMap { $0 }.joined(separator: " \u{b7} ")).soft().lineLimit(2).multilineTextAlignment(.leading) }; Spacer(minLength: 0) } }.buttonStyle(.quiet) } }.padding(.horizontal, 16).panel() }
       if busy { ProgressView().frame(maxWidth: .infinity).padding() } else if next != nil { Button("Show more") { Task { await load(next!) } }.buttonStyle(.pill) } else if all.isEmpty { Empty("Nothing here.").panel() }
-    }.task(id: "\(when)\(app.turn)") { all = []; await load(0) }
+    }.frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 20) }.scrollIndicators(.hidden).task(id: "\(when)\(app.turn)") { all = []; await load(0) }
   }
-  private func load(_ from: Int) async { busy = true; do { let j = try await app.client.get("events", ["when": when, "offset": String(from)]); all = from == 0 ? j.entries.list : all + j.entries.list; next = j.next.int } catch { app.fail(error); next = nil }; busy = false }
+  private func load(_ from: Int) async { busy = true; do { let j = try await app.client.get("events", ["when": when, "all": "1", "offset": String(from)]); all = from == 0 ? j.entries.list : all + j.entries.list; next = j.next.int } catch { app.fail(error); next = nil }; busy = false }
 }
 struct EventView: View {
   @Environment(Sauron.self) private var app; let ref: Int
