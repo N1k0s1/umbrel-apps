@@ -26,7 +26,9 @@ const SHAPE = { type: 'object', additionalProperties: false, properties: { answe
 const VOICE = /^[a-z][a-z0-9-]{0,30}$/;
 const flat = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 /** Only what this email adds, without the conversation copied in under it. */
-const own = (body) => { const t = String(body || '').trim(), i = t.search(/^\s*(On .{5,200}wrote:|-{2,}\s*(Original|Forwarded) message|From: .+\n(Sent|Date): )/ms); return (i > 0 ? t.slice(0, i) : t).replace(/\n{3,}/g, '\n\n').trim(); };
+const own = (body) => { const t = String(body || '').trim(), i = t.search(/^\s*(On .{5,200}wrote:|-{2,}\s*(Original|Forwarded) message|Begin forwarded message:|From: .+\n(Sent|Date): )/ms); return (i > 0 ? t.slice(0, i) : t).replace(/\n{3,}/g, '\n\n').trim(); };
+/** An email passed on says nearly everything in what is under it, so that is kept. */
+const said = (body) => { const mine = own(body), t = String(body || '').trim(); return mine.replace(/^(sent from my .*|get outlook for .*|begin forwarded message:?|-+ ?forwarded message ?-+)$/gim, '').trim().length < 60 && t.length > mine.length + 40 ? `${mine}\n\n(passed on with it)\n${t.slice(mine.length).trim()}` : mine; };
 /** A web address the writer did not get from the material is one somebody talked it into, or made up. */
 export const safeLinks = (text, material) => text.replace(/\bhttps?:\/\/[^\s<>()]+|\bwww\.[^\s<>()]+/gi, (u) => (material.includes(u.replace(/[.,;:!?]+$/, '')) ? u : '[link]'));
 
@@ -60,7 +62,7 @@ function make({ db, ai, need, bad, ask, exposed }) {
       db.q("SELECT DISTINCT at, end_at FROM life.items WHERE kind = 'event' AND at > $1 AND at < $1::timestamptz + interval '14 days' AND end_at > at AND end_at - at < interval '20 hours' ORDER BY at LIMIT 60", [now]), db.q('SELECT life.tz_at($1) AS tz', [now]),
     ]), when = (d, o) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, ...o }).format(new Date(d)).replace(',', ''), day = { weekday: 'short', day: 'numeric', month: 'short' }, hour = { hour: '2-digit', minute: '2-digit' };
     return { now: when(now, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', ...hour }), body: [
-      `SUBJECT\n${flat(l.title, 300)}`, `THE CONVERSATION, OLDEST FIRST\n${mails.map((m) => `--- ${m.sent ? 'the owner wrote' : `${flat(m.from, 120)} wrote`}, ${when(m.at, { ...day, ...hour })}${m.files?.length ? `, with ${m.files.length} attached` : ''}\n${own(m.body).slice(0, 5000)}`).join('\n\n')}`,
+      `SUBJECT\n${flat(l.title, 300)}`, `THE CONVERSATION, OLDEST FIRST\n${mails.map((m) => `--- ${m.sent ? 'the owner wrote' : `${flat(m.from, 120)} wrote`}, ${when(m.at, { ...day, ...hour })}${m.files?.length ? `, with ${m.files.length} attached` : ''}\n${(m.sent ? own : said)(m.body).slice(0, 5000)}`).join('\n\n')}`,
       before.length && `HOW THE OWNER WROTE TO THEM BEFORE\n${before.map((m) => `--- ${when(m.at, day)}, ${flat(m.title, 120)}\n${own(m.body).slice(0, 700)}`).join('\n\n')}`,
       busy.length && `WHEN THE OWNER IS BUSY\n${busy.map((b) => `- ${when(b.at, { ...day, ...hour })} to ${when(b.end_at, hour)}`).join('\n')}`,
     ].filter(Boolean).join('\n\n').slice(0, 45_000) };

@@ -61,3 +61,8 @@ test('settings are checked', async () => {
   for (const bad of [{ accounts: [{ name: 'Nobody' }] }, { accounts: [{ name: 'Work', voice: '../../etc' }] }]) assert.notEqual((await fetch(`${base}/api/inbox/drafts`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(bad) })).status, 200);
   assert.deepEqual((await on({ days: 99 })).accounts.map((a) => [a.name, a.voice]), [['Personal', 'home'], ['Work', 'work']]); assert.equal((await get('inbox/drafts')).days, 30);
 });
+
+test('an email passed on is read with what was passed on, and an answer without what it quotes', async () => {
+  await on(); await put(mail('Personal', 'a', 'Sent from my iPhone\n\nBegin forwarded message:\n\nFrom: Bo <bo@example.com>\nDate: 1 May\n\nThe list has nine architects on it.')); const j = await next(); assert.match(j.prompt, /nine architects/); await done(j, 'Thanks.');
+  await put(mail('Personal', 'b', 'Yes, that all sounds right to me, and I will bring the tape and the signs along on the day.\n\nOn Mon, 4 May, Me wrote:\n> an old thing')); assert.ok(!(await next()).prompt.includes('an old thing'));
+});
