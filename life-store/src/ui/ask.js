@@ -82,7 +82,7 @@ export function markdown(box, text) {
 const OFFER = /^[ \t]{0,3}```save[ \t]*\n[\s\S]*?(^[ \t]{0,3}```[ \t]*$|$(?![\s\S]))/gm, STARTING = /(^|\n)[ \t]{0,3}```(s(a(ve?)?)?)?$/;
 /** The answer without the part meant for the card. While it is being written, a block that has only begun is left out too. */
 const spoken = (text, writing) => { const t = text.replace(OFFER, ''); return (writing ? t.replace(STARTING, '') : t).trimEnd(); };
-const LOOKS = { owed: 'coin', split: 'coin', paid: 'check', category: 'card', reminder: 'bell', note: 'note', detail: 'user', event: 'cal', journal: 'doc', page: 'book' };
+const LOOKS = { owed: 'coin', split: 'coin', paid: 'check', category: 'card', reminder: 'bell', time: 'bell', note: 'note', detail: 'user', event: 'cal', journal: 'doc', page: 'book' };
 
 /** A card for what one answer offers. The words on it come from Sauron, which has checked who and what they are about. */
 function offerCard(box, turn) {

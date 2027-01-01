@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.17.0"
+version: "1.18.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  A Training page with every run, gym session and ride. Your watch logs them through Apple Health, a stay at a place called Gym in Home Assistant counts as a session, and you can add what they missed. Goals can now repeat every day or week and count themselves, from training or from time on social media. Home Assistant switches can be recorded too, such as one that says an app is open.
+  Ask can change a time in Home Assistant for one day, such as when your lamp wakes you, or leave it out that day. You name the times it may change in the Home Assistant connection, nothing happens until you tap Save, and Undo puts it back.
 dependencies: []
 path: ""
 defaultUsername: ""

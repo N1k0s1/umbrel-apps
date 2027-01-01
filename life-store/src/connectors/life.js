@@ -1,4 +1,4 @@
-/** Money, Jellyfin and Home Assistant. All read-only: nothing here can move money or switch a light. */
+/** Money, Jellyfin and Home Assistant. All read-only: nothing here can move money or switch a light. The one thing Sauron can set in Home Assistant is in once.js. */
 import { request, AuthError } from '../http.js';
 import { list, pool } from '../util.js';
 
@@ -69,7 +69,7 @@ export const homeAssistant = {
   id: 'home-assistant', name: 'Home Assistant', every: 60,
   help: 'Records when people arrive and leave, and any on and off switches you name. Needs a long-lived token from your Home Assistant profile, under Security.',
   fields: [{ key: 'url', label: 'Address' }, { key: 'token', label: 'Long-lived token', secret: true }],
-  options: [{ key: 'entities', label: 'People to record (empty means everyone)' }, { key: 'switches', label: 'Switches to record, such as input_boolean.instagram_open' }],
+  options: [{ key: 'entities', label: 'People to record (empty means everyone)' }, { key: 'switches', label: 'Switches to record, such as input_boolean.instagram_open' }, { key: 'times', label: 'Times Ask can change for one day, such as Wake up = input_datetime.wake_up_once | 6am on weekdays' }],
   async sync(ctx) {
     const get = (p) => request(ctx.secrets.url.replace(/\/$/, '') + p, { headers: { authorization: `Bearer ${ctx.secrets.token}` }, signal: ctx.signal });
     const chosen = list(ctx.config.entities);

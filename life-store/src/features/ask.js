@@ -1,4 +1,5 @@
 import { decrypt } from '../crypto.js';
+import { makeOnce } from '../once.js';
 import { HOW, makeSaves, withoutOffers } from './ask-save.js';
 
 /**
@@ -29,7 +30,7 @@ const SAVED = "ALTER TABLE mine.ask_turns ADD COLUMN saved jsonb NOT NULL DEFAUL
 const SHOWN = 't.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM mine.ask_turns n WHERE n.replaces = t.id AND n.deleted_at IS NULL)';
 
 function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
-  const saves = makeSaves({ db, edits, api, need });
+  const once = makeOnce({ db, config }), saves = makeSaves({ db, edits, api, need, once });
   const live = new Map(), opening = new Set(); // chats being answered now, by id
   let last = null; // what the bridge said when it was last tried
 
@@ -97,9 +98,9 @@ function make({ db, api, edits, moments, config, enc, dec = (v) => decrypt(confi
   /* ---------- asking ---------- */
 
   async function context(before, chat) {
-    const [{ tz }] = await db.q('SELECT life.tz_at(now()) AS tz'), kept = chat ? await saves.sofar(chat) : [];
+    const [{ tz }] = await db.q('SELECT life.tz_at(now()) AS tz'), kept = chat ? await saves.sofar(chat) : [], times = await once.about();
     let old = before.map((t) => `${t.role === 'me' ? 'They asked' : 'You answered'}: ${t.text}`).join('\n\n'); if (old.length > HISTORY) old = `(the start is left out)\n${old.slice(-HISTORY)}`;
-    return `It is ${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date())} (${tz}).\n\n${HOW}${kept.length ? `\n\nSaved from this chat already: ${kept.join('; ')}.` : ''}${old ? `\n\nThis chat so far:\n\n${old}` : ''}`;
+    return `It is ${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date())} (${tz}).\n\n${HOW}${times && `\n\n${times}`}${kept.length ? `\n\nSaved from this chat already: ${kept.join('; ')}.` : ''}${old ? `\n\nThis chat so far:\n\n${old}` : ''}`;
   }
 
   async function* events(res) {

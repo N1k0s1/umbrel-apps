@@ -36,7 +36,7 @@ export function offers(answer) {
 }
 export const withoutOffers = (answer) => String(answer || '').replace(BLOCK, '').trim();
 
-export function makeSaves({ db, edits, api, need }) {
+export function makeSaves({ db, edits, api, need, once }) {
   const cash = (n, currency) => new Intl.NumberFormat('en-NZ', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).format(n);
   const amount = (v) => { const n = Math.round(Number(v) * 100) / 100; if (!(n > 0 && n < 1e9)) throw bad('The amount is missing.'); return n; };
   const currencyOf = async (v) => { const c = String(v || (await db.q("SELECT value FROM core.settings WHERE key = 'currency'"))[0]?.value || 'NZD').toUpperCase(); if (!/^[A-Z]{3}$/.test(c)) throw bad('The currency could not be read.'); return c; };
@@ -109,6 +109,8 @@ export function makeSaves({ db, edits, api, need }) {
     },
     async page(x) { const title = text(x.title), body = text(x.text, 50_000) || ''; if (!title) throw bad('The note has no title.'); return { title: `New note: ${title}`, detail: body, to: '/knowledge', go: async (undo) => undo.push((await route('knowledge/save', { title, body, uid: `ask-${crypto.randomUUID()}` })).id) }; },
   };
+  /** A time in Home Assistant. It is not kept here, so what undo needs is kept with the answer. */
+  KINDS.time = async (x) => { const { go, ...p } = await once.plan(x); return { ...p, go: async (undo) => undo.push(await go()) }; };
   const plan = async (x) => { if (!x) throw bad('This could not be read. Ask again.'); if (!Object.hasOwn(KINDS, x.do)) throw bad('Sauron cannot save that kind of thing.'); return KINDS[x.do](x); };
   const turn = async (id) => { const [t] = await db.q("SELECT id, chat_id, text, saved FROM mine.ask_turns WHERE id = $1 AND role = 'it' AND state <> 'writing' AND deleted_at IS NULL", [id]); if (!t) throw bad('That answer is no longer there.', 404); return t; };
 
@@ -123,7 +125,7 @@ export function makeSaves({ db, edits, api, need }) {
     return { offers: out };
   }
   const put = (id, n, value) => db.q('UPDATE mine.ask_turns SET saved = CASE WHEN $3::jsonb IS NULL THEN saved - $2::text ELSE saved || jsonb_build_object($2::text, $3::jsonb) END, updated_at = now() WHERE id = $1', [id, String(n), value && JSON.stringify(value)]);
-  const back = async (undo) => { while (undo.length) { await route('undo', { id: undo.at(-1) }); undo.pop(); } };
+  const back = async (undo) => { while (undo.length) { const u = undo.at(-1); await (u?.time ? once.undo(u) : route('undo', { id: u })); undo.pop(); } };
 
   /** Claimed before anything is written, so two taps or two devices save it once. */
   async function save(id, n) {
