@@ -31,6 +31,7 @@ const SAYS = {
   progress: `- {"do":"progress","goal","by","done"}: adds to a goal, or says it is reached when done is true. goal is id in life.goals.`,
   touch: `- {"do":"touch","person","every"}: keeps in touch with someone every 7, 14, 30, 90, 180 or 365 days. every is null to stop.`,
   budget: `- {"do":"budget","category","amount"}: a monthly budget for a category in life.spending. amount is null to take it away.`,
+  alarm: `- {"do":"alarm","at","title"}: a real alarm on their iPhone, which rings on silent. at is the time with its zone. It is set in the app. For when they want to be woken or must not miss something: otherwise a reminder is enough.`,
   link: `- {"do":"link","url","title","area"}: a page to keep on the Links page.`,
 };
 /** What the assistant is told. The owner can leave kinds out, in the options. */
@@ -142,6 +143,10 @@ export function makeSaves({ db, edits, api, need, once, drafts = () => null, off
     const title = text(x.title), at = text(x.at, 40), on = x.day ? realDay(x.day) : null, guests = addressesOf(x.guests); if (!title) throw bad('The event has no title.'); if (!on && (!at || !/T.*(Z|[+-]\d\d:\d\d)$/.test(at) || Number.isNaN(Date.parse(at)))) throw bad('It does not say when.');
     const minutes = Math.min(1440, Math.max(5, Math.round(Number(x.minutes)) || 60)), [{ tz }] = await db.q('SELECT life.tz_at(coalesce($1::timestamptz, now())) AS tz', [on ? null : at]), when = on ? day(on) : new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(new Date(at));
     return { title: `New event: ${title}`, detail: flat(when, !on && `${minutes} min`, text(x.place), guests.length && `with ${guests.join(', ')}`), open: { what: 'event', title, at: on ? `${on}T00:00:00` : at, minutes, all_day: !!on, place: text(x.place) || '', notes: text(x.notes, 5000) || '', guests: guests.join(', ') } };
+  };
+  KINDS.alarm = async (x) => {
+    const at = text(x.at, 40), title = text(x.title, 100) || 'Alarm'; if (!at || !/T.*(Z|[+-]\d\d:\d\d)$/.test(at) || Number.isNaN(Date.parse(at))) throw bad('It does not say when.'); if (Date.parse(at) <= Date.now()) throw bad('That time has passed.');
+    const [{ tz }] = await db.q('SELECT life.tz_at($1::timestamptz) AS tz', [at]); return { title: `Alarm: ${new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(new Date(at))}`, detail: title, open: { what: 'alarm', at, title } };
   };
   KINDS.change = async (x) => {
     const [r] = await db.q("SELECT r.ext_id AS key, i.title FROM core.raw r JOIN life.items i ON i.raw_id = r.id AND i.kind = 'reminder' WHERE r.id = $1 AND r.source = 'reminders'", [need(x.reminder, 'reminder')]); if (!r) throw bad('That reminder is not here.', 404);

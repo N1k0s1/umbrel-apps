@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { emailKey, isRobot } from '../keys.js';
 import { isAutomatic } from '../replies.js';
+import { WEB } from './ask.js'; // it came after this list was released, so it has to go at the end of it
 import { clean } from './written.js';
 
 /**
@@ -108,4 +109,4 @@ function make({ db, ai, need, bad, ask, exposed }) {
     'GET /api/inbox/drafts': shown, 'POST /api/inbox/drafts': change,
   } };
 }
-export default { name: 'drafts', migrations: [SQL], make };
+export default { name: 'drafts', migrations: [SQL, WEB], make };

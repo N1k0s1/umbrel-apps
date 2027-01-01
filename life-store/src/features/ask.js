@@ -30,7 +30,7 @@ const SAVED = "ALTER TABLE mine.ask_turns ADD COLUMN saved jsonb NOT NULL DEFAUL
 const SHOWN = 't.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM mine.ask_turns n WHERE n.replaces = t.id AND n.deleted_at IS NULL)';
 
 /** A chat about the web is a chat with somebody who knows nothing about the owner: no store, no notes, no options, no saving. So nothing private can end up in a search. */
-const WEB = 'ALTER TABLE mine.ask_chats ADD COLUMN web boolean NOT NULL DEFAULT false';
+export const WEB = 'ALTER TABLE mine.ask_chats ADD COLUMN web boolean NOT NULL DEFAULT false';
 const LENGTHS = { short: 'Keep answers very short: one to three sentences, unless they ask for more.', normal: '', long: 'They like full answers. Give the reasons and the detail, in short paragraphs.' };
 const ALL_KINDS = [...KINDS_SAID, 'time', 'home'];
 
@@ -236,4 +236,4 @@ function make({ db, api, edits, exposed, moments, config, enc, dec = (v) => decr
   };
 }
 
-export default { name: 'ask', pages: ['/ask'], css: true, tables: ['ask_chats', 'ask_turns'], migrations: [MIGRATION, SAVED, WEB], make };
+export default { name: 'ask', pages: ['/ask'], css: true, tables: ['ask_chats', 'ask_turns'], migrations: [MIGRATION, SAVED], make };

@@ -76,9 +76,9 @@ test('goals, links, budgets, keeping in touch and reminders can be saved and und
 });
 
 test('an email or an event opens to be finished by the owner, and is never saved or sent from Ask', async () => {
-  const id = await answer([{ do: 'email', to: 'Ann Doe <ann@example.com>', subject: 'Hi', text: 'Coming?' }, { do: 'invite', title: 'Lunch', at: '2099-01-05T12:00:00+13:00', guests: ['ann@example.com', 'not an address'] }]), { offers: [mail, event] } = await get(`ask/offers?turn=${id}`);
+  const id = await answer([{ do: 'email', to: 'Ann Doe <ann@example.com>', subject: 'Hi', text: 'Coming?' }, { do: 'invite', title: 'Lunch', at: '2099-01-05T12:00:00+13:00', guests: ['ann@example.com', 'not an address'] }, { do: 'alarm', at: '2099-01-05T07:00:00+13:00', title: 'Up' }, { do: 'alarm', at: '2020-01-05T07:00:00+13:00' }]), { offers: [mail, event, alarm, late] } = await get(`ask/offers?turn=${id}`);
   assert.deepEqual([mail.open.what, mail.open.to, mail.open.body], ['email', 'Ann Doe <ann@example.com>', 'Coming?']); assert.deepEqual([event.open.what, event.open.guests, event.open.minutes], ['event', 'ann@example.com', 60]);
-  for (const n of [0, 1]) assert.equal((await save(id, n)).status, 400); assert.equal((await t.db.q('SELECT count(*)::int AS n FROM core.sending'))[0].n, 0);
+  assert.deepEqual([alarm.open.what, alarm.detail], ['alarm', 'Up']); assert.match(late.problem, /passed/); for (const n of [0, 1, 2]) assert.equal((await save(id, n)).status, 400); assert.equal((await t.db.q('SELECT count(*)::int AS n FROM core.sending'))[0].n, 0);
 });
 
 test('a reply is kept as the draft on that email, and undo brings back the one before', async () => {

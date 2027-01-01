@@ -9,7 +9,7 @@ const post = async (p, body) => { const r = await fetch(`${base}/api/${p}`, { me
 const mail = (account, thread, text, { from = 'Ann Lee <ann@example.com>', to = 'me@example.com', subject = 'The plan', labels = ['INBOX'], hours = 2, sent = false } = {}) => ({ source: 'gmail', account, area: account.toLowerCase(), kind: 'email', id: `m${++n}`, payload: { from, to, subject, text, thread: `${round}${thread}`, labels, sent, date: new Date(Date.now() - hours * 36e5).toISOString(), message_id: `<${n}@example.com>` } });
 const put = async (...rows) => { await t.store.putRecords(rows); }, refOf = async (thread) => (await t.db.q("SELECT raw_id FROM life.items WHERE meta->>'thread' = $1 ORDER BY at DESC LIMIT 1", [`${round}${thread}`]))[0].raw_id;
 const next = async () => { const j = await post('ai/next', { only: 'drafts' }); return j.id ? j : null; }, done = (j, draft, more = {}) => post('ai/done', { id: j.id, result: { answer: true, draft, note: '', ...more } });
-const drain = async () => { const all = []; for (let j; (j = await next());) { all.push(j); await done(j, 'Hey Ann,\n\nYep.\n\nNiko'); } return all; };
+const drain = async () => { const all = []; for (let j; (j = await next());) { all.push(j); await done(j, 'Hey Ann,\n\nYep.\n\nSam'); } return all; };
 
 before(async () => {
   t = await setup(); app = await createApp(t.config, { db: t.db, connectors: {} }); base = `http://127.0.0.1:${await app.listen()}`;
