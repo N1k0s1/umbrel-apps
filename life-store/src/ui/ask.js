@@ -1,5 +1,7 @@
+import { planDialog } from './agenda.js';
 import { counts } from './app.js';
-import { $, api, appName, ask, cancel, drawing, el, fmt, guard, icon, marked, midnight, page, say, shortDay, timeText, toClipboard, undoing } from './core.js';
+import { $, api, appName, ask, cancel, drawing, el, fmt, guard, icon, marked, midnight, options, page, say, shortDay, timeText, toClipboard, undoing } from './core.js';
+import { composeDialog } from './mailbox.js';
 
 /* ---------- Markdown, made of elements. Nothing here is ever placed as HTML, because answers quote other people. ---------- */
 
@@ -82,16 +84,19 @@ export function markdown(box, text) {
 const OFFER = /^[ \t]{0,3}```save[ \t]*\n[\s\S]*?(^[ \t]{0,3}```[ \t]*$|$(?![\s\S]))/gm, STARTING = /(^|\n)[ \t]{0,3}```(s(a(ve?)?)?)?$/;
 /** The answer without the part meant for the card. While it is being written, a block that has only begun is left out too. */
 const spoken = (text, writing) => { const t = text.replace(OFFER, ''); return (writing ? t.replace(STARTING, '') : t).trimEnd(); };
-const LOOKS = { owed: 'coin', split: 'coin', paid: 'check', category: 'card', reminder: 'bell', time: 'bell', note: 'note', detail: 'user', event: 'cal', journal: 'doc', page: 'book' };
+const LOOKS = { owed: 'coin', split: 'coin', paid: 'check', category: 'card', reminder: 'bell', time: 'bell', note: 'note', detail: 'user', event: 'cal', journal: 'doc', page: 'book', home: 'sun', draft: 'reply', email: 'reply', invite: 'cal', change: 'check', goal: 'trend', progress: 'trend', touch: 'user', budget: 'card', link: 'doc', training: 'ring' };
+/** What it may offer, in the owner's words, for the options. */
+const MAY = { owed: 'Who owes what', split: 'Split a payment', paid: 'Mark as paid back', category: 'File a payment', reminder: 'Add a reminder', change: 'Tick off or move a reminder', note: 'Note about a person', detail: 'Fact about a person', event: 'Something that happened', training: 'Log training', journal: 'Add to the journal', page: 'New note', draft: 'Draft a reply', email: 'Start an email', invite: 'Start a calendar event', goal: 'New goal', progress: 'Move a goal along', touch: 'Keep in touch', budget: 'Set a budget', link: 'Keep a link', time: 'Change a time at home', home: 'Lights and things at home' };
+const opened = (o) => (o.what === 'email' ? composeDialog({ ...o, account: o.account || undefined }) : planDialog({ ...o, at: new Date(o.at) }));
 
 /** A card for what one answer offers. The words on it come from Sauron, which has checked who and what they are about. */
 function offerCard(box, turn) {
   const show = ({ offers }) => {
     const act = (n, undo) => async () => { try { show(await api('ask/save', { turn, n, undo })); } catch (e) { await look(); throw e; } counts(); };
-    const open = offers.filter((o) => !o.saved && !o.problem);
+    const open = offers.filter((o) => !o.saved && !o.problem && !o.open);
     box.replaceChildren(...offers.map((o) => { const to = o.person ? `/people/${o.person}` : o.to; return el('div', { className: 'offer' + (o.saved ? ' saved' : '') }, el('span', { className: 'dot' }, icon(o.saved ? 'check' : LOOKS[o.kind] || 'note')),
       el('div', { className: 'g' }, el('strong', { textContent: o.title }), o.detail && el('span', { className: 'small soft odetail', textContent: o.detail }), o.problem && el('span', { className: 'small bad', textContent: o.problem })),
-      o.saved ? el('span', { className: 'oacts' }, to && el('a', { className: 'button', href: to, textContent: 'Open' }), el('button', { type: 'button', className: 'plain', textContent: 'Undo', 'aria-label': `Undo: ${o.title}`, onclick: guard(act(o.n, true)) })) : !o.problem && el('button', { type: 'button', className: open.length > 1 ? '' : 'main', textContent: 'Save', 'aria-label': `Save: ${o.title}`, onclick: guard(act(o.n)) })); }),
+      o.saved ? el('span', { className: 'oacts' }, to && el('a', { className: 'button', href: to, textContent: 'Open' }), el('button', { type: 'button', className: 'plain', textContent: 'Undo', 'aria-label': `Undo: ${o.title}`, onclick: guard(act(o.n, true)) })) : o.open ? el('button', { type: 'button', className: 'main', textContent: o.open.what === 'email' ? 'Check and send' : 'Check and add', onclick: guard(() => opened(o.open)) }) : !o.problem && el('button', { type: 'button', className: open.length > 1 ? '' : 'main', textContent: o.verb || 'Save', 'aria-label': `${o.verb || 'Save'}: ${o.title}`, onclick: guard(act(o.n)) })); }),
       open.length > 1 ? el('div', { className: 'offerall' }, el('button', { type: 'button', className: 'main', textContent: `Save all ${open.length}`, onclick: guard(async () => { try { for (const o of open) await api('ask/save', { turn, n: o.n }); } finally { await look(); counts(); } }) })) : '');
     box.hidden = !offers.length;
   };
@@ -105,12 +110,13 @@ const PLACES = { message: 'your messages', email: 'your email', event: 'your cal
 const TABLES = [[/spending|money|budget|account|balance/, 'your money'], [/people|person/, 'the people you know'], [/health|workout|sleep/, 'your health'], [/app_usage|screen/, 'your screen time'], [/plays/, 'your music'], [/days/, 'your days']];
 const isDay = (d) => /^\d{4}-\d\d-\d\d$/.test(d || '');
 function place({ name, input = {} }) {
+  if (name === 'WebSearch') return 'the web';
   if (name === 'life_search') return PLACES[input.kind] || (['gmail', 'outlook', 'imap'].includes(input.source) ? 'your email' : input.source === 'calendar' ? 'your calendar' : input.source ? appName(input.source) : 'everything');
   if (name === 'life_day') return isDay(input.date) ? shortDay(input.date) : 'one day';
   if (name === 'life_sql') return TABLES.find(([re]) => re.test(input.query || ''))?.[1] || PLACES[(input.query || '').match(/kind\s*=\s*'([\w-]+)'/)?.[1]] || 'your records';
   return ['life_item', 'life_schema', 'life_status'].includes(name) ? null : 'your notes';
 }
-const doing = (t) => (t.name === 'life_search' ? `Searching ${place(t)}${t.input?.query ? ` for "${t.input.query.length > 50 ? t.input.query.slice(0, 48) + '...' : t.input.query}"` : ''}` : t.name === 'life_item' ? 'Reading one closely' : t.name === 'life_sql' ? `Going through ${place(t)}` : t.name === 'life_schema' || t.name === 'life_status' ? 'Checking what is here' : `Looking at ${place(t)}`);
+const doing = (t) => (t.name === 'WebSearch' ? `Searching the web${t.input?.query ? ` for "${t.input.query.slice(0, 60)}"` : ''}` : t.name === 'life_search' ? `Searching ${place(t)}${t.input?.query ? ` for "${t.input.query.length > 50 ? t.input.query.slice(0, 48) + '...' : t.input.query}"` : ''}` : t.name === 'life_item' ? 'Reading one closely' : t.name === 'life_sql' ? `Going through ${place(t)}` : t.name === 'life_schema' || t.name === 'life_status' ? 'Checking what is here' : `Looking at ${place(t)}`);
 function looked(list) { const some = [...new Set((list || []).map(place).filter(Boolean))], few = some.length > 4 ? [...some.slice(0, 3), `${some.length - 3} more`] : some; return few.length ? `Looked at ${few.length > 1 ? `${few.slice(0, -1).join(', ')} and ${few.at(-1)}` : few[0]}` : ''; }
 
 /* ---------- the page ---------- */
@@ -135,7 +141,7 @@ function connection(now, after) {
 let starters = null, startersAt = 0;
 export async function askPage() {
   if (Date.now() - startersAt > 6e5) { starters = null; startersAt = Date.now(); }
-  const url = new URLSearchParams(location.search), asked = url.get('q'); let now = await api('ask'), chats = now.chats, current = null, job = null, mode = store.get('askModel') === 'deeper' ? 'deeper' : 'quick', turn = 0;
+  const url = new URLSearchParams(location.search), asked = url.get('q'); let now = await api('ask'), chats = now.chats, current = null, job = null, mode = store.get('askModel') || 'quick', turn = 0, web = false; if (!store.get('askModel')) api('ask/options').then((o) => { mode = o.model; modes(); }, () => {});
   const reveal = !matchMedia('(prefers-reduced-motion: reduce)').matches, ends = new AbortController();
 
   /* the pieces that stay */
@@ -145,7 +151,7 @@ export async function askPage() {
   const go = el('button', { className: 'main asksend', 'aria-label': 'Send', title: 'Send' }, pic('up'));
   const pick = el('div', { className: 'askmode', role: 'group', 'aria-label': 'How hard to think' }), find = el('input', { type: 'search', placeholder: 'Search chats', 'aria-label': 'Search chats' });
   const fresh = () => el('button', { type: 'button', className: 'asknew', onclick: () => { begin(); shut(); } }, pic('plus'), 'New chat');
-  const side = el('aside', { className: 'panel askside', id: 'askside', 'aria-label': 'Past chats' }, fresh(), find, chatlist, el('button', { type: 'button', className: 'plain askconn', onclick: () => { ask('Your assistant', el('p', { className: 'soft', textContent: 'Claude Code, on a machine of yours that is always on. It can read Sauron and nothing else.' }), connection(now, (r) => { $('dialog').close(); status(r); })); } }, pic('link'), 'Connection'));
+  const side = el('aside', { className: 'panel askside', id: 'askside', 'aria-label': 'Past chats' }, fresh(), find, chatlist, el('button', { type: 'button', className: 'plain askconn', onclick: () => { ask('Your assistant', el('p', { className: 'soft', textContent: 'Claude Code, on a machine of yours that is always on. It can read Sauron and nothing else.' }), connection(now, (r) => { $('dialog').close(); status(r); })); } }, pic('link'), 'Connection')); side.insertBefore(el('button', { type: 'button', className: 'plain askconn askopts', onclick: guard(optionsDialog) }, pic('menu'), 'Options'), side.lastChild);
   const drawer = el('button', { type: 'button', className: 'askdrawer', 'aria-label': 'Past chats', title: 'Past chats', 'aria-controls': 'askside', 'aria-expanded': 'false', onclick: () => (side.classList.contains('shown') ? shut() : show()) }, pic('menu')), shade = el('div', { className: 'askshade', onclick: () => shut() });
   const form = el('form', { className: 'askform', onsubmit: (ev) => { ev.preventDefault(); if (job) stop(); else send(box.value); } }, box, el('div', { className: 'askunder' }, pick, go));
   const root = el('div', { className: 'askpage' }, side, shade, el('section', { className: 'panel askmain', 'aria-label': 'Chat' }, el('div', { className: 'askhead' }, drawer, title), el('div', { className: 'askmid' }, log, latest), notice, form));
@@ -160,6 +166,13 @@ export async function askPage() {
   const busy = (on) => { go.replaceChildren(pic(on ? 'stop' : 'up')); go.setAttribute('aria-label', on ? 'Stop' : 'Send'); go.title = on ? 'Stop' : 'Send'; go.classList.toggle('on', on); log.setAttribute('aria-busy', String(on)); };
 
   pick.append(...[['quick', 'Quick', 'Faster, for most things'], ['deeper', 'Deeper', 'Slower, for harder questions']].map(([k, t, about]) => el('button', { type: 'button', textContent: t, title: about, value: k, onclick: () => { mode = k; store.set('askModel', k); modes(); } })));
+  /** About them, how long answers are, questions to keep at hand, and what it may offer. */
+  async function optionsDialog() {
+    const o = await api('ask/options'), about = el('textarea', { value: o.about, rows: 5, maxLength: 4000, placeholder: 'I am learning to wing foil. Use 24-hour times. Be blunt.' }), length = el('select', {}, options([['short', 'Short'], ['normal', 'Normal'], ['long', 'Full']], o.length)), model = el('select', {}, options([['quick', 'Quick'], ['deeper', 'Deeper']], o.model)), starters = el('textarea', { value: o.starters.join('\n'), rows: 4, placeholder: 'One question on each line' }), may = o.kinds.map((k) => [k, el('input', { type: 'checkbox', checked: !o.off.includes(k) })]);
+    ask('Options for Ask', el('form', { onsubmit: guard(async () => { const r = await api('ask/options', { about: about.value, length: length.value, model: model.value, starters: starters.value.split('\n'), off: may.filter(([, b]) => !b.checked).map(([k]) => k) }); mode = r.model; store.set('askModel', r.model); modes(); starters_(); $('dialog').close(); say('Saved.'); }) }, el('label', {}, 'What it should know about you, and how to answer', about), el('div', { className: 'half' }, el('label', {}, 'Answers', length), el('label', {}, 'Start with', model)), el('label', {}, 'Your own questions, shown on a new chat', starters),
+      el('fieldset', { className: 'askmay' }, el('legend', { textContent: 'What it may offer to do' }), el('p', { className: 'small soft', textContent: 'It only offers. Nothing happens until you tap.' }), el('div', {}, may.map(([k, b]) => el('label', { className: 'ag-tick' }, b, MAY[k] || k)))), el('div', { className: 'actions' }, cancel(), el('button', { className: 'main', textContent: 'Save' }))));
+  }
+  const starters_ = () => { starters = null; if (!current && !job) empty(); };
   const modes = () => { for (const b of pick.children) b.setAttribute('aria-pressed', String(b.value === mode)); };
 
   /** Says when the assistant cannot be reached, without getting in the way of what is being typed. */
@@ -183,7 +196,7 @@ export async function askPage() {
 
   function heading() {
     document.title = `${current?.title || 'Ask'}, Sauron`;
-    title.replaceChildren(...(current?.id ? [el('h1', { className: 'cut', textContent: current.title }), el('button', { type: 'button', 'aria-label': 'Rename', title: 'Rename', onclick: rename }, pic('pen')), el('button', { type: 'button', 'aria-label': 'Delete', title: 'Delete', onclick: guard(remove) }, pic('bin'))] : [el('h1', { textContent: 'Ask' })]), ...(small.matches && (current || job) ? [el('button', { type: 'button', 'aria-label': 'New chat', title: 'New chat', onclick: () => begin() }, pic('plus'))] : []));
+    title.replaceChildren(...(current?.id ? [el('h1', { className: 'cut', textContent: current.title }), ...(current.web ? [el('span', { className: 'tag', textContent: 'Web' })] : []), el('button', { type: 'button', 'aria-label': 'Rename', title: 'Rename', onclick: rename }, pic('pen')), el('button', { type: 'button', 'aria-label': 'Delete', title: 'Delete', onclick: guard(remove) }, pic('bin'))] : [el('h1', { textContent: 'Ask' })]), ...(small.matches && (current || job) ? [el('button', { type: 'button', 'aria-label': 'New chat', title: 'New chat', onclick: () => begin() }, pic('plus'))] : []));
   }
   function rename() {
     const f = el('input', { value: current.title, required: true, maxLength: 120, autocomplete: 'off' }), c = current;
@@ -194,7 +207,8 @@ export async function askPage() {
   /** A new chat: something to start from, or how to connect. */
   function empty() {
     if (!now.set) return log.replaceChildren(el('div', { className: 'askempty connect' }, el('h2', { textContent: 'Connect your assistant' }), el('p', { className: 'soft', textContent: 'Ask is not set up yet. It uses Claude Code on a machine of yours that is always on. Run agent/ask-install.sh there, then put in the address and token it gives you.' }), connection(now, status)));
-    log.replaceChildren(el('div', { className: 'askempty' }, el('h2', { textContent: 'What do you want to know?' }), el('div', { className: 'askstart' }, (starters || []).map((q) => el('button', { type: 'button', textContent: q, onclick: () => send(q) })))));
+    const kind = (on, t, about) => el('button', { type: 'button', 'aria-pressed': String(web === on), title: about, textContent: t, onclick: () => { web = on; box.placeholder = on ? 'Ask the web' : 'Ask anything about your life'; empty(); box.focus(); } });
+    log.replaceChildren(el('div', { className: 'askempty' }, el('h2', { textContent: 'What do you want to know?' }), el('div', { className: 'askmode askkind', role: 'group', 'aria-label': 'Where to look' }, kind(false, 'My life', 'Everything in Sauron. It cannot search the web.'), kind(true, 'The web', 'Searches the web. It cannot see anything of yours.')), web ? el('p', { className: 'soft small', textContent: 'This chat can search the web, and sees nothing of yours. That keeps your records out of searches.' }) : el('div', { className: 'askstart' }, (starters || []).map((q) => el('button', { type: 'button', textContent: q, onclick: () => send(q) })))));
     if (!starters) api('ask/starters').then((r) => { starters = r.starters; if (here() && !current && !job && now.set) empty(); }, () => {});
   }
 
@@ -225,7 +239,7 @@ export async function askPage() {
     log.replaceChildren(...out); latest.hidden = true;
   }
 
-  function begin(quiet) { turn++; job = null; current = null; shown = []; busy(false); heading(); rows(); empty(); latest.hidden = true; if (!quiet) { history.pushState(null, '', '/ask'); if (!small.matches) box.focus(); } }
+  function begin(quiet) { web = false; box.placeholder = 'Ask anything about your life'; turn++; job = null; current = null; shown = []; busy(false); heading(); rows(); empty(); latest.hidden = true; if (!quiet) { history.pushState(null, '', '/ask'); if (!small.matches) box.focus(); } }
 
   async function open(id, push) {
     const mineTurn = ++turn; job = null; busy(false);
@@ -272,11 +286,11 @@ export async function askPage() {
     const text = raw.trim(); if (!text || job) return;
     if (!now.set) { say('Connect your assistant first. What you typed is kept.'); if (raw !== box.value) { box.value = raw; grow(); keep(); } return; }
     const was = current ? { ...current, turns: current.turns.slice() } : null, typed = box.value, before = shown.at(-1);
-    if (!current) { current = { id: null, title: 'New chat', turns: [] }; log.replaceChildren(); }
+    if (!current) { current = { id: null, title: 'New chat', turns: [], web }; log.replaceChildren(); }
     if (before) { before.last = false; before.set(); }
     const t = { role: 'it', text: '', state: 'writing', looked: [], model: mode }, a = answer(t), q = mine(text); current.turns.push({ role: 'me', text }, t); log.append(q, a.e); shown.push(a); box.value = ''; grow(); keep(); bottom();
     const mineTurn = turn;
-    if (await post({ chat: current.id || undefined, text, model: mode }, a) || mineTurn !== turn) return;
+    if (await post({ chat: current.id || undefined, text, model: mode, web: !current.id && web ? true : undefined }, a) || mineTurn !== turn) return;
     // Nothing was kept, so put everything back as it was.
     current = was; shown.pop(); q.remove(); a.e.remove(); if (before) { before.last = true; before.set(); } if (!was) empty(); heading(); box.value = typed.trim() ? typed : text; grow(); keep(); box.focus();
   }

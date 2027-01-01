@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.18.0"
+version: "1.19.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Ask can change a time in Home Assistant for one day, such as when your lamp wakes you, or leave it out that day. You name the times it may change in the Home Assistant connection, nothing happens until you tap Save, and Undo puts it back.
+  The inbox is laid out like Gmail, with tabs, labels, quick buttons and keyboard shortcuts. A reply can wait under each email that wants one, written in your own voice for each account, and nothing is sent until you send it. Ask can do much more: draft replies, start emails and events, tick off reminders, set goals and budgets, and switch lights. It has options for how it answers and what it may offer, and a separate kind of chat that searches the web without seeing anything of yours.
 dependencies: []
 path: ""
 defaultUsername: ""
