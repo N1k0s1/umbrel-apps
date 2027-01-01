@@ -1,6 +1,6 @@
 import { go } from './app.js';
 import { $, ago, api, appName, ask, cancel, dateOf, el, fmt, fullDay, guard, icon, isoDay, say, timeText, undoing } from './core.js';
-import { choosePerson, peopleTabs, whoPicker, withWho } from './people.js';
+import { choosePerson, whoPicker, withWho } from './people.js';
 import { remind } from './reminders.js';
 
 export const eventDay = (e) => e.day ? dateOf(e.day) : new Date(e.at);
@@ -32,18 +32,19 @@ export function momentDialog(m, again) {
   if (!m.id) f.title.focus();
 }
 
-export async function eventsPage() {
-  const at = { when: new URLSearchParams(location.search).get('when') === 'coming' ? 'coming' : 'past', person: null, all: false, q: '' }, box = el('div'), whenBox = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'When' }), q = el('input', { type: 'search', placeholder: 'Search events', 'aria-label': 'Search events' }), whoBox = el('span'), all = el('input', { type: 'checkbox' }); let wait, asked = 0;
+/** Events as a list, with who was there and what the owner added. Calendar shows this as its List view. */
+export async function eventsList() {
+  const at = { when: new URLSearchParams(location.search).get('when') === 'past' ? 'past' : 'coming', person: null, all: true, q: '' }, box = el('div'), whenBox = el('div', { className: 'glass pick', role: 'group', 'aria-label': 'When' }), q = el('input', { type: 'search', placeholder: 'Search events', 'aria-label': 'Search events' }), whoBox = el('span'), all = el('input', { type: 'checkbox' }); let wait, asked = 0;
   const load = async () => {
-    const n = ++asked; whenBox.replaceChildren(...[['past', 'Past'], ['coming', 'Coming up']].map(([k, t]) => el('button', { textContent: t, 'aria-pressed': String(k === at.when), onclick: guard(async () => { at.when = k; await load(); }) })));
+    const n = ++asked; whenBox.replaceChildren(...[['coming', 'Coming up'], ['past', 'Past']].map(([k, t]) => el('button', { type: 'button', textContent: t, 'aria-pressed': String(k === at.when), onclick: guard(async () => { at.when = k; await load(); }) })));
     whoBox.replaceChildren(el('button', { className: 'button', textContent: at.person ? `With ${at.person.name} \u00d7` : 'With anyone', onclick: guard(async () => { if (at.person) { at.person = null; await load(); } else choosePerson('Events with', null, async (p) => { $('dialog').close(); at.person = p; await load(); }); }) }));
     const list = el('div'), more = el('p', { className: 'empty' }); let month = '', ul, offset = 0;
     const next = async () => { const r = await api('events?' + new URLSearchParams({ when: at.when, offset, ...(at.person && { person: at.person.id }), ...(at.q && { q: at.q }), ...(at.all && { all: 1 }) })); if (n !== asked) return;
       for (const e of r.entries) { if (e.month !== month) { month = e.month; ul = el('ul', { className: 'panel story' }); list.append(el('h2', { textContent: fmt({ month: 'long', year: 'numeric' }).format(dateOf(month + '-01')) }), ul); } ul.append(momentRow(e, load, { dated: true })); }
-      offset = r.next; more.replaceChildren(r.next ? el('button', { textContent: 'Show more', onclick: guard(next) }) : ''); more.hidden = !r.next; if (!list.children.length) list.append(el('div', { className: 'panel empty', textContent: at.when === 'coming' ? 'Nothing coming up with anyone.' : 'Nothing here yet. Add an event, or tick the box to see your whole calendar.' })); };
+      offset = r.next; more.replaceChildren(r.next ? el('button', { textContent: 'Show more', onclick: guard(next) }) : ''); more.hidden = !r.next; if (!list.children.length) list.append(el('div', { className: 'panel empty', textContent: at.when === 'coming' ? 'Nothing coming up.' : 'Nothing here yet.' })); };
     await next(); if (n === asked) box.replaceChildren(list, more);
   };
-  q.oninput = () => { clearTimeout(wait); wait = setTimeout(guard(async () => { at.q = q.value.trim(); await load(); }), 220); }; all.onchange = guard(async () => { at.all = all.checked; await load(); });
-  await load(); document.title = 'Events, Sauron';
-  return [peopleTabs('/events'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Events' }), el('p', { textContent: 'What you have done, and who with. Your calendar fills this in.' })), whenBox, el('button', { className: 'main', textContent: 'Add an event', onclick: () => momentDialog({}, load) })), el('div', { className: 'filters three' }, q, whoBox, el('label', { className: 'tickline' }, all, 'Include events with nobody in them')), box];
+  q.oninput = () => { clearTimeout(wait); wait = setTimeout(guard(async () => { at.q = q.value.trim(); await load(); }), 220); }; all.onchange = guard(async () => { at.all = !all.checked; await load(); });
+  await load();
+  return [el('div', { className: 'ag-list' }, whenBox, el('span', { className: 'grow' }), el('button', { type: 'button', textContent: 'Add something that happened', onclick: () => momentDialog({}, load) })), el('div', { className: 'filters three' }, q, whoBox, el('label', { className: 'tickline' }, all, 'Only with other people')), box];
 }

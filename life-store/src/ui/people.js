@@ -3,7 +3,7 @@ import { $, addressText, ago, api, appName, ask, cancel, el, face, guard, option
 
 /** The pages inside one part of the app. The last word in each is the count it shows. */
 const subTabs = (label, pages) => (on) => el('div', { className: 'glass pick sub', role: 'navigation', 'aria-label': label }, pages.map(([href, t, short, count]) => el('a', { href, 'aria-current': href === on ? 'page' : null }, el('span', { className: 'long', textContent: t }), el('span', { className: 'short', textContent: short }), count && el('span', { className: 'count', 'data-count': count, hidden: !known[count], textContent: known[count] || '' }))));
-export const peopleTabs = subTabs('People', [['/people', 'Everyone', 'All'], ['/touch', 'Keep in touch', 'In touch'], ['/events', 'Events', 'Events'], ['/faces', 'Faces', 'Faces'], ['/matches', 'Same person?', 'Same?', 'matches']]);
+export const peopleTabs = subTabs('People', [['/people', 'Everyone', 'All'], ['/touch', 'Keep in touch', 'In touch'], ['/faces', 'Faces', 'Faces'], ['/matches', 'Same person?', 'Same?', 'matches']]);
 export const todoTabs = subTabs('Reminders', [['/reminders', 'Reminders', 'Reminders', 'reminders'], ['/replies', 'Needs reply', 'Needs reply', 'replies']]);
 
 export const personRow = (p, props = {}) => el('a', { className: 'row', href: `/people/${p.id}`, ...props }, face(p.name, false, p.id),
