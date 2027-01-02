@@ -48,6 +48,8 @@ struct CalendarView: View {
     if mode != "list" { HStack(spacing: 6) { Button("Before", systemImage: "chevron.left") { move(-1) }.labelStyle(.iconOnly).buttonStyle(.smallPill); Button("Today") { day = Day.today }.buttonStyle(.smallPill); Button("After", systemImage: "chevron.right") { move(1) }.labelStyle(.iconOnly).buttonStyle(.smallPill) } }
   }
   private var switcher: some View { Seg(all: [("month", "Month"), ("week", "Week"), ("three", "3 days"), ("day", "Day"), ("list", "List")], on: Binding { mode } set: { chosen = $0 }).fixedSize(horizontal: wide, vertical: true) }
+  /// Seven columns on a phone. Bigger words than 10 break in the middle there.
+  private var tight: Bool { !wide && days.count >= 7 }
   private func at(_ d: String, _ minutes: Int) -> Date { Calendar.current.date(byAdding: .minute, value: minutes, to: Day.read(d) ?? .now) ?? .now }
   private func move(_ k: Int) { day = mode == "month" ? Day.read(first).flatMap { Calendar.current.date(byAdding: .month, value: k, to: $0) }.map(Day.write) ?? day : Day.add(day, k * (mode == "week" ? 7 : mode == "three" ? 3 : 1)) }
   private func show(_ e: J) { if let r = e.ref.int { app.open(.event(r)) } }
@@ -58,7 +60,7 @@ struct CalendarView: View {
     return Button { show(e) } label: { HStack(spacing: 5) {
       if !solid { Circle().fill(c).frame(width: 7, height: 7); Text(Day.time(e.at.date)).foregroundStyle(p.soft) }
       Text(e.title.text ?? "No title").fontWeight(.medium).lineLimit(1); Spacer(minLength: 0)
-    }.font(.system(size: wide || days.count > 1 ? 12 : 14)).foregroundStyle(solid ? .white : p.ink).padding(.horizontal, wide ? 6 : 3).padding(.vertical, 1.5).background(RoundedRectangle(cornerRadius: 5).fill(solid ? c : .clear)).overlay { if e.rsvp.str == "needsAction" { RoundedRectangle(cornerRadius: 5).strokeBorder(c, style: StrokeStyle(lineWidth: 1.5, dash: [3])) } } }.buttonStyle(.quiet)
+    }.font(.system(size: days.count == 1 && !wide ? 14 : tight ? 10 : 12)).foregroundStyle(solid ? .white : p.ink).padding(.horizontal, wide ? 6 : 3).padding(.vertical, 1.5).background(RoundedRectangle(cornerRadius: 5).fill(solid ? c : .clear)).overlay { if e.rsvp.str == "needsAction" { RoundedRectangle(cornerRadius: 5).strokeBorder(c, style: StrokeStyle(lineWidth: 1.5, dash: [3])) } } }.buttonStyle(.quiet)
   }
   private func month(_ all: [J], _ today: String) -> some View {
     let now = day.prefix(7), most = wide ? 4 : 3
@@ -104,7 +106,7 @@ struct CalendarView: View {
       Path { b in for h in 0..<24 { b.move(to: CGPoint(x: 0, y: CGFloat(h) * hour)); b.addLine(to: CGPoint(x: g.size.width, y: CGFloat(h) * hour)) }; b.move(to: .zero); b.addLine(to: CGPoint(x: 0, y: g.size.height)) }.stroke(p.line)
       (x == today && days.count > 1 ? p.lift : Color.clear).contentShape(Rectangle()).onTapGesture { l in app.plan(at: at(x, Int(l.y / hour * 2) * 30)) }.accessibilityHidden(true)
       ForEach(lanes(list, x)) { l in let w = g.size.width / CGFloat(l.of), tall = CGFloat(l.b - l.a) / 60 * hour - 2
-        Button { show(l.e) } label: { VStack(alignment: .leading, spacing: 1) { Text(l.e.title.text ?? "No title").fontWeight(.semibold).lineLimit(tall > 60 && !wide && days.count > 1 ? 3 : tall > 40 ? 2 : 1); if tall > 32, days.count < 7 || wide { Text(([Day.time(l.e.at.date)] + l.e.people.list.prefix(2).map(\.name.str)).joined(separator: ", ")).opacity(0.9).lineLimit(1) }; Spacer(minLength: 0) }.font(.system(size: wide || days.count > 1 ? 12 : 14)).foregroundStyle(.white).padding(.horizontal, days.count > 1 && !wide ? 4 : 7).padding(.vertical, 3).frame(width: max(8, w - 3), height: tall, alignment: .topLeading).background(RoundedRectangle(cornerRadius: 7).fill(colour(l.e).opacity(l.e.rsvp.str == "needsAction" ? 0.45 : 1))).clipped() }.buttonStyle(.quiet).offset(x: w * CGFloat(l.lane) + 1, y: CGFloat(l.a) / 60 * hour)
+        Button { show(l.e) } label: { VStack(alignment: .leading, spacing: 1) { Text(l.e.title.text ?? "No title").fontWeight(.semibold).lineLimit(tall > 60 && !wide && days.count > 1 ? 3 : tall > 40 ? 2 : 1); if tall > 32, days.count < 7 || wide { Text(([Day.time(l.e.at.date)] + l.e.people.list.prefix(2).map(\.name.str)).joined(separator: ", ")).opacity(0.9).lineLimit(1) }; Spacer(minLength: 0) }.font(.system(size: days.count == 1 && !wide ? 14 : tight ? 10 : 12)).foregroundStyle(.white).padding(.horizontal, days.count > 1 && !wide ? 4 : 7).padding(.vertical, 3).frame(width: max(8, w - 3), height: tall, alignment: .topLeading).background(RoundedRectangle(cornerRadius: 7).fill(colour(l.e).opacity(l.e.rsvp.str == "needsAction" ? 0.45 : 1))).clipped() }.buttonStyle(.quiet).offset(x: w * CGFloat(l.lane) + 1, y: CGFloat(l.a) / 60 * hour)
       }
       if x == today { let m = CGFloat(Calendar.current.component(.hour, from: .now) * 60 + Calendar.current.component(.minute, from: .now)); Rectangle().fill(Color(0xff5a4e)).frame(height: 2).overlay(alignment: .leading) { Circle().fill(Color(0xff5a4e)).frame(width: 8, height: 8).offset(x: -4) }.offset(y: m / 60 * hour).allowsHitTesting(false) }
     } }.frame(maxWidth: .infinity)

@@ -33,7 +33,7 @@ func sender(_ s: String) -> String { let n = s.prefix { $0 != "<" }.replacingOcc
 func quoted(_ m: J) -> String { "\n\nOn \(Day.long(Day.write(m.at.date ?? .now))) at \(Day.time(m.at.date)), \(sender(m["from"].str)) wrote:\n" + m.body.str.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n").prefix(200).map { "> \($0)" }.joined(separator: "\n") }
 
 struct InboxView: View {
-  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
   @AppStorage("mailaccount") private var account = ""; @State private var view = "main"; @State private var q = ""; @State private var asked = ""
   @State private var older: [J] = []; @State private var before: String?; @State private var choosing = false; @State private var picked: Set<Int> = []; @State private var accounts: [J] = []
   @State private var setting = false; @State private var counts: J = .none; @AppStorage("readonlyseen") private var seen = ""
@@ -59,7 +59,7 @@ struct InboxView: View {
       }.padding(.leading, 14).padding(.trailing, 6).frame(minHeight: 44).panel(16) }
       ForEach(counts.sending.list.filter { $0.error.exists }, id: \.id) { s in Label("\u{201c}\(s.subject.text ?? "No subject")\u{201d} from \(s.account.str): \(s.error.str)", systemImage: "exclamationmark.triangle").font(.system(size: 14)).foregroundStyle(p.bad).padding(14).frame(maxWidth: .infinity, alignment: .leading).panel(16) }
       if counts.exists, accounts.isEmpty { Empty("No email account yet. Connect Gmail in Settings, in a browser.").panel() }
-      if choosing { HStack(spacing: 6) { Text("\(picked.count) chosen").fontWeight(.semibold).lineLimit(1); Spacer(minLength: 0); Group { Button("Archive") { all("archive", "archived") }; Button("Mark read") { all("read", "marked read") }; Button("Bin") { all("bin", "moved to the bin") } }.buttonStyle(.smallPill).disabled(picked.isEmpty); Button("Done") { choosing = false; picked = [] }.buttonStyle(Pill(main: true, small: true)) }.padding(8).panel(16) }
+      if choosing { HStack(spacing: 6) { Text("\(picked.count) chosen").fontWeight(.semibold).lineLimit(1); Spacer(minLength: 0); let sort = Group { Button("Archive", systemImage: "archivebox") { all("archive", "archived") }; Button("Mark read", systemImage: "envelope.open") { all("read", "marked read") }; Button("Bin", systemImage: "trash") { all("bin", "moved to the bin") } }.buttonStyle(.smallPill).disabled(picked.isEmpty); if wide { sort } else { sort.labelStyle(.iconOnly) }; Button("Done") { choosing = false; picked = [] }.buttonStyle(Pill(main: true, small: true)) }.padding(8).panel(16) }
       Load(path: "inbox", query: query) { d in
         let rows = d.threads.list + older
         if rows.isEmpty { Empty(asked.isEmpty ? "Nothing here." : "No email with those words.").panel() } else { VStack(spacing: 0) { Lines(rows, pad: 11) { row($0) } }.padding(.horizontal, 16).panel() }
