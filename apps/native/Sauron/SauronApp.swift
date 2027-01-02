@@ -185,8 +185,8 @@ struct Shell: View {
       }.onAppear { app.tabbed = false }
     } else {
       TabView(selection: Binding { Shell.tabs.contains(app.page) ? app.page : .settings } set: { t in if t == app.page || (t == .settings && !Shell.tabs.contains(app.page)) { app.paths[app.page] = []; app.paths[t] = []; app.page = t } else { app.page = t } }) {
-        ForEach(Shell.tabs) { t in stack(t).background { Badges(colour: p.hot, ink: p.hotInk) }.tabItem { Label(t == .reminders ? "To do" : t.name, systemImage: t.icon) }.tag(t).badge(count(t) ?? 0) }
-        more.tabItem { Label("More", systemImage: "ellipsis") }.tag(Page.settings)
+        ForEach(Shell.tabs) { t in stack(t).background { Badges(colour: p.hot, ink: p.hotInk, when: [AnyHashable(app.page), AnyHashable(app.paths), AnyHashable(app.turn), AnyHashable(app.counts)]) }.tabItem { Label(t == .reminders ? "To do" : t.name, systemImage: t.icon) }.tag(t).badge(count(t) ?? 0) }
+        more.background { Badges(colour: p.hot, ink: p.hotInk, when: [AnyHashable(app.page), AnyHashable(app.paths), AnyHashable(app.turn), AnyHashable(app.counts)]) }.tabItem { Label("More", systemImage: "ellipsis") }.tag(Page.settings)
       }.onAppear { app.tabbed = true }
     }
   }
@@ -218,21 +218,25 @@ private extension Shell {
 /// The numbers on the tabs, in the app's own colour. SwiftUI has no way to ask for that, so this asks the bar itself.
 struct Badges: UIViewControllerRepresentable {
   let colour: Color, ink: Color
+  /// What can make the system draw the bar again in its own red, such as opening the map.
+  var when: [AnyHashable] = []
   func makeUIViewController(context: Context) -> Finder { Finder() }
   func updateUIViewController(_ c: Finder, context: Context) { c.look = (UIColor(colour), UIColor(ink)); c.paint() }
   final class Finder: UIViewController {
     var look: (UIColor, UIColor)?
     override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); paint() }
-    func paint() { DispatchQueue.main.async { [weak self] in guard let self, let (c, i) = look, let bar = tabBarController?.tabBar ?? view.window.flatMap(Self.bar) else { return }
+    func paint() { for wait in [0, 0.3, 1.2] { paint(after: wait) } }
+    private func paint(after: Double) { DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in guard let self, let (c, i) = look, let bar = tabBarController?.tabBar ?? view.window.flatMap(Self.bar) else { return }
       // Each way of drawing the bar has its own, and which one is used depends on the iPhone.
-      let a = bar.standardAppearance.copy() as? UITabBarAppearance ?? UITabBarAppearance(); for l in [a.stackedLayoutAppearance, a.inlineLayoutAppearance, a.compactInlineLayoutAppearance] { for s in [l.normal, l.selected] { s.badgeBackgroundColor = c; s.badgeTextAttributes = [.foregroundColor: i] } }
-      bar.standardAppearance = a; bar.scrollEdgeAppearance = a; for x in bar.items ?? [] { x.badgeColor = c; for s in [UIControl.State.normal, .selected] { x.setBadgeTextAttributes([.foregroundColor: i], for: s) } }
+      let look = { (was: UITabBarAppearance) in let a = was.copy() as? UITabBarAppearance ?? was; for l in [a.stackedLayoutAppearance, a.inlineLayoutAppearance, a.compactInlineLayoutAppearance] { for s in [l.normal, l.selected] { s.badgeBackgroundColor = c; s.badgeTextAttributes = [.foregroundColor: i] } }; return a }
+      bar.standardAppearance = look(bar.standardAppearance); if let e = bar.scrollEdgeAppearance { bar.scrollEdgeAppearance = look(e) }
+      for x in bar.items ?? [] { if let o = x.standardAppearance { x.standardAppearance = look(o) }; if let o = x.scrollEdgeAppearance { x.scrollEdgeAppearance = look(o) }; x.badgeColor = c; for s in [UIControl.State.normal, .selected] { x.setBadgeTextAttributes([.foregroundColor: i], for: s) } }
     } }
     private static func bar(_ v: UIView) -> UITabBar? { v as? UITabBar ?? v.subviews.lazy.compactMap { bar($0) }.first }
   }
 }
 #else
-struct Badges: View { let colour: Color, ink: Color; var body: some View { EmptyView() } }
+struct Badges: View { let colour: Color, ink: Color; var when: [AnyHashable] = []; var body: some View { EmptyView() } }
 #endif
 struct Count: View { @Environment(\.paint) private var p; let n: Int; var body: some View { Text(n.formatted()).font(.system(size: 12, weight: .bold)).padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(p.hot)).foregroundStyle(p.hotInk) } }
 struct MoreRow: View { @Environment(\.paint) private var p; let icon: String, name: String; var n: Int?; var body: some View { HStack(spacing: 14) { Image(systemName: icon).frame(width: 26).foregroundStyle(p.hot); Text(name).font(.system(size: 16, weight: .medium)); Spacer(); if let n { Count(n: n) }; Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.soft) }.padding(.horizontal, 18).frame(minHeight: 50) } }

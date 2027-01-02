@@ -72,7 +72,7 @@ struct PaymentForm: View {
   }
   private func load() async { more = (try? await app.client.get("payment", ["ref": x.ref.str])) ?? .none }
 }
-struct BudgetForm: View { @Environment(Sauron.self) private var app; let c: J; @State private var name = ""; @State private var amount = ""; var body: some View { Ask(title: "Monthly budget", ready: !name.isEmpty && Double(amount) != nil, remove: c.budget.exists ? { app.do("money/budget", ["category": c.name.str, "amount": nil], "Budget removed.") } : nil) { await app.act("money/budget", ["category": name, "amount": Double(amount)], "Budget set.") != nil } content: { TextField("Category", text: $name); TextField("Amount", text: $amount) }.onAppear { name = c.name.str; amount = c.budget.str } } }
+struct BudgetForm: View { @Environment(Sauron.self) private var app; let c: J; @State private var name = ""; @State private var amount = ""; var body: some View { Ask(title: "Monthly budget", ready: !name.isEmpty && Double(amount) != nil, remove: c.budget.exists ? { app.do("money/budget", ["category": c.name.str, "amount": nil], "Budget removed.") } : nil) { await app.act("money/budget", ["category": name, "amount": Double(amount)], "Budget set.") != nil } content: { Words("Category", text: $name); Words("Amount", text: $amount) }.onAppear { name = c.name.str; amount = c.budget.str } } }
 struct Owed: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p
   var body: some View { Card("arrow.left.arrow.right", "Who owes what", tall: true) { Load(path: "owed") { d in

@@ -173,7 +173,7 @@ struct AlarmForm: View {
   @Environment(Sauron.self) private var app; @State var r: Ringing
   var body: some View {
     Ask(title: "Add an alarm", go: "Add", ready: r.at > .now) { if Alarms.can { _ = await Alarms.allow() }; guard await app.act("alarms/add", ["at": Day.iso(r.at), "title": r.title.trimmingCharacters(in: .whitespacesAndNewlines)], "Alarm set for \(Day.short(Day.write(r.at))) at \(Day.time(r.at)).") != nil else { return false }; await Alarms.sync(app.client); return true } content: {
-      DatePicker("Rings", selection: $r.at); TextField("What for", text: $r.title)
+      DatePicker("Rings", selection: $r.at); Words("What for", text: $r.title)
       Section { Text(Alarms.can ? "It rings on this iPhone, through silent and Focus, even when Sauron is closed or your server is off." : "Your iPhone sets it the next time Sauron opens there.").font(.footnote).foregroundStyle(.secondary) }
     }
   }

@@ -263,7 +263,7 @@ struct PromptForm: View {
     Ask(title: name.isEmpty ? "Edit briefing" : "\(name) briefing", go: "Save", ready: !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
       await app.act("briefing/prompt", ["for": area, "prompt": words], "Saved. It is being written again.") != nil
     } content: {
-      Section { TextField("What to write", text: $words, axis: .vertical).lineLimit(8...30).accessibilityLabel("What to write") } footer: { Text("Say it the way you would to a person: what to start with, what to leave out, how long, and how it should sound. It can only use what Sauron has.") }
+      Section { Words("What to write", text: $words, axis: .vertical).lineLimit(8...30).accessibilityLabel("What to write") } footer: { Text("Say it the way you would to a person: what to start with, what to leave out, how long, and how it should sound. It can only use what Sauron has.") }
       if words != original, !original.isEmpty { Button("Put the original back") { words = original } }
     }.task { do { let j = try await app.client.get("briefing/prompt", ["for": area]); words = j.prompt.str; original = j.original.str; name = j.name.str } catch { app.fail(error) } }
   }

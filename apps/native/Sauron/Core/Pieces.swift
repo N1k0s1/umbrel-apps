@@ -44,6 +44,16 @@ struct Sheet<Side: View, Content: View>: View {
 }
 extension Sheet where Side == EmptyView { init(title: String, under: String? = nil, most: CGFloat = 1240, @ViewBuilder content: @escaping () -> Content) { self.init(title: title, under: under, most: most, side: { EmptyView() }, content: content) } }
 
+/// A field in a form. On a phone its name is the hint inside it, so that has to be readable too. A Mac puts the name beside it.
+struct Words: View {
+  @Environment(\.paint) private var p; let hint: String; @Binding var text: String; var axis = Axis.horizontal
+  init(_ hint: String, text: Binding<String>, axis: Axis = .horizontal) { self.hint = hint; _text = text; self.axis = axis }
+  #if os(iOS)
+  var body: some View { TextField(hint, text: $text, prompt: Text(hint).foregroundStyle(p.soft), axis: axis) }
+  #else
+  var body: some View { TextField(hint, text: $text, axis: axis) }
+  #endif
+}
 /// A box to type in. The hint inside can be read over the sunset, which the system’s own grey cannot.
 struct Box: View {
   @Environment(\.paint) private var p; let hint: String; @Binding var text: String; var axis = Axis.horizontal

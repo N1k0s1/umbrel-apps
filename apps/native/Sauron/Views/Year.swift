@@ -7,9 +7,8 @@ struct YearView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
   @State private var year = Calendar.current.component(.year, from: .now)
   var body: some View {
-    Load(path: "year", query: ["y": String(year)]) { d in Sheet(title: String(year), under: "Your year, counted from everything here.", side: {
-      Seg(all: d.years.list.prefix(8).compactMap { y in y.int.map { ($0, String($0)) } }, on: $year)
-    }) {
+    Load(path: "year", query: ["y": String(year)]) { d in Sheet(title: String(year), under: "Your year, counted from everything here.", side: { if wide { years(d).fixedSize() } }) {
+      if !wide { years(d) }
       let t = d.totals, all: [(String, String, String)] = [("message", "Messages", n(t.messages)), ("person.2", "Meetings and events", n(t.events)), ("photo", "Photos", n(t.photos)), ("figure.walk", "Steps", big(t.steps.num)), ("moon", "Sleep a night", t.sleep.num.map { hm($0 * 60) } ?? ""), ("music.note", "Songs", n(t.songs)), ("envelope", "Emails sent", n(t.sent)), ("chevron.left.forwardslash.chevron.right", "Commits", n(t.commits)), ("keyboard", "Hours coding", n(t.coding)), ("flame", "Days over 10,000 steps", n(t.ten)), ("book.closed", "Days in your journal", n(t.journal))].filter { !$0.2.isEmpty && $0.2 != "0" }
       LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 190 : 150), spacing: 12)], spacing: 12) { ForEach(all, id: \.1) { i, k, v in VStack(alignment: .leading, spacing: 4) { Image(systemName: i).foregroundStyle(p.hot); Text(v).font(.system(size: 28, weight: .bold)).tracking(-1).minimumScaleFactor(0.6).lineLimit(1); Text(k).soft() }.padding(16).frame(maxWidth: .infinity, alignment: .leading).glass(18) } }
       if d.months.list.count > 1 { Card("chart.bar", "Messages by month") { Chart(d.months.list, id: \.self) { m in BarMark(x: .value("Month", m.month.str), y: .value("Messages", m.messages.num ?? 0)).foregroundStyle(p.hot).cornerRadius(5) }.chartYAxis(.hidden).chartXAxis { AxisMarks { v in AxisValueLabel { if let s = v.as(String.self) { Text(Day.read(s + "-01")?.formatted(.dateTime.month(.narrow)) ?? "").foregroundStyle(p.soft) } } } }.frame(height: 130) } }
@@ -21,6 +20,7 @@ struct YearView: View {
       Row { list("arrow.triangle.branch", "What you worked on", d.commits.list, "commit"); if !d.moments.list.isEmpty { Card("star", "Moments") { Lines(d.moments.list, pad: 6) { m in HStack { Text(m.title.str); Spacer(); Text(Day.dayMonth(m.day.str)).soft() } } } } }
     } }.id(year)
   }
+  private func years(_ d: J) -> some View { Seg(all: d.years.list.prefix(8).compactMap { y in y.int.map { ($0, String($0)) } }, on: $year) }
   private func n(_ j: J) -> String { j.num.map { Int($0.rounded()).formatted() } ?? "" }
   private func big(_ v: Double?) -> String { guard let v else { return "" }; return v >= 1e6 ? String(format: "%.1fM", v / 1e6) : Int(v).formatted() }
   private func day(_ x: J, _ what: String) -> some View { Button { app.open(.journal(x.day.str)) } label: { HStack { VStack(alignment: .leading, spacing: 0) { Text("\(Int(x.value.num ?? 0).formatted()) \(what)").fontWeight(.semibold); Text(Day.long(x.day.str)).soft() }; Spacer() } }.buttonStyle(.quiet) }

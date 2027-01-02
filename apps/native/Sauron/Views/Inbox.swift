@@ -173,7 +173,7 @@ struct LabelForm: View {
   @Environment(Sauron.self) private var app; let t: J; @Binding var labels: [String]; @State private var name = ""; @State private var known: [String] = []
   var body: some View {
     Ask(title: "Label it", go: "Add", ready: !name.trimmingCharacters(in: .whitespaces).isEmpty) { let n = name.trimmingCharacters(in: .whitespaces); guard await app.act("inbox/do", ["ref": t.ref.int, "do": "label", "label": n], "Labelled \(n).") != nil else { return false }; if !labels.contains(n) { labels.append(n) }; return true } content: {
-      TextField("Label", text: $name)
+      Words("Label", text: $name)
       if !labels.isEmpty { Section("On it now") { ForEach(labels, id: \.self) { l in HStack { Text(l); Spacer(); Button("Take off") { Task { if await app.act("inbox/do", ["ref": t.ref.int, "do": "unlabel", "label": l]) != nil { labels.removeAll { $0 == l } } } } } } } }
       let some = known.filter { !labels.contains($0) && (name.isEmpty || $0.localizedCaseInsensitiveContains(name)) }.prefix(12); if !some.isEmpty { Section("Your labels") { ForEach(some, id: \.self) { l in Button(l) { name = l } } } }
     }.task { known = (try? await app.client.get("inbox/labels", ["account": t.account.str]))?.labels.list.map(\.name.str) ?? [] }
@@ -185,7 +185,7 @@ struct AddressBox: View {
   @Environment(Sauron.self) private var app; let label: String; @Binding var text: String; @State private var found: [J] = []; @FocusState private var typing: Bool
   private var word: String { (text.components(separatedBy: ",").last ?? "").trimmingCharacters(in: .whitespaces) }
   var body: some View {
-    TextField(label, text: $text, axis: .vertical).focused($typing).autocorrectionDisabled()
+    Words(label, text: $text, axis: .vertical).focused($typing).autocorrectionDisabled()
       #if os(iOS)
       .textInputAutocapitalization(.never).keyboardType(.emailAddress)
       #endif
@@ -200,7 +200,7 @@ struct Compose: View {
       Section {
         if app.senders.count > 1 { Picker("From", selection: $from) { ForEach(app.senders, id: \.name) { a in Text(a.email.text.map { "\(a.name.str) (\($0))" } ?? a.name.str).tag(a.name.str) } }.disabled(d.answers != nil) } else { LabeledContent("From", value: app.senders.first?.email.text ?? from) }
         AddressBox(label: "To", text: $d.to); if more { AddressBox(label: "Cc", text: $d.cc); AddressBox(label: "Bcc", text: $d.bcc) } else { Button("Cc and Bcc") { more = true } }
-        TextField("Subject", text: $d.subject)
+        Words("Subject", text: $d.subject)
       }
       Section { TextEditor(text: $d.body).frame(minHeight: 240).accessibilityLabel("Message") }
     }.interactiveDismissDisabled().onAppear { let names = app.senders.map(\.name.str), last = UserDefaults.standard.string(forKey: "mailfrom") ?? ""; from = d.account ?? (names.contains(last) ? last : names.first ?? ""); more = !d.cc.isEmpty || !d.bcc.isEmpty }
@@ -216,7 +216,7 @@ struct Allow: View {
     } content: {
       Section { Text("So far Sauron can only read \(name). Sending, sorting and inviting need your say so, once for each account.") }
       Section("1. Say yes to Google") { if let u = w.url.text.flatMap(URL.init) { Link("Open Google\u{2019}s page", destination: u); if let e = w.email.text { Text("Pick \(e), and leave every box ticked.") } } else if wrong == nil { ProgressView() } }
-      Section("2. Bring back the address") { Text("You then land on a page that will not load. That is meant to happen. Copy its whole address and paste it here."); TextField("http://127.0.0.1:8085/?state=...", text: $pasted).autocorrectionDisabled(); PasteButton(payloadType: String.self) { pasted = $0.first ?? "" } }
+      Section("2. Bring back the address") { Text("You then land on a page that will not load. That is meant to happen. Copy its whole address and paste it here."); Words("http://127.0.0.1:8085/?state=...", text: $pasted).autocorrectionDisabled(); PasteButton(payloadType: String.self) { pasted = $0.first ?? "" } }
       if let wrong { Text(wrong).foregroundStyle(.red) }
       Section { Text("Only you can use it, signed in here or in a browser. Ask, and the jobs that run overnight, cannot send anything.").font(.footnote).foregroundStyle(.secondary) }
     }.task { do { w = try await app.client.post("google/widen", ["name": name]) } catch { wrong = error.localizedDescription } }

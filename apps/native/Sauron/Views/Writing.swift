@@ -117,7 +117,7 @@ struct NoteView: View {
   var body: some View {
     ScrollView { VStack(alignment: .leading, spacing: 12) {
       if note.kind.str == "list" { ListNote(note: note) { await open() } } else {
-        TextField("Title", text: $keep.title, axis: .vertical).font(.system(size: 28, weight: .bold)).textFieldStyle(.plain)
+        Words("Title", text: $keep.title, axis: .vertical).font(.system(size: 28, weight: .bold)).textFieldStyle(.plain)
         TextEditor(text: $keep.body).scrollContentBackground(.hidden).font(.system(size: 16)).lineSpacing(4).frame(minHeight: 420).accessibilityLabel("Note")
         if keep.clash != nil { HStack { Text("Also changed somewhere else."); Button("Keep both") { keep.settle(both: true) }.buttonStyle(.main); Button("Use the other") { keep.settle(both: false) }.buttonStyle(.pill) } }
       }
@@ -143,5 +143,5 @@ struct ListNote: View {
 }
 struct RowForm: View {
   @Environment(Sauron.self) private var app; let note: J; var row: J?; let again: () async -> Void; @State private var cells: [String: String] = [:]
-  var body: some View { Ask(title: row == nil ? "Add to \(note.title.str)" : "Edit", remove: row.map { r in { Task { _ = await app.act("knowledge/row", ["id": r.id.int, "remove": true], "Removed."); await again() } } }) { let ok = await app.act("knowledge/row", ["id": row?.id.int, "list": note.id.int, "cells": cells], "Saved.") != nil; await again(); return ok } content: { ForEach(note.columns.list, id: \.self) { c in TextField(c.name.str, text: Binding { cells[c.id.str] ?? "" } set: { cells[c.id.str] = $0 }, axis: .vertical) } }.onAppear { for c in note.columns.list { cells[c.id.str] = row?.cells[c.id.str].str ?? "" } } }
+  var body: some View { Ask(title: row == nil ? "Add to \(note.title.str)" : "Edit", remove: row.map { r in { Task { _ = await app.act("knowledge/row", ["id": r.id.int, "remove": true], "Removed."); await again() } } }) { let ok = await app.act("knowledge/row", ["id": row?.id.int, "list": note.id.int, "cells": cells], "Saved.") != nil; await again(); return ok } content: { ForEach(note.columns.list, id: \.self) { c in Words(c.name.str, text: Binding { cells[c.id.str] ?? "" } set: { cells[c.id.str] = $0 }, axis: .vertical) } }.onAppear { for c in note.columns.list { cells[c.id.str] = row?.cells[c.id.str].str ?? "" } } }
 }

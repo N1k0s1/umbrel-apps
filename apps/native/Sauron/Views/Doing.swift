@@ -43,9 +43,9 @@ struct ReminderForm: View {
       if let r { var patch: [String: Any] = [:]; if title != r.title.str { patch["title"] = title }; if note != r.note.str { patch["note"] = note }; if due != r.due.text { patch["due"] = due ?? NSNull() }; return patch.isEmpty ? true : await app.act("reminders/change", ["key": r.key.str, "patch": patch], "Saved.") != nil }
       return await app.act("reminders/add", ["title": title, "note": note, "due": due, "person": person?.0], "Reminder added.") != nil
     } content: {
-      TextField(person.map { "Call \($0.1)" } ?? "What to do", text: $title)
+      Words(person.map { "Call \($0.1)" } ?? "What to do", text: $title)
       Section { HStack { quick("This evening", 0, 18); quick("Tomorrow", 1, 9); quick("In a week", 7, 9) }; Toggle("Date", isOn: $has); if has { DatePicker("On", selection: $when, displayedComponents: .date); Toggle("Time", isOn: $timed); if timed { DatePicker("At", selection: $when, displayedComponents: .hourAndMinute) } } }
-      TextField("Note", text: $note, axis: .vertical).lineLimit(3...8)
+      Words("Note", text: $note, axis: .vertical).lineLimit(3...8)
     }.onAppear { if let r, title.isEmpty { title = r.title.str; note = r.note.str; if let d = r.due.date { has = true; when = d; timed = r.due.str.count > 10 } } }
   }
   private func quick(_ t: String, _ days: Int, _ hour: Int) -> some View { Button(t) { let c = Calendar.current; when = c.date(bySettingHour: hour, minute: 0, second: 0, of: c.date(byAdding: .day, value: days, to: .now)!)!; has = true; timed = true }.buttonStyle(.bordered).font(.system(size: 14)).lineLimit(1) }
@@ -107,7 +107,7 @@ struct RepeatRow: View {
 }
 struct TickForm: View {
   @Environment(Sauron.self) private var app; let g: J; @State private var note = ""
-  var body: some View { Ask(title: g.title.str, go: "Tick it") { await app.act("goals/tick", ["id": g.id.int, "note": note], "Ticked for today.") != nil } content: { TextField("What did you do about it today? One line, if you like", text: $note, axis: .vertical) } }
+  var body: some View { Ask(title: g.title.str, go: "Tick it") { await app.act("goals/tick", ["id": g.id.int, "note": note], "Ticked for today.") != nil } content: { Words("What did you do about it today? One line, if you like", text: $note, axis: .vertical) } }
 }
 
 struct GoalRow: View {
@@ -136,14 +136,14 @@ struct GoalForm: View {
     Ask(title: g == nil ? "New goal" : "Edit goal", go: g == nil ? "Add" : "Save", ready: !title.trimmingCharacters(in: .whitespaces).isEmpty, remove: g.map { x in { app.do("goals/remove", ["id": x.id.int], "Goal removed.") } }) {
       var b: [String: Any?] = ["title": title, "area": area, "why": why, "target": target, "due": has ? Day.write(due) : "", "every": every, "counts": counts]; if let id = g?.id.int { b["id"] = id }; return await app.act("goals/save", b, g == nil ? "Goal added." : "Saved.") != nil
     } content: {
-      TextField("Goal, in your own words", text: $title, axis: .vertical); TextField("Number to reach, if you can count it", text: $target)
+      Words("Goal, in your own words", text: $title, axis: .vertical); Words("Number to reach, if you can count it", text: $target)
         #if os(iOS)
         .keyboardType(.decimalPad)
         #endif
       Picker("How often", selection: $every) { Text("Once").tag(""); Text("Every day").tag("day"); Text("Every week").tag("week") }; Picker("Counted by", selection: $counts) { Text("I tick it myself").tag(""); ForEach(goalCounts, id: \.0) { Label($0.1, systemImage: Icon.sport($0.0)).tag($0.0) } }
       if g?.every.exists == true { Button(g?.done_at.exists == true ? "Start again" : "Finished with it") { app.do("goals/done", ["id": g?.id.int, "done": g?.done_at.exists != true], g?.done_at.exists == true ? "Back on your list." : "Moved to Reached.") } }
       Toggle("By a day", isOn: $has); if has { DatePicker("By", selection: $due, displayedComponents: .date) }
-      Picker("Part of life", selection: $area) { Text("None").tag(""); ForEach(app.areas, id: \.self) { Text($0.name.str).tag($0.id.str) } }; TextField("Why it matters", text: $why, axis: .vertical).lineLimit(2...6)
+      Picker("Part of life", selection: $area) { Text("None").tag(""); ForEach(app.areas, id: \.self) { Text($0.name.str).tag($0.id.str) } }; Words("Why it matters", text: $why, axis: .vertical).lineLimit(2...6)
     }.onAppear { if let g, title.isEmpty { title = g.title.str; area = g.area.str; why = g.why.str; target = g.target.str; every = g.every.str; counts = g.counts.str; if let d = g.due.date { has = true; due = d } } }
   }
 }
@@ -172,7 +172,7 @@ struct LinkForm: View {
   @Environment(Sauron.self) private var app; var l: J?; @State private var url = ""; @State private var title = ""; @State private var area = ""
   var body: some View {
     Ask(title: l?.id.exists == true ? "Edit link" : "New link", ready: !url.isEmpty, remove: l?.id.int.map { id in { app.do("links/remove", ["id": id], "Link removed.") } }) { var b: [String: Any?] = ["url": url, "title": title, "area": area]; if let id = l?.id.int { b["id"] = id }; return await app.act("links/save", b, "Saved.") != nil } content: {
-      TextField("Address", text: $url).autocorrectionDisabled(); TextField("Name", text: $title); Picker("Part of life", selection: $area) { Text("None").tag(""); ForEach(app.areas, id: \.self) { Text($0.name.str).tag($0.id.str) } }
+      Words("Address", text: $url).autocorrectionDisabled(); Words("Name", text: $title); Picker("Part of life", selection: $area) { Text("None").tag(""); ForEach(app.areas, id: \.self) { Text($0.name.str).tag($0.id.str) } }
     }.onAppear { if let l, url.isEmpty { url = l.url.str; title = l.title.str; area = l.area.str } }
   }
 }

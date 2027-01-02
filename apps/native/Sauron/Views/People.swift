@@ -37,7 +37,7 @@ struct PeopleView: View {
   private let shows = [("talked", "Talked to"), ("all", "Everyone"), ("favourites", "Favourites"), ("hidden", "Hidden")], sorts = [("last", "Last talked"), ("most", "Most lately"), ("name", "Name"), ("added", "Newest")]
   private func pick(_ name: String, _ on: Binding<String>, _ all: [(String, String)]) -> some View { Picker(name, selection: on) { ForEach(all, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.menu) }
 }
-struct AddPerson: View { @Environment(Sauron.self) private var app; @State private var name = ""; var body: some View { Ask(title: "Add somebody", go: "Add", ready: !name.trimmingCharacters(in: .whitespaces).isEmpty) { guard let r = await app.act("people/add", ["name": name]) else { return false }; if let id = r.id.int { app.open(.person(id)) }; return true } content: { TextField("Name", text: $name) } } }
+struct AddPerson: View { @Environment(Sauron.self) private var app; @State private var name = ""; var body: some View { Ask(title: "Add somebody", go: "Add", ready: !name.trimmingCharacters(in: .whitespaces).isEmpty) { guard let r = await app.act("people/add", ["name": name]) else { return false }; if let id = r.id.int { app.open(.person(id)) }; return true } content: { Words("Name", text: $name) } } }
 struct SamePerson: View {
   @Environment(Sauron.self) private var app; let m: J, left: Int
   var body: some View {
@@ -204,7 +204,7 @@ struct EmailView: View {
   }
 }
 
-struct NoteForm: View { @Environment(Sauron.self) private var app; let person: Int; @State private var words = ""; var body: some View { Ask(title: "New note", go: "Add", ready: !words.isEmpty) { await app.act("people/note", ["person": person, "body": words], "Note added.") != nil } content: { TextField("What to remember", text: $words, axis: .vertical).lineLimit(5...12) } } }
+struct NoteForm: View { @Environment(Sauron.self) private var app; let person: Int; @State private var words = ""; var body: some View { Ask(title: "New note", go: "Add", ready: !words.isEmpty) { await app.act("people/note", ["person": person, "body": words], "Note added.") != nil } content: { Words("What to remember", text: $words, axis: .vertical).lineLimit(5...12) } } }
 struct EditPerson: View {
   @Environment(Sauron.self) private var app; let x: J; @State private var name = ""; @State private var company = ""; @State private var met = ""; @State private var tags = ""; @State private var born = Date.now; @State private var has = false; @State private var year = true
   var body: some View {
@@ -214,7 +214,7 @@ struct EditPerson: View {
       if birthday != was, has || was != nil { patch["birthday"] = birthday ?? NSNull() }; let t = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }; if t != x.tags.list.map(\.str) { patch["tags"] = t }
       return patch.isEmpty ? true : await app.act("people/change", ["id": x.id.int, "patch": patch], "Saved.") != nil
     } content: {
-      TextField("Name", text: $name); TextField("Company or school", text: $company); TextField("How you met", text: $met, axis: .vertical); TextField("Groups, with commas", text: $tags)
+      Words("Name", text: $name); Words("Company or school", text: $company); Words("How you met", text: $met, axis: .vertical); Words("Groups, with commas", text: $tags)
       Toggle("Birthday", isOn: $has); if has { DatePicker("Date", selection: $born, in: ...Date.now, displayedComponents: .date); Toggle("I know the year", isOn: $year) }
     }.onAppear { name = x.name.str; company = x.company.str; met = x.met.str; tags = x.tags.list.map(\.str).joined(separator: ", "); if let b = x.birthday.text { has = true; year = !b.hasPrefix("-"); born = Day.read(year ? b : "2008-\(b.suffix(5))") ?? .now } }
   }

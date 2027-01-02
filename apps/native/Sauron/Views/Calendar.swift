@@ -42,7 +42,7 @@ struct CalendarView: View {
           if names.count > 1 { Sideways { ForEach(names, id: \.self) { n in let on = !hidden.contains(n); Button { var h = hidden; if on { h.insert(n) } else { h.remove(n) }; off = h.sorted().joined(separator: "\n") } label: { Label { Text(n) } icon: { Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(.white, colours[n] ?? p.hot) } }.buttonStyle(Chip()).opacity(on ? 1 : 0.7).accessibilityAddTraits(on ? .isSelected : []) } } }
         }
       }.frame(maxHeight: .infinity, alignment: .top) }
-    }.padding(.horizontal, wide ? 24 : 12).padding(.top, 8).padding(.bottom, wide ? 16 : 8).foregroundStyle(p.ink)
+    }.padding(.horizontal, wide ? 24 : 16).padding(.top, wide ? 8 : 2).padding(.bottom, wide ? 16 : 8).foregroundStyle(p.ink)
   }
   @ViewBuilder private var steps: some View {
     if mode != "list" { HStack(spacing: 6) { Button("Before", systemImage: "chevron.left") { move(-1) }.labelStyle(.iconOnly).buttonStyle(.smallPill); Button("Today") { day = Day.today }.buttonStyle(.smallPill); Button("After", systemImage: "chevron.right") { move(1) }.labelStyle(.iconOnly).buttonStyle(.smallPill) } }
@@ -123,11 +123,11 @@ struct PlanForm: View {
       if let r = plan.ref { b["ref"] = r } else { b["account"] = c[0]; b["calendar"] = c.count > 1 ? c[1] : ""; b["meet"] = meet; if !again.isEmpty { b["repeat"] = again }; UserDefaults.standard.set(cal, forKey: "planwith") }
       guard let r = await app.act("calendar/save", b) else { return false }; let n = r.invited.int ?? 0; app.say(n > 0 ? "Saved, and \(plural(n, "person was", "people were")) \(plan.ref == nil ? "invited" : "told")." : "Saved."); return true
     } content: {
-      TextField("Lunch with Ann", text: $title).accessibilityLabel("What")
+      Words("Lunch with Ann", text: $title).accessibilityLabel("What")
       Section { Toggle("All day", isOn: $all); DatePicker("Starts", selection: $from, displayedComponents: all ? .date : [.date, .hourAndMinute]); DatePicker("Ends", selection: $to, displayedComponents: all ? .date : [.date, .hourAndMinute]) }
-      Section { AddressBox(label: "Guests, with commas", text: $guests); TextField("Place", text: $place); if plan.ref == nil { Toggle("Google Meet link", isOn: $meet) } } footer: { if asks { Text("Google emails the guests \(plan.ref == nil ? "an invite" : "about the change").") } }
+      Section { AddressBox(label: "Guests, with commas", text: $guests); Words("Place", text: $place); if plan.ref == nil { Toggle("Google Meet link", isOn: $meet) } } footer: { if asks { Text("Google emails the guests \(plan.ref == nil ? "an invite" : "about the change").") } }
       if plan.ref == nil { Section { Picker("Calendar", selection: $cal) { ForEach(plan.calendars, id: \.self) { Text("\($0.name.str) (\($0.account.str))").tag(key($0)) } }; Picker("Repeats", selection: $again) { ForEach([("", "Never"), ("daily", "Every day"), ("weekly", "Every week"), ("fortnightly", "Every two weeks"), ("monthly", "Every month"), ("yearly", "Every year")], id: \.0) { Text($1).tag($0) } } } }
-      Section { TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...10) } footer: { if plan.was.repeats.on { Text("This changes only this one, not the others in the series.") } }
+      Section { Words("Notes", text: $notes, axis: .vertical).lineLimit(3...10) } footer: { if plan.was.repeats.on { Text("This changes only this one, not the others in the series.") } }
     }.onChange(of: from) { a, b in if set { to = to.addingTimeInterval(b.timeIntervalSince(a)) } }
       .onAppear {
         guard !set else { return }; let e = plan.was; from = e.start.date ?? plan.at; to = e.end.date ?? from.addingTimeInterval(3600)

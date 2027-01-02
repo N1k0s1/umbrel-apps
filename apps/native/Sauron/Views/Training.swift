@@ -39,11 +39,11 @@ struct SessionForm: View {
       var b: [String: Any?] = ["kind": kind, "at": Day.iso(at), "minutes": minutes, "km": kind == "gym" ? "" : km, "sets": kind == "gym" ? sets : "", "note": note]; if let id = s.id.int { b["id"] = id }; return await app.act("training/save", b, s.id.exists ? "Saved." : "Logged.") != nil
     } content: {
       Picker("What", selection: $kind) { ForEach(kinds, id: \.0) { Label($0.1, systemImage: Icon.sport($0.0)).tag($0.0) } }; DatePicker("Started", selection: $at, in: ...Date.now.addingTimeInterval(600))
-      number("Minutes", $minutes); if kind == "gym" { TextField("What you lifted, such as Bench 60 x 8 x 3", text: $sets, axis: .vertical).lineLimit(2...8) } else { number("Kilometres", $km) }; TextField("Note", text: $note)
+      number("Minutes", $minutes); if kind == "gym" { Words("What you lifted, such as Bench 60 x 8 x 3", text: $sets, axis: .vertical).lineLimit(2...8) } else { number("Kilometres", $km) }; Words("Note", text: $note)
     }.onAppear { guard !ready else { return }; ready = true; kind = s.kind.text ?? "run"; at = s.at.date ?? .now; minutes = s.minutes.num.map { String(Int($0.rounded())) } ?? ""; km = s.km.str; sets = s.sets.str; note = s.note.str }
   }
   private func number(_ t: String, _ v: Binding<String>) -> some View {
-    TextField(t, text: v)
+    Words(t, text: v)
       #if os(iOS)
       .keyboardType(.decimalPad)
       #endif
