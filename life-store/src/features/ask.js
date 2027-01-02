@@ -32,7 +32,7 @@ const SHOWN = 't.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM mine.ask_turns
 /** A chat about the web is a chat with somebody who knows nothing about the owner: no store, no notes, no options, no saving. So nothing private can end up in a search. */
 export const WEB = 'ALTER TABLE mine.ask_chats ADD COLUMN web boolean NOT NULL DEFAULT false';
 const LENGTHS = { short: 'Keep answers very short: one to three sentences, unless they ask for more.', normal: '', long: 'They like full answers. Give the reasons and the detail, in short paragraphs.' };
-const ALL_KINDS = [...KINDS_SAID, 'time', 'home'];
+const ALL_KINDS = [...KINDS_SAID, 'time', 'wake', 'home'];
 
 function make({ db, api, edits, exposed, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
   const once = makeOnce({ db, config }), saves = makeSaves({ db, edits, api, need, once, drafts: () => exposed.drafts, off: async () => (await options()).off });

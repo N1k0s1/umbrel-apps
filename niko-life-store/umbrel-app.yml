@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.20.0"
+version: "1.21.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Events is now the List view inside Calendar, with who was there, search, and what you added yourself. Old links to Events still open it.
+  A page of every alarm that will ring on your iPhone. Morning alarms follow your wake-up lamp in Home Assistant, as many as you like and as far apart as you like, and the iPhone app sets them as real alarms that ring on silent. Ask can move or skip one morning, change the usual one, or set an alarm for something else. If your iPhone falls out of step, it gets a push.
 dependencies: []
 path: ""
 defaultUsername: ""

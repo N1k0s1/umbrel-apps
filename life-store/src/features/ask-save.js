@@ -31,7 +31,7 @@ const SAYS = {
   progress: `- {"do":"progress","goal","by","done"}: adds to a goal, or says it is reached when done is true. goal is id in life.goals.`,
   touch: `- {"do":"touch","person","every"}: keeps in touch with someone every 7, 14, 30, 90, 180 or 365 days. every is null to stop.`,
   budget: `- {"do":"budget","category","amount"}: a monthly budget for a category in life.spending. amount is null to take it away.`,
-  alarm: `- {"do":"alarm","at","title"}: a real alarm on their iPhone, which rings on silent. at is the time with its zone. It is set in the app. For when they want to be woken or must not miss something: otherwise a reminder is enough.`,
+  alarm: `- {"do":"alarm","at","title"}: a real alarm on their iPhone, which rings on silent. at is the time with its zone. For one thing they must not miss. Use time or wake instead for getting up in the morning, when those are there, and a reminder when a sound is not needed.`,
   link: `- {"do":"link","url","title","area"}: a page to keep on the Links page.`,
 };
 /** What the assistant is told. The owner can leave kinds out, in the options. */
@@ -146,8 +146,9 @@ export function makeSaves({ db, edits, api, need, once, drafts = () => null, off
   };
   KINDS.alarm = async (x) => {
     const at = text(x.at, 40), title = text(x.title, 100) || 'Alarm'; if (!at || !/T.*(Z|[+-]\d\d:\d\d)$/.test(at) || Number.isNaN(Date.parse(at))) throw bad('It does not say when.'); if (Date.parse(at) <= Date.now()) throw bad('That time has passed.');
-    const [{ tz }] = await db.q('SELECT life.tz_at($1::timestamptz) AS tz', [at]); return { title: `Alarm: ${new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(new Date(at))}`, detail: title, open: { what: 'alarm', at, title } };
+    const [{ tz }] = await db.q('SELECT life.tz_at($1::timestamptz) AS tz', [at]); return { title: `Alarm: ${new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(new Date(at))}`, detail: flat(title, 'on your iPhone'), to: '/alarms', go: async (undo) => undo.push((await route('alarms/add', { at, title })).id) };
   };
+  KINDS.wake = async (x) => { const { go, ...p } = await once.wake(x); return { ...p, to: '/alarms', go: async (undo) => undo.push(await go()) }; };
   KINDS.change = async (x) => {
     const [r] = await db.q("SELECT r.ext_id AS key, i.title FROM core.raw r JOIN life.items i ON i.raw_id = r.id AND i.kind = 'reminder' WHERE r.id = $1 AND r.source = 'reminders'", [need(x.reminder, 'reminder')]); if (!r) throw bad('That reminder is not here.', 404);
     const title = text(x.title, 500), due = x.due === undefined ? undefined : text(x.due, 40), patch = { ...(x.done === true && { done: true }), ...(title && { title }), ...(due !== undefined && { due }) }; if (!Object.keys(patch).length) throw bad('It does not say what to change.');
@@ -178,7 +179,7 @@ export function makeSaves({ db, edits, api, need, once, drafts = () => null, off
     return { offers: out };
   }
   const put = (id, n, value) => db.q('UPDATE mine.ask_turns SET saved = CASE WHEN $3::jsonb IS NULL THEN saved - $2::text ELSE saved || jsonb_build_object($2::text, $3::jsonb) END, updated_at = now() WHERE id = $1', [id, String(n), value && JSON.stringify(value)]);
-  const back = async (undo) => { while (undo.length) { const u = undo.at(-1); await (u?.time ? once.undo(u) : u?.home ? once.unturn(u) : u?.draft ? drafts().putBack({ account: u.account, thread: u.draft, was: u.was }) : route('undo', { id: u })); undo.pop(); } };
+  const back = async (undo) => { while (undo.length) { const u = undo.at(-1); await (u?.time ? once.undo(u) : u?.home ? once.unturn(u) : u?.wake ? once.unwake(u) : u?.draft ? drafts().putBack({ account: u.account, thread: u.draft, was: u.was }) : route('undo', { id: u })); undo.pop(); } };
 
   /** Claimed before anything is written, so two taps or two devices save it once. */
   async function save(id, n) {
