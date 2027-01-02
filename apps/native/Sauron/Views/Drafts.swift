@@ -13,7 +13,7 @@ struct Waiting: View {
       else if d.state.str == "ready" {
         Label(voice, systemImage: "sparkles").fontWeight(.semibold); if let n = d.note.text { Text(n).soft() }
         TextField("Draft", text: $body_, axis: .vertical).textFieldStyle(.plain).lineLimit(3...30).fixedSize(horizontal: false, vertical: true).padding(14).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)).accessibilityLabel("Draft")
-        if !gaps.isEmpty { Text("To fill in: \(gaps.joined(separator: ", "))").font(.system(size: 13, weight: .semibold)) }
+        if !gaps.isEmpty { Text("To fill in: \(gaps.joined(separator: ", "))").font(.system(size: 14, weight: .semibold)) }
         Flow(gap: 7) { Button("Check and send") { use(body_) }.buttonStyle(Pill(main: true, small: true)); ForEach(["Shorter", "Warmer", "Say yes", "Say no"], id: \.self) { t in Button(t) { write(t) }.buttonStyle(.smallPill) }; Button("Bin draft") { Task { if await app.act("inbox/draft/bin", ["ref": ref], "Draft binned.") != nil { await look() } } }.buttonStyle(.smallPill) }
         asking("Write it again", "Tell it what to change")
       } else {
@@ -23,7 +23,7 @@ struct Waiting: View {
     } }.padding(d.exists ? 16 : 0).frame(maxWidth: .infinity, alignment: .leading).background { if d.exists { RoundedRectangle(cornerRadius: 20).fill(p.solid).overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(p.hot.opacity(0.6))) } }
       .task(id: busy) { await look(); while d.writing.on, !Task.isCancelled { try? await Task.sleep(for: .seconds(6)); await look() } }
   }
-  private func asking(_ go: String, _ hint: String) -> some View { HStack { TextField(hint, text: $wish).textFieldStyle(Field()).accessibilityLabel("What to change"); Button(go) { write(wish) }.buttonStyle(.smallPill) } }
+  private func asking(_ go: String, _ hint: String) -> some View { HStack { Box(hint, text: $wish).accessibilityLabel("What to change"); Button(go) { write(wish) }.buttonStyle(.smallPill) } }
   private func look() async { guard let j = try? await app.client.get("inbox/draft", ["ref": String(ref)]) else { return }; if j.at != d.at || j.state != d.state { body_ = j["body"].str }; d = j }
   private func write(_ w: String) { Task { do { d = try await app.client.post("inbox/draft/write", ["ref": ref, "wish": w]); wish = ""; busy.toggle() } catch { app.fail(error) } } }
 }

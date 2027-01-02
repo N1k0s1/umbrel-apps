@@ -25,7 +25,18 @@ struct Paint {
 extension EnvironmentValues { @Entry var paint = Paint.dusk; @Entry var wide = false }
 
 /// The harbour: sky, a sun low over the island, the headland, and a small boat.
-struct Harbour: View {
+struct Harbour: View { let p: Paint; var body: some View { Scene(p: p).ignoresSafeArea() } }
+/// The same harbour again over the top of a page, only as tall as the clock and the buttons beside it, so what scrolls up fades out behind them.
+struct Strip: View {
+  @Environment(\.paint) private var p
+  var body: some View {
+    GeometryReader { g in let top = g.safeAreaInsets.top
+      Scene(p: p).frame(width: g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing, height: g.size.height + top + g.safeAreaInsets.bottom)
+        .mask(alignment: .top) { VStack(spacing: 0) { Rectangle().frame(height: max(0, top - 8)); LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18) } }.offset(x: -g.safeAreaInsets.leading, y: -top)
+    }.allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+private struct Scene: View {
   let p: Paint
   var body: some View {
     Canvas(opaque: true) { g, size in
@@ -44,7 +55,7 @@ struct Harbour: View {
       for (x, y, w, o) in [(1040.0, 476.0, 180.0, 0.55), (1070, 494, 130, 0.44), (1030, 516, 190, 0.3), (1080, 544, 110, 0.27), (1020, 580, 210, 0.17), (1070, 628, 130, 0.13)] { g.fill(Path(ellipseIn: CGRect(x: x, y: y, width: w, height: 6)), with: .color(p.glow.opacity(o))) }
       var boat = Path(); boat.move(to: CGPoint(x: 1356, y: 500)); boat.addLine(to: CGPoint(x: 1396, y: 500)); boat.addLine(to: CGPoint(x: 1390, y: 509)); boat.addLine(to: CGPoint(x: 1362, y: 509)); boat.closeSubpath(); boat.move(to: CGPoint(x: 1376, y: 498)); boat.addLine(to: CGPoint(x: 1376, y: 424)); boat.addQuadCurve(to: CGPoint(x: 1403, y: 496), control: CGPoint(x: 1402, y: 460)); boat.closeSubpath(); boat.move(to: CGPoint(x: 1373, y: 496)); boat.addLine(to: CGPoint(x: 1373, y: 434)); boat.addQuadCurve(to: CGPoint(x: 1353, y: 494), control: CGPoint(x: 1354, y: 466)); boat.closeSubpath(); g.fill(boat, with: .color(p.near))
       var land = Path(); land.move(to: CGPoint(x: 0, y: 470)); land.addCurve(to: CGPoint(x: 110, y: 358), control1: CGPoint(x: 0, y: 410), control2: CGPoint(x: 40, y: 366)); land.addCurve(to: CGPoint(x: 250, y: 410), control1: CGPoint(x: 170, y: 350), control2: CGPoint(x: 206, y: 380)); land.addCurve(to: CGPoint(x: 400, y: 486), control1: CGPoint(x: 296, y: 440), control2: CGPoint(x: 328, y: 472)); land.addCurve(to: CGPoint(x: 0, y: 510), control1: CGPoint(x: 290, y: 504), control2: CGPoint(x: 150, y: 512)); land.closeSubpath(); g.fill(land, with: .color(p.near))
-    }.ignoresSafeArea()
+    }
   }
 }
 
@@ -60,20 +71,35 @@ struct Glass: ViewModifier {
 extension View {
   func glass(_ radius: CGFloat = 22) -> some View { modifier(Glass(radius: radius)) }
   func panel(_ radius: CGFloat = 22) -> some View { modifier(Glass(solid: true, radius: radius)) }
-  func soft(_ size: CGFloat = 13) -> some View { modifier(Soft(size: size)) }
+  /// Words that sit straight on the sky get a dark backing, or they cannot be read over the sunset.
+  func backed() -> some View { padding(.horizontal, 12).padding(.vertical, 6).panel(15) }
+  func soft(_ size: CGFloat = 14) -> some View { modifier(Soft(size: size)) }
 }
 struct Soft: ViewModifier { @Environment(\.paint) var p; let size: CGFloat; func body(content: Content) -> some View { content.font(.system(size: size)).foregroundStyle(p.soft) } }
 
-/// Filled buttons are the main thing to do, plain pills are the rest.
+/// Somewhere to tap is never smaller than a fingertip, even when what is drawn is. It changes no spacing.
+struct Reach: Shape { func path(in r: CGRect) -> Path { Path(r.insetBy(dx: min(0, (r.width - 44) / 2), dy: min(0, (r.height - 44) / 2))) } }
+#if os(iOS)
+private let tall: CGFloat = 44, short: CGFloat = 34
+#else
+private let tall: CGFloat = 38, short: CGFloat = 30
+#endif
+
+/// Filled buttons are the main thing to do, plain pills are the rest. The solid colour underneath is for when one sits on the sky.
 struct Pill: ButtonStyle {
   @Environment(\.paint) var p; @Environment(\.isEnabled) var enabled
   var main = false, on = false, small = false
   func makeBody(configuration c: Configuration) -> some View {
-    c.label.font(.system(size: small ? 13 : 14, weight: .semibold)).lineLimit(1).padding(.horizontal, small ? 12 : 16).frame(minHeight: small ? 30 : 38)
+    c.label.font(.system(size: 14, weight: .semibold)).lineLimit(1).padding(.horizontal, small ? 12 : 14).frame(minWidth: small ? short : tall, minHeight: small ? short : tall)
       .foregroundStyle(main ? p.hotInk : on ? (p.dark ? Color(0x1a0f20) : .white) : p.ink)
-      .background(Capsule().fill(main ? p.hot : on ? p.ink : p.lift)).contentShape(Capsule()).opacity(!enabled ? 0.45 : c.isPressed ? 0.7 : 1)
+      .background { if main || on { Capsule().fill(main ? p.hot : p.ink) } else { Capsule().fill(p.lift).background(Capsule().fill(p.solid)).overlay(Capsule().strokeBorder(p.dark ? .clear : p.line)) } }.contentShape(Reach()).opacity(!enabled ? 0.45 : c.isPressed ? 0.7 : 1)
   }
 }
-struct Quiet: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label.contentShape(Rectangle()).opacity(c.isPressed ? 0.6 : 1) } }
+/// Every filter looks like this, and so do the links along the top of Home. One that is on has a coloured edge.
+struct Chip: ButtonStyle {
+  @Environment(\.paint) private var p; var on = false
+  func makeBody(configuration c: Configuration) -> some View { c.label.font(.system(size: 14, weight: .semibold)).lineLimit(1).frame(maxWidth: 240).fixedSize().padding(.horizontal, 15).frame(height: 40).background(Capsule().fill(p.solid)).overlay(Capsule().strokeBorder(on ? p.hot : p.line, lineWidth: on ? 1.5 : 1)).contentShape(Reach()).opacity(c.isPressed ? 0.6 : 1) }
+}
+struct Quiet: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label.contentShape(Reach()).opacity(c.isPressed ? 0.6 : 1) } }
 extension ButtonStyle where Self == Pill { static var pill: Pill { Pill() }; static var main: Pill { Pill(main: true) }; static var smallPill: Pill { Pill(small: true) } }
 extension ButtonStyle where Self == Quiet { static var quiet: Quiet { Quiet() } }

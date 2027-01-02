@@ -11,7 +11,7 @@ struct Load<Content: View>: View {
     Group {
       if let j = got ?? app.kept[key] { content(j) }
       else if let wrong { VStack(spacing: 12) { Text(wrong).multilineTextAlignment(.center); Button("Try again") { Task { await load() } }.buttonStyle(.pill) }.frame(maxWidth: .infinity).padding(28).panel() }
-      else { ProgressView().controlSize(.large).frame(maxWidth: .infinity).padding(60) }
+      else { Waited() }
     }.task(id: "\(key)#\(app.turn)") { await load() }
       .onChange(of: key) { got = nil; wrong = nil }
   }
@@ -25,18 +25,31 @@ struct Load<Content: View>: View {
 struct Sheet<Side: View, Content: View>: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
   let title: String; var under: String?; var most: CGFloat = 1240
+  /// On a phone what is beside the title shrinks to its picture. Home keeps a whole row for its question instead.
+  var below = false
   @ViewBuilder var side: () -> Side; @ViewBuilder var content: () -> Content
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        let head = VStack(alignment: .leading, spacing: 4) { Text(title).font(.system(size: wide ? 42 : 34, weight: .bold)).tracking(-1).fixedSize(horizontal: false, vertical: true); if let under { Text(under).foregroundStyle(p.soft) } }
-        if wide { HStack(alignment: .bottom) { head; Spacer(minLength: 20); side() } } else { head; side() }
+      VStack(alignment: .leading, spacing: wide || below ? 16 : 12) {
+        let name = Text(title).font(.system(size: wide ? 40 : below ? 34 : 28, weight: .bold)).tracking(-0.8).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 6) {
+          if below && !wide { name } else { HStack(alignment: .center, spacing: 8) { name; Spacer(minLength: wide ? 20 : 4); if wide { side() } else { side().labelStyle(.iconOnly) } }.frame(minHeight: 44) }
+          if let under, !under.isEmpty { Text(under).font(.system(size: 14)).foregroundStyle(p.soft).backed() }
+        }
+        if below && !wide { side() }
         content()
-      }.frame(maxWidth: most, alignment: .leading).padding(.horizontal, wide ? 28 : 16).padding(.top, wide ? 12 : 8).padding(.bottom, 40).frame(maxWidth: .infinity)
+      }.frame(maxWidth: most, alignment: .leading).padding(.horizontal, wide ? 28 : 16).padding(.top, wide ? 12 : below ? 8 : 2).padding(.bottom, 40).frame(maxWidth: .infinity)
     }.refreshable { app.turn += 1; await app.refresh() }.scrollDismissesKeyboard(.interactively).foregroundStyle(p.ink)
   }
 }
 extension Sheet where Side == EmptyView { init(title: String, under: String? = nil, most: CGFloat = 1240, @ViewBuilder content: @escaping () -> Content) { self.init(title: title, under: under, most: most, side: { EmptyView() }, content: content) } }
+
+/// A box to type in. The hint inside can be read over the sunset, which the system’s own grey cannot.
+struct Box: View {
+  @Environment(\.paint) private var p; let hint: String; @Binding var text: String; var axis = Axis.horizontal
+  init(_ hint: String, text: Binding<String>, axis: Axis = .horizontal) { self.hint = hint; _text = text; self.axis = axis }
+  var body: some View { TextField(hint, text: $text, prompt: Text(hint).foregroundStyle(p.soft), axis: axis).textFieldStyle(Field()) }
+}
 
 struct Card<End: View, Content: View>: View {
   @Environment(\.paint) private var p
@@ -44,7 +57,7 @@ struct Card<End: View, Content: View>: View {
   @ViewBuilder var end: () -> End; @ViewBuilder var content: () -> Content
   var body: some View {
     VStack(alignment: .leading, spacing: 13) {
-      HStack(spacing: 8) { Image(systemName: icon).font(.system(size: 14, weight: .medium)); Text(title).font(.system(size: 15, weight: .semibold)); Spacer(minLength: 8); end().font(.system(size: 13, weight: .medium)).foregroundStyle(p.soft).buttonStyle(.quiet) }
+      HStack(spacing: 8) { Image(systemName: icon).font(.system(size: 14, weight: .medium)); Text(title).font(.system(size: 16, weight: .semibold)); Spacer(minLength: 8); end().font(.system(size: 14, weight: .medium)).foregroundStyle(p.soft).buttonStyle(.quiet) }.zIndex(1)
       content()
     }.padding(18).frame(maxWidth: .infinity, maxHeight: tall ? .infinity : nil, alignment: .topLeading).glass()
   }
@@ -60,6 +73,9 @@ struct Lines<Item, Content: View>: View {
   init(_ items: [Item], pad: CGFloat = 10, @ViewBuilder row: @escaping (Item) -> Content) { self.items = items; self.pad = pad; self.row = row }
   var body: some View { VStack(alignment: .leading, spacing: 0) { ForEach(Array(items.enumerated()), id: \.offset) { i, x in if i > 0 { Rectangle().fill(p.line).frame(height: 1) }; row(x).padding(.vertical, pad).frame(maxWidth: .infinity, alignment: .leading) } } }
 }
+
+/// Which account something is in.
+struct Account: View { let name: String; init(_ n: String) { name = n }; var body: some View { Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1).padding(.horizontal, 9).padding(.vertical, 3).background(Capsule().fill(hue(name))) } }
 
 /// Someone's picture, or a face made from their name.
 struct Face: View {
@@ -96,12 +112,38 @@ struct Tick: View {
   @Environment(\.paint) private var p; let on: Bool; let label: String; let act: () -> Void
   var body: some View { Button(action: act) { Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 22, weight: .regular)).foregroundStyle(on ? p.ok : p.soft).frame(width: 34, height: 34) }.buttonStyle(.quiet).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : []) }
 }
+/// Changes which view of a page is showing. The room above and below is for fingers, and takes no space.
 struct Seg<V: Hashable>: View {
   let all: [(V, String)]; @Binding var on: V
-  var body: some View { ScrollView(.horizontal) { HStack(spacing: 6) { ForEach(all, id: \.0) { v, t in Button(t) { on = v }.buttonStyle(Pill(on: on == v, small: true)) } } }.scrollIndicators(.hidden) }
+  var body: some View { Sideways { ForEach(all, id: \.0) { v, t in Button(t) { on = v }.buttonStyle(Pill(on: on == v, small: true)).accessibilityAddTraits(on == v ? .isSelected : []) } } }
+}
+/// Shows only some of what is on a page.
+struct Filters<V: Hashable>: View {
+  let all: [(V, String)]; @Binding var on: V
+  var body: some View { Sideways { ForEach(all, id: \.0) { v, t in Button(t) { on = v }.buttonStyle(Chip(on: on == v)).accessibilityAddTraits(on == v ? .isSelected : []) } } }
+}
+struct Sideways<Content: View>: View { @ViewBuilder let content: () -> Content; var body: some View { ScrollView(.horizontal) { HStack(spacing: 6) { content() }.padding(.vertical, 5).padding(.horizontal, 1) }.scrollIndicators(.hidden).padding(.vertical, -5) } }
+/// One button for every filter on a page, which says what is on.
+struct FilterMenu<Content: View>: View {
+  let says: String, on: Bool; @ViewBuilder let content: () -> Content
+  var body: some View { Menu(content: content) { Label(says, systemImage: "line.3.horizontal.decrease") }.menuStyle(.button).buttonStyle(Chip(on: on)).menuIndicator(.hidden).fixedSize().accessibilityLabel(says == "Filter" ? says : "Filter: \(says)") }
+}
+/// The rest of what can be done to something.
+struct More<Content: View>: View {
+  let label: String; var bare = false; @ViewBuilder let content: () -> Content
+  init(_ label: String, bare: Bool = false, @ViewBuilder content: @escaping () -> Content) { self.label = label; self.bare = bare; self.content = content }
+  var body: some View { let m = Menu(content: content) { Image(systemName: "ellipsis").frame(width: 20, height: 20) }.menuStyle(.button).menuIndicator(.hidden).accessibilityLabel(label); if bare { m } else { m.buttonStyle(.pill).fixedSize() } }
 }
 struct Bar: View { @Environment(\.paint) private var p; let part: Double; var colour: Color?; var body: some View { GeometryReader { g in Capsule().fill(p.track).overlay(alignment: .leading) { Capsule().fill(colour ?? p.steps).frame(width: g.size.width * max(0, min(1, part))) } }.frame(height: 6) } }
-struct Empty: View { let text: String; init(_ t: String) { text = t }; var body: some View { Text(text).multilineTextAlignment(.center).soft(15).frame(maxWidth: .infinity).padding(.vertical, 24) } }
+struct Empty: View { let text: String; init(_ t: String) { text = t }; var body: some View { Text(text).multilineTextAlignment(.center).soft(16).frame(maxWidth: .infinity).padding(.vertical, 24) } }
+/// Lines where the words will be, so a page keeps its shape while it waits.
+struct Waited: View {
+  @Environment(\.paint) private var p; @State private var dim = false
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) { ForEach([0.7, 0.9, 0.5], id: \.self) { w in VStack(alignment: .leading, spacing: 8) { Capsule().fill(p.track).frame(height: 12).containerRelativeFrame(.horizontal, alignment: .leading) { n, _ in min(n * 0.5, 320) * w }; Capsule().fill(p.lift).frame(height: 10).containerRelativeFrame(.horizontal, alignment: .leading) { n, _ in min(n * 0.6, 420) * w } } } }
+      .padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).opacity(dim ? 0.45 : 1).animation(.easeInOut(duration: 0.8).repeatForever(), value: dim).onAppear { dim = true }.accessibilityElement(children: .ignore).accessibilityLabel("Loading")
+  }
+}
 /// A way to put the keyboard away, above it.
 struct Done: ToolbarContent { let act: () -> Void; var body: some ToolbarContent {
   #if os(iOS)
@@ -115,8 +157,14 @@ struct Done: ToolbarContent { let act: () -> Void; var body: some ToolbarContent
   UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
   #endif
 }
-struct Tag: View { @Environment(\.paint) private var p; let text: String; var body: some View { Text(text).font(.system(size: 13)).padding(.horizontal, 10).padding(.vertical, 3).background(Capsule().fill(p.lift)) } }
-struct Heading: View { let text: String; init(_ t: String) { text = t }; var body: some View { Text(text).font(.system(size: 17, weight: .semibold)).padding(.horizontal, 14).padding(.vertical, 5).panel(99).padding(.top, 8) } }
+struct Tag: View { @Environment(\.paint) private var p; let text: String; var body: some View { Text(text).font(.system(size: 14)).padding(.horizontal, 10).padding(.vertical, 3).background(Capsule().fill(p.lift)) } }
+/// A section’s name, and what changes that section, if anything does.
+struct Heading<End: View>: View {
+  let text: String; @ViewBuilder var end: () -> End
+  init(_ t: String, @ViewBuilder end: @escaping () -> End) { text = t; self.end = end }
+  var body: some View { HStack { Text(text).font(.system(size: 16, weight: .semibold)).padding(.horizontal, 14).padding(.vertical, 6).panel(99).accessibilityAddTraits(.isHeader); Spacer(minLength: 8); end() }.padding(.top, 8) }
+}
+extension Heading where End == EmptyView { init(_ t: String) { self.init(t) { EmptyView() } } }
 
 /// Wraps like words do.
 struct Flow: Layout {

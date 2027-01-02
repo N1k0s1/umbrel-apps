@@ -34,16 +34,16 @@ struct JournalView: View {
     }) {
       Row {
         VStack(alignment: .leading, spacing: 10) {
-          ZStack(alignment: .topLeading) { if keep.body.isEmpty { Text(on == today ? "What happened today? Type @ to tag somebody." : "What happened? Type @ to tag somebody.").foregroundStyle(p.soft).padding(.top, 8).padding(.leading, 5).allowsHitTesting(false) }; TextEditor(text: $keep.body, selection: $mark).scrollContentBackground(.hidden).font(.system(size: 17)).lineSpacing(4).focused($typing).frame(minHeight: 260).disabled(busy).onChange(of: keep.body) { offer() }.accessibilityLabel("Journal entry") }
+          ZStack(alignment: .topLeading) { if keep.body.isEmpty { Text(on == today ? "What happened today? Type @ to tag somebody." : "What happened? Type @ to tag somebody.").foregroundStyle(p.soft).padding(.top, 8).padding(.leading, 5).allowsHitTesting(false) }; TextEditor(text: $keep.body, selection: $mark).scrollContentBackground(.hidden).font(.system(size: 16)).lineSpacing(4).focused($typing).frame(minHeight: 260).disabled(busy).onChange(of: keep.body) { offer() }.accessibilityLabel("Journal entry") }
           if !names.isEmpty { ScrollView(.horizontal) { HStack { ForEach(names, id: \.self) { n in Button { choose(n) } label: { HStack(spacing: 6) { Face(id: n.id.int, name: n.name.str, size: 24); Text(n.name.str) } }.buttonStyle(.smallPill) } } }.scrollIndicators(.hidden) }
           if let c = keep.clash { VStack(alignment: .leading) { Text("This was also changed somewhere else."); HStack { Button("Keep both") { keep.settle(both: true) }.buttonStyle(.main); Button("Use the other one") { keep.settle(both: false) }.buttonStyle(.pill) } }.padding(12).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)).id(c) }
           HStack { if keep.body.isEmpty && !busy { Button("Follow the outline", systemImage: "list.bullet") { Task { await outline() } }.buttonStyle(.pill) }; Flow { ForEach(tags.filter { keep.body.contains("@" + $0["as"].str) }, id: \.self) { t in Button(t["as"].str) { if let i = t.id.int { app.open(.person(i)) } }.buttonStyle(.smallPill) } }; Spacer(); Text(keep.state).soft() }
         }.padding(18).frame(maxWidth: .infinity, alignment: .topLeading).panel()
         FactsCard(f: facts, today: on == today).frame(maxWidth: wide ? 340 : .infinity)
       }
-      if !past.isEmpty { Heading("On this day"); VStack(spacing: 0) { Lines(past) { r in Button { on = r.day.str } label: { VStack(alignment: .leading, spacing: 2) { Text("\(r.day.str.prefix(4)), \(plural(r.years.int ?? 0, "year")) ago").fontWeight(.semibold); Text(pastText(r)).soft(14).lineLimit(4).multilineTextAlignment(.leading) } }.buttonStyle(.quiet) } }.padding(.horizontal, 16).panel() }
-      TextField("Search your journal", text: $q).textFieldStyle(Field()).task(id: q) { try? await Task.sleep(for: .milliseconds(250)); guard !Task.isCancelled else { return }; found = q.isEmpty ? [] : (try? await app.client.get("journal/find", ["q": q]))?.list ?? [] }
-      ForEach(found, id: \.self) { f in Button { on = f.day.str; q = "" } label: { VStack(alignment: .leading) { Text(Day.short(f.day.str)).fontWeight(.semibold); Text(marked(f.snippet.str)).soft(14).lineLimit(2).multilineTextAlignment(.leading) }.frame(maxWidth: .infinity, alignment: .leading).padding(14).panel(16) }.buttonStyle(.quiet) }
+      if !past.isEmpty { Heading("On this day"); VStack(spacing: 0) { Lines(past) { r in Button { on = r.day.str } label: { VStack(alignment: .leading, spacing: 2) { Text("\(r.day.str.prefix(4)), \(plural(r.years.int ?? 0, "year")) ago").fontWeight(.semibold); Text(pastText(r)).soft().lineLimit(4).multilineTextAlignment(.leading) } }.buttonStyle(.quiet) } }.padding(.horizontal, 16).panel() }
+      Box("Search your journal", text: $q).task(id: q) { try? await Task.sleep(for: .milliseconds(250)); guard !Task.isCancelled else { return }; found = q.isEmpty ? [] : (try? await app.client.get("journal/find", ["q": q]))?.list ?? [] }
+      ForEach(found, id: \.self) { f in Button { on = f.day.str; q = "" } label: { VStack(alignment: .leading) { Text(Day.short(f.day.str)).fontWeight(.semibold); Text(marked(f.snippet.str)).soft().lineLimit(2).multilineTextAlignment(.leading) }.frame(maxWidth: .infinity, alignment: .leading).padding(14).panel(16) }.buttonStyle(.quiet) }
     }
     .toolbar { Done { typing = false } }
     .onAppear { if on.isEmpty { on = day ?? Day.today } }.onDisappear { keep.flush() }.task(id: on) { if !on.isEmpty { await open(on) } }.onChange(of: app.outline) { _, w in if w, !busy { Task { await outline() } } }
@@ -77,12 +77,12 @@ func marked(_ s: String) -> AttributedString { var out = AttributedString(); for
 struct FactsCard: View {
   @Environment(Sauron.self) private var app; let f: J, today: Bool
   var body: some View {
-    let facts: [(String, String, String)] = [f.sleep.hours.num.map { ("moon", "Slept", hm($0 * 60)) }, f.steps.int.map { ("figure.walk", "Walked", "\($0.formatted()) steps") }, f.exercise.num.map { ("figure.run", "Exercised", hm($0)) }, f.coding.minutes.num.map { ("chevron.left.forwardslash.chevron.right", "Coded", hm($0)) }, f.screen.num.map { ("desktopcomputer", "On the Mac", hm($0)) }, f.spent.total.num.map { ("creditcard", "Spent", cash($0, f.spent.currency.str)) }, f.songs["count"].int.map { ("music.note", "Played", plural($0, "song")) }, f.places.list.isEmpty ? nil : ("mappin", "Places", f.places.list.map(\.str).joined(separator: ", ")), (f.photos.int ?? 0) > 0 ? ("photo", "Took", plural(f.photos.int!, "photo")) : nil].compactMap { $0 }
+    let facts: [(String, String, String)] = [f.sleep.hours.num.map { ("moon", "Slept", hm($0 * 60)) }, f.steps.int.map { ("figure.walk", "Walked", "\($0.formatted()) steps") }, f.exercise.num.map { (Icon.training, "Exercised", hm($0)) }, f.coding.minutes.num.map { ("chevron.left.forwardslash.chevron.right", "Coded", hm($0)) }, f.screen.num.map { ("desktopcomputer", "On the Mac", hm($0)) }, f.spent.total.num.map { ("creditcard", "Spent", cash($0, f.spent.currency.str)) }, f.songs["count"].int.map { ("music.note", "Played", plural($0, "song")) }, f.places.list.isEmpty ? nil : ("mappin", "Places", f.places.list.map(\.str).joined(separator: ", ")), (f.photos.int ?? 0) > 0 ? ("photo", "Took", plural(f.photos.int!, "photo")) : nil].compactMap { $0 }
     Card("sun.max", today ? "Today" : "The day") {
-      if f.events.list.isEmpty && f.people.list.isEmpty && facts.isEmpty { Text(today ? "Nothing has come in yet today." : "Nothing was collected for this day.").soft(14) }
+      if f.events.list.isEmpty && f.people.list.isEmpty && facts.isEmpty { Text(today ? "Nothing has come in yet today." : "Nothing was collected for this day.").soft() }
       Lines(f.events.list, pad: 6) { e in Button { if let r = e.ref.int { app.open(.event(r)) } } label: { HStack(alignment: .firstTextBaseline) { Text(e.all_day.on ? "All day" : Day.time(e.at.date)).soft().frame(width: 62, alignment: .leading); Text(e.title.str).fontWeight(.medium).multilineTextAlignment(.leading) } }.buttonStyle(.quiet) }
       if !f.people.list.isEmpty { Text("Talked to").soft(); ForEach(f.people.list.prefix(6), id: \.self) { x in PersonLine(id: x.id.int, name: x.name.str, about: [(x.calls.int ?? 0) > 0 ? plural(x.calls.int!, "call") : nil, (x.messages.int ?? 0) > 0 ? plural(x.messages.int!, "message") : nil, (x.emails.int ?? 0) > 0 ? plural(x.emails.int!, "email") : nil].compactMap { $0 }.joined(separator: ", ")) } }
-      ForEach(facts, id: \.1) { i, k, v in HStack(alignment: .firstTextBaseline) { Label(k, systemImage: i).soft(14).frame(width: 118, alignment: .leading); Text(v).font(.system(size: 14, weight: .semibold)) } }
+      ForEach(facts, id: \.1) { i, k, v in HStack(alignment: .firstTextBaseline) { Label(k, systemImage: i).soft().frame(width: 118, alignment: .leading); Text(v).font(.system(size: 14, weight: .semibold)) } }
     }
   }
 }
@@ -92,12 +92,12 @@ struct NotesView: View {
   var body: some View {
     let _ = apples // Read here, not only inside the page: what is read only there does not redraw it when it arrives first.
     Sheet(title: "Notes", most: 1000, side: { Button("New note", systemImage: "square.and.pencil") { app.open(.note(0)) }.buttonStyle(.main) }) {
-      TextField("Search notes", text: $q).textFieldStyle(Field()).task(id: q) { try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { asked = q } }
+      Box("Search notes", text: $q).task(id: q) { try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { asked = q } }
       // In a stack, because a task on what is inside it is thrown away each time that changes from waiting to showing.
       VStack(alignment: .leading, spacing: 16) { Load(path: "knowledge", query: ["q": asked.isEmpty ? nil : asked]) { d in
         // What is in Apple Notes sits among the rest, newest first. One already copied in shows once, as the copy.
         let has = (d.apple.int ?? 0) > 0, mine = d.notes.list.filter { folder < 0 || $0.folder.int == folder }, theirs = folder == -2 ? apples : folder == -1 ? apples.filter { !$0.copied.exists } : []
-        if has || !d.folders.list.isEmpty { Seg(all: [(-1, "All")] + (has ? [(-2, "Apple Notes \(d.apple.int ?? 0)")] : []) + d.folders.list.map { ($0.id.int ?? 0, $0.name.str) }, on: $folder) }
+        if has || !d.folders.list.isEmpty { Filters(all: [(-1, "All")] + (has ? [(-2, "Apple Notes \(d.apple.int ?? 0)")] : []) + d.folders.list.map { ($0.id.int ?? 0, $0.name.str) }, on: $folder) }
         let all = folder == -2 ? theirs : mine.filter { $0.pinned.on } + (mine.filter { !$0.pinned.on } + theirs).sorted { ($0.updated_at.date ?? $0.at.date ?? .distantPast) > ($1.updated_at.date ?? $1.at.date ?? .distantPast) }
         if all.isEmpty { Empty(asked.isEmpty ? "Nothing written yet." : "Nothing found.").panel() } else { LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14)], spacing: 14) { ForEach(all, id: \.self) { n in Button { if let r = n.ref.int { app.open(.apple(r)) } else if let i = n.id.int { app.open(.note(i)) } } label: { tile(n) }.buttonStyle(.quiet) } } }
       } }.task(id: "\(asked)#\(app.turn)") { for _ in 0..<3 { if let j = try? await app.client.get("knowledge/apple", ["q": asked]) { apples = j.notes.list; return }; if Task.isCancelled { return }; try? await Task.sleep(for: .seconds(1)) } }
@@ -106,7 +106,7 @@ struct NotesView: View {
   private func tile(_ n: J) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack { Text(n.title.text ?? "No title").font(.system(size: 16, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(); if n.pinned.on { Image(systemName: "pin.fill").foregroundStyle(p.hot) } }
-      Text(n.kind.str == "list" ? plural(n.rows.int ?? 0, "row") : n.snippet.text?.replacingOccurrences(of: "**", with: "") ?? n.start.str.replacingOccurrences(of: n.title.str, with: "").trimmingCharacters(in: .whitespacesAndNewlines)).soft(14).lineLimit(4).multilineTextAlignment(.leading); Spacer(minLength: 0)
+      Text(n.kind.str == "list" ? plural(n.rows.int ?? 0, "row") : n.snippet.text?.replacingOccurrences(of: "**", with: "") ?? n.start.str.replacingOccurrences(of: n.title.str, with: "").trimmingCharacters(in: .whitespacesAndNewlines)).soft().lineLimit(4).multilineTextAlignment(.leading); Spacer(minLength: 0)
       Text((n.ref.exists ? "Apple Notes, " : "") + Day.ago(n.updated_at.date ?? n.at.date)).soft(12)
     }.padding(16).frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading).panel(18)
   }
@@ -118,7 +118,7 @@ struct NoteView: View {
     ScrollView { VStack(alignment: .leading, spacing: 12) {
       if note.kind.str == "list" { ListNote(note: note) { await open() } } else {
         TextField("Title", text: $keep.title, axis: .vertical).font(.system(size: 28, weight: .bold)).textFieldStyle(.plain)
-        TextEditor(text: $keep.body).scrollContentBackground(.hidden).font(.system(size: 17)).lineSpacing(4).frame(minHeight: 420).accessibilityLabel("Note")
+        TextEditor(text: $keep.body).scrollContentBackground(.hidden).font(.system(size: 16)).lineSpacing(4).frame(minHeight: 420).accessibilityLabel("Note")
         if keep.clash != nil { HStack { Text("Also changed somewhere else."); Button("Keep both") { keep.settle(both: true) }.buttonStyle(.main); Button("Use the other") { keep.settle(both: false) }.buttonStyle(.pill) } }
       }
       Text(keep.state).soft()

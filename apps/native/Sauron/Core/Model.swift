@@ -9,11 +9,11 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
   var icon: String {
     switch self {
     case .home: "house"; case .briefing: "sun.horizon"; case .ask: "bubble.left.and.text.bubble.right"; case .people: "person.2"; case .touch: "arrow.trianglehead.2.clockwise"; case .inbox: "tray"; case .calendar: "calendar"; case .alarms: "alarm"; case .events: "calendar.day.timeline.left"; case .reminders: "checkmark.circle"; case .replies: "arrowshape.turn.up.left"
-    case .goals: "chart.line.uptrend.xyaxis"; case .training: "figure.run"; case .journal: "book.closed"; case .notes: "note.text"; case .money: "creditcard"; case .trips: "airplane"; case .map: "map"; case .year: "sparkles.rectangle.stack"; case .saved: "bookmark"; case .report: "doc.text"; case .links: "link"; case .search: "magnifyingglass"; case .settings: "gearshape"
+    case .goals: "chart.line.uptrend.xyaxis"; case .training: Icon.training; case .journal: "book.closed"; case .notes: "note.text"; case .money: "creditcard"; case .trips: Icon.trip; case .map: "map"; case .year: "sparkles.rectangle.stack"; case .saved: "bookmark"; case .report: "doc.text"; case .links: "link"; case .search: "magnifyingglass"; case .settings: "gearshape"
     }
   }
 }
-enum Route: Hashable { case page(Page), person(Int), event(Int), days(String), note(Int), chat(Int, String), email(Int), journal(String), trip(String), apple(Int), mail(J) }
+enum Route: Hashable { case page(Page), person(Int), event(Int), days(String), note(Int), chat(Int, String), email(Int), journal(String), trip(String), apple(Int), mail(J), settings }
 struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var undo: Int?; var bad = false; var sending: String? }
 
 /// Everything the pages share.
@@ -23,6 +23,8 @@ struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var u
   var paths: [Page: [Route]] = [:]
   var toast: Toast?
   var counts: J = .none
+  /// Unread emails in the inbox, from every account.
+  var mail = 0
   var areas: [J] = []
   var faces: J = .none
   var finding = false
@@ -39,6 +41,11 @@ struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var u
   var turn = 0
   /// The last answer for each page, so going back shows something at once.
   @ObservationIgnored var kept: [String: J] = [:]
+  /// Whether there is a bar of tabs along the bottom. There, Settings is one step into More.
+  @ObservationIgnored var tabbed = false
+  /// The pages and people opened last, newest first, for Go to anything.
+  @ObservationIgnored private(set) var lately: [String] = UserDefaults.standard.stringArray(forKey: "lately") ?? []
+  func been(_ what: String) { let id = what.split(separator: "\n").first ?? ""; lately = Array(([what] + lately.filter { $0.split(separator: "\n").first != id }).prefix(8)); UserDefaults.standard.set(lately, forKey: "lately") }
 
   func say(_ text: String, undo: Int? = nil) { toast = Toast(text: text, undo: undo) }
   func fail(_ e: Error) { if e is CancellationError { return }; toast = Toast(text: e.localizedDescription, bad: true) }
@@ -50,12 +57,12 @@ struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var u
   func `do`(_ path: String, _ body: [String: Any?], _ done: String? = nil) { Task { _ = await act(path, body, done) } }
   func undo(_ id: Int) { Task { do { try await client.post("undo", ["id": id]); turn += 1; say("Undone."); await refresh(); await Alarms.sync(client) } catch { fail(error) } } }
   func refresh() async {
-    async let c = try? client.get("counts"); async let f = try? client.get("faces/who")
-    if let c = await c { counts = c }; if let f = await f { faces = f }
+    async let c = try? client.get("counts"); async let f = try? client.get("faces/who"); async let m = try? client.get("inbox/accounts")
+    if let c = await c { counts = c }; if let f = await f { faces = f }; if let m = await m { mail = m.accounts.list.reduce(0) { $0 + ($1.unread.int ?? 0) } }
     if areas.isEmpty, let a = try? await client.get("areas") { areas = a.list }
   }
 
-  func go(_ x: Page) { let p = x == .events ? .calendar : x; if x == .events { UserDefaults.standard.set("list", forKey: "calview") }; page = p; paths[p] = [] }
+  func go(_ x: Page) { let p = x == .events ? .calendar : x; if x == .events { UserDefaults.standard.set("list", forKey: "calview") }; page = p; paths[p] = p == .settings && tabbed ? [.settings] : []; if p != .home { been("page:" + p.rawValue) } }
   func open(_ r: Route) {
     if case .page(let p) = r { return go(p) }
     paths[holder, default: []].append(r)

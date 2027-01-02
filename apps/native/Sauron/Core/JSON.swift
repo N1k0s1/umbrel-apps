@@ -49,6 +49,11 @@ enum Day {
   static func short(_ day: String) -> String { read(day)?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? day }
   static func long(_ day: String) -> String { read(day)?.formatted(.dateTime.weekday(.wide).day().month(.wide)) ?? day }
   static func dayMonth(_ day: String) -> String { read(day)?.formatted(.dateTime.day().month(.abbreviated)) ?? day }
+  /// "28 to 30 Dec", or "28 Dec to 3 Jan" when it runs into another month.
+  static func span(_ a: String, _ b: String, wide: Bool = false) -> String {
+    let full = { (d: String) in read(d)?.formatted(.dateTime.day().month(wide ? .wide : .abbreviated)) ?? d }
+    return a.prefix(7) == b.prefix(7) ? "\(Int(a.suffix(2)) ?? 0) to \(full(b))" : "\(full(a)) to \(full(b))"
+  }
   static func time(_ d: Date?) -> String { d?.formatted(date: .omitted, time: .shortened) ?? "" }
   static func ago(_ d: Date?) -> String {
     guard let d else { return "Never" }

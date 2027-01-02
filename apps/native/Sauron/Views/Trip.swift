@@ -9,8 +9,8 @@ struct Ticket: View {
     let bits: [(String, String)] = [("Plane", l.plane.str), ("Seat", one.seat.str), ("Booking", l.booking.str), ("Fare", [l.fare.text, l.cabin.text].compactMap { $0 }.joined(separator: ", ")), ("Bag", one.bag.text.map { "\($0) kg" } ?? ""), ("Left", l.flew.leaves != l.leaves ? clock(l.flew.leaves) : ""), ("Landed", l.flew.lands != l.lands ? clock(l.flew.lands) : "")].filter { !$0.1.isEmpty }
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .firstTextBaseline) {
-        Text(no.isEmpty ? "Flight" : "\(no.prefix(2)) \(no.dropFirst(2))").font(.system(size: 17, weight: .bold)); Text([l.airline.text, Day.short(l.day.str)].compactMap { $0 }.joined(separator: ", ")).soft(14); Spacer()
-        if !no.isEmpty, l.day.str >= today, let u = URL(string: "https://www.google.com/search?q=\(no)+flight+status") { Link("Status", destination: u).font(.system(size: 13, weight: .medium)) }
+        Text(no.isEmpty ? "Flight" : "\(no.prefix(2)) \(no.dropFirst(2))").font(.system(size: 16, weight: .bold)); Text([l.airline.text, Day.short(l.day.str)].compactMap { $0 }.joined(separator: ", ")).soft(); Spacer()
+        if !no.isEmpty, l.day.str >= today, let u = URL(string: "https://www.google.com/search?q=\(no)+flight+status") { Link("Status", destination: u).font(.system(size: 14, weight: .medium)) }
       }
       HStack(alignment: .top, spacing: 12) {
         end(l.from_code.text, l["from"].str, clock(l.leaves), l.from_terminal.text, .leading)
@@ -18,11 +18,11 @@ struct Ticket: View {
         end(l.to_code.text, l.to.str, clock(l.lands), l.to_terminal.text, .trailing)
       }
       if !bits.isEmpty { Flow { ForEach(bits, id: \.0) { Fact(name: $0.0, value: $0.1) } } }
-      if people.count > 1 { Text(people.map { $0.name.str + ($0.seat.text.map { " \($0)" } ?? "") }.joined(separator: ", ")).soft(13) }
+      if people.count > 1 { Text(people.map { $0.name.str + ($0.seat.text.map { " \($0)" } ?? "") }.joined(separator: ", ")).soft() }
     }.padding(14).background(RoundedRectangle(cornerRadius: 16).strokeBorder(p.line)).accessibilityElement(children: .contain)
   }
   private func end(_ code: String?, _ place: String, _ at: String, _ terminal: String?, _ side: HorizontalAlignment) -> some View {
-    VStack(alignment: side, spacing: 1) { Text(code ?? place).font(.system(size: code == nil ? 18 : 26, weight: .bold)); if code != nil { Text(place).soft(12) }; if !at.isEmpty { Text(at).fontWeight(.semibold) }; if let terminal { Text(terminal).soft(11).multilineTextAlignment(side == .leading ? .leading : .trailing) } }.frame(maxWidth: 120, alignment: side == .leading ? .leading : .trailing)
+    VStack(alignment: side, spacing: 1) { Text(code ?? place).font(.system(size: code == nil ? 18 : 26, weight: .bold)); if code != nil { Text(place).soft(12) }; if !at.isEmpty { Text(at).fontWeight(.semibold) }; if let terminal { Text(terminal).soft(12).multilineTextAlignment(side == .leading ? .leading : .trailing) } }.frame(maxWidth: 120, alignment: side == .leading ? .leading : .trailing)
   }
 }
 private struct Line: Shape { func path(in r: CGRect) -> Path { Path { $0.move(to: CGPoint(x: r.minX, y: r.midY)); $0.addLine(to: CGPoint(x: r.maxX, y: r.midY)) } } }
@@ -53,7 +53,7 @@ struct Album: View {
     let days = Dictionary(grouping: all.indices, by: { all[$0].day.str }).sorted { $0.key < $1.key }
     VStack(alignment: .leading, spacing: 8) {
       ForEach(days, id: \.key) { d, which in
-        Text("\(Day.short(d)), \(plural(which.count, "photo"))").soft(13).padding(.top, 4)
+        Text("\(Day.short(d)), \(plural(which.count, "photo"))").soft().padding(.top, 4)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 5)], spacing: 5) { ForEach(which, id: \.self) { n in
           Button { open = n } label: { Color.clear.aspectRatio(1, contentMode: .fit).overlay { Thumb(h: all[n].h.str) }.overlay(alignment: .bottomLeading) { if all[n].video.on { Image(systemName: "video.fill").font(.system(size: 11)).foregroundStyle(.white).padding(5).shadow(radius: 2) } }.clipShape(RoundedRectangle(cornerRadius: 9)) }.buttonStyle(.quiet).accessibilityLabel("Photo \(n + 1) of \(all.count)")
         } }
@@ -79,7 +79,7 @@ struct AppleNoteView: View {
     Load(path: "knowledge/apple/note", query: ["ref": String(ref)]) { n in
       Sheet(title: n.title.str, under: ["Apple Notes", n.folder.text, n.at.date.map { Day.ago($0) }].compactMap { $0 }.joined(separator: " \u{b7} "), most: 860, side: {
         if let c = n.copied.int { Button("Open your copy") { app.open(.note(c)) }.buttonStyle(.pill) } else { Button("Make a copy to change here", systemImage: "square.on.square") { Task { if let r = await app.act("knowledge/apple", ["ref": ref], "Copied. The one in Apple Notes stays as it is."), let k = r.key.int { app.open(.note(k)) } } }.buttonStyle(.pill) }
-      }) { Text(n["body"].text ?? "Nothing but the title.").font(.system(size: 17)).lineSpacing(5).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(18).panel() }
+      }) { Text(n["body"].text ?? "Nothing but the title.").font(.system(size: 16)).lineSpacing(5).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(18).panel() }
     }
   }
 }

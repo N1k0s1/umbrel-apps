@@ -38,8 +38,8 @@ struct Player: View {
           ZStack { RoundedRectangle(cornerRadius: 14).fill(p.lift); if let art { art.resizable().scaledToFill() } else { Image(systemName: "music.note").font(.system(size: 30)).foregroundStyle(p.soft) } }
             .frame(width: 92, height: 92).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).shadow(color: .black.opacity(0.3), radius: 10, y: 6).scaleEffect(n.playing ? 1 : 0.94).animation(.spring(duration: 0.3), value: n.playing).accessibilityHidden(true)
           VStack(alignment: .leading, spacing: 3) {
-            Label(name, systemImage: "hifispeaker.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.hot)
-            Text(title).font(.system(size: 19, weight: .bold)).lineLimit(2); if let by = k.by.text { Text(by).soft(15).lineLimit(1) }; if let a = k.album.text, a != title { Text(a).soft(13).lineLimit(1) }
+            Label(name, systemImage: "hifispeaker.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(p.hot)
+            Text(title).font(.system(size: 20, weight: .bold)).lineLimit(2); if let by = k.by.text { Text(by).soft(16).lineLimit(1) }; if let a = k.album.text, a != title { Text(a).soft().lineLimit(1) }
           }.frame(maxWidth: .infinity, alignment: .leading)
         }
         if let length = k.length.num, length > 0, let at = n.at {

@@ -6,8 +6,8 @@ struct HomeView: View {
   @State private var question = ""
   var body: some View {
     let hour = Calendar.current.component(.hour, from: .now)
-    Sheet(title: hour < 5 || hour >= 17 ? "Good evening." : hour < 12 ? "Good morning." : "Good afternoon.", under: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)), side: {
-      HStack { TextField("Ask anything about your life", text: $question).textFieldStyle(Field()).frame(maxWidth: wide ? 300 : .infinity).onSubmit(ask); Button("Ask", systemImage: "arrow.up", action: ask).labelStyle(.iconOnly).buttonStyle(.main) }
+    Sheet(title: hour < 5 || hour >= 17 ? "Good evening." : hour < 12 ? "Good morning." : "Good afternoon.", under: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)), below: true, side: {
+      HStack { Box("Ask anything about your life", text: $question).frame(maxWidth: wide ? 300 : .infinity).onSubmit(ask); Button("Ask", systemImage: "arrow.up", action: ask).labelStyle(.iconOnly).buttonStyle(.main) }
     }) {
       QuickLinks()
       Load(path: "home") { h in
@@ -35,7 +35,6 @@ struct QuickLinks: View {
     }.padding(.vertical, 2) }.scrollIndicators(.hidden).scrollClipDisabled().task(id: app.turn) { if let l = try? await app.client.get("links/saved") { links = l.list } }
   }
 }
-struct Chip: ButtonStyle { @Environment(\.paint) private var p; func makeBody(configuration c: Configuration) -> some View { c.label.font(.system(size: 14, weight: .semibold)).lineLimit(1).frame(maxWidth: 240).fixedSize().padding(.horizontal, 15).frame(height: 40).background(Capsule().fill(p.solid)).overlay(Capsule().strokeBorder(p.line)).opacity(c.isPressed ? 0.6 : 1) } }
 
 /// What needs doing, with the ways to deal with it.
 struct WorthCard: View {
@@ -51,7 +50,7 @@ struct WorthCard: View {
           HStack(spacing: 12) {
             Button { open(x) } label: { HStack(spacing: 12) {
               Image(systemName: looks[x.kind.str] ?? "sparkles").font(.system(size: 14)).foregroundStyle(p.hot).frame(width: 34, height: 34).background(Circle().fill(p.lift))
-              VStack(alignment: .leading, spacing: 2) { Text(x.title.str).font(.system(size: 15, weight: .semibold)).multilineTextAlignment(.leading); let a = about(x, d.today.str); if !a.isEmpty { Text(a).soft().lineLimit(1) } }; Spacer(minLength: 0)
+              VStack(alignment: .leading, spacing: 2) { Text(x.title.str).font(.system(size: 16, weight: .semibold)).multilineTextAlignment(.leading); let a = about(x, d.today.str); if !a.isEmpty { Text(a).soft().lineLimit(1) } }; Spacer(minLength: 0)
             } }.buttonStyle(.quiet)
             Menu { Button("Tomorrow at 8", systemImage: "moon") { mark(x, "snooze") }; Button("Not useful", systemImage: "xmark") { mark(x, "gone") }; if x.kind.str != "source" { Button("Remind me", systemImage: "bell") { app.do("reminders/add", ["title": x.title.str, "person": x.person.id.int, "due": Day.add(Day.today, 1)], "Reminder added for tomorrow.") } } } label: { Image(systemName: "ellipsis").frame(width: 30, height: 34) }.menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden).fixedSize()
             Tick(on: false, label: "Done: \(x.title.str)") { mark(x, "done") }
@@ -77,8 +76,8 @@ struct EventLine: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; let e: J, day: String
   var body: some View {
     Button { if let r = e.ref.int { app.open(.event(r)) } } label: { HStack(alignment: .firstTextBaseline, spacing: 12) {
-      Text(e.all_day.on ? "All day" : e["from"].str < day ? "Until \(Day.time(e.end_at.date))" : Day.time(e.at.date)).soft(14).frame(width: 74, alignment: .leading)
-      VStack(alignment: .leading, spacing: 2) { Text(e.title.text ?? "No title").font(.system(size: 15, weight: .semibold)).multilineTextAlignment(.leading); if !e.people.list.isEmpty { Text("With " + e.people.list.map(\.name.str).joined(separator: ", ")).soft().lineLimit(1) } }; Spacer(minLength: 0)
+      Text(e.all_day.on ? "All day" : e["from"].str < day ? "Until \(Day.time(e.end_at.date))" : Day.time(e.at.date)).soft().frame(width: 74, alignment: .leading)
+      VStack(alignment: .leading, spacing: 2) { Text(e.title.text ?? "No title").font(.system(size: 16, weight: .semibold)).multilineTextAlignment(.leading); if !e.people.list.isEmpty { Text("With " + e.people.list.map(\.name.str).joined(separator: ", ")).soft().lineLimit(1) } }; Spacer(minLength: 0)
     } }.buttonStyle(.quiet)
   }
 }
@@ -86,7 +85,7 @@ struct DueLine: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; let r: J, today: String
   var body: some View {
     let late = r.day.str < today
-    HStack(spacing: 12) { Text(late ? Day.dayMonth(r.day.str) : r.due.str.count > 10 ? Day.time(r.due.date) : "Today").font(.system(size: 14)).foregroundStyle(late ? p.bad : p.soft).frame(width: 74, alignment: .leading); Text(r.title.str).font(.system(size: 15)); Spacer(minLength: 0)
+    HStack(spacing: 12) { Text(late ? Day.dayMonth(r.day.str) : r.due.str.count > 10 ? Day.time(r.due.date) : "Today").font(.system(size: 14)).foregroundStyle(late ? p.bad : p.soft).frame(width: 74, alignment: .leading); Text(r.title.str).font(.system(size: 16)); Spacer(minLength: 0)
       if let k = r.key.text { Tick(on: false, label: r.title.str) { app.do("reminders/change", ["key": k, "patch": ["done": true]], "Ticked off.") } } }
   }
 }
@@ -126,7 +125,7 @@ struct SleepCard: View {
       Spacer(minLength: 0)
       ZStack(alignment: .bottom) {
         Canvas { g, z in let c = CGPoint(x: z.width / 2, y: z.height - 6), r = min(z.width / 2 - 4, z.height - 10); for i in 0...60 { let a = Double.pi * (1 - Double(i) / 60); var l = Path(); l.move(to: CGPoint(x: c.x + cos(a) * r * 0.82, y: c.y - sin(a) * r * 0.82)); l.addLine(to: CGPoint(x: c.x + cos(a) * r, y: c.y - sin(a) * r)); g.stroke(l, with: .color(Double(i) / 60 <= hours / 10 ? p.sleep : p.track), style: StrokeStyle(lineWidth: 2.6, lineCap: .round)) } }.frame(height: 118)
-        Text("\(Int(hours)):\(String(format: "%02d", Int((hours * 60).rounded()) % 60))").font(.system(size: 38, weight: .heavy, design: .monospaced))
+        Text("\(Int(hours)):\(String(format: "%02d", Int((hours * 60).rounded()) % 60))").font(.system(size: 40, weight: .heavy, design: .monospaced))
       }
       HStack { side("Asleep", Day.time(s.start.date)); Spacer(); side("Awake", Day.time(s.end.date)); Spacer(); if let than { side("Than usual", abs(than) < 5 ? "The same" : "\(hm(Double(abs(than)))) \(than > 0 ? "more" : "less")") } }
     }
@@ -138,7 +137,7 @@ struct SpendingCard: View {
   var body: some View {
     let c = s.currency.str, week = s.week.num ?? 0, diff = week - (s.before.num ?? 0), picked = at.flatMap { a in s.days.list.first { $0[0].str == a } }
     Card(icon: "creditcard", title: "Spending", tall: true, end: { Button("Open") { app.go(.money) } }) {
-      Text(cash(picked?[1].num ?? week, c, cents: false)).font(.system(size: 36, weight: .bold)).tracking(-1)
+      Text(cash(picked?[1].num ?? week, c, cents: false)).font(.system(size: 40, weight: .bold)).tracking(-1)
       Text(picked.map { Day.short($0[0].str) } ?? "last 7 days, \(abs(diff) < 1 ? "the same as" : "\(cash(abs(diff), c, cents: false)) \(diff < 0 ? "less" : "more") than") the 7 before").soft()
       Chart(s.days.list, id: \.self) { d in BarMark(x: .value("Day", d[0].str), y: .value("Spent", d[1].num ?? 0)).foregroundStyle(d[0].str == (at ?? s.days.list.last?[0].str) ? p.hot : p.soft.opacity(0.45)).cornerRadius(5) }.chartXSelection(value: $at).chartYAxis(.hidden).chartXAxis { AxisMarks { v in AxisValueLabel { if let d = v.as(String.self) { Text(Day.read(d)?.formatted(.dateTime.weekday(.narrow)) ?? "").foregroundStyle(p.soft) } } } }.frame(minHeight: 120)
     }
@@ -155,7 +154,7 @@ struct PastCard: View {
     Card(icon: "clock.arrow.circlepath", title: "On this day", tall: true, end: { Button("Journal") { app.go(.journal) } }) {
       Load(path: "journal/past", query: ["day": day]) { all in
         if all.list.isEmpty { Empty("Nothing from this day in other years.") }
-        Lines(Array(all.list.prefix(4))) { r in Button { app.open(.journal(r.day.str)) } label: { VStack(alignment: .leading, spacing: 2) { Text("\(r.day.str.prefix(4)), \(plural(r.years.int ?? 0, "year")) ago").font(.system(size: 15, weight: .semibold)); Text(pastText(r)).soft().lineLimit(3).multilineTextAlignment(.leading) } }.buttonStyle(.quiet) }
+        Lines(Array(all.list.prefix(4))) { r in Button { app.open(.journal(r.day.str)) } label: { VStack(alignment: .leading, spacing: 2) { Text("\(r.day.str.prefix(4)), \(plural(r.years.int ?? 0, "year")) ago").font(.system(size: 16, weight: .semibold)); Text(pastText(r)).soft().lineLimit(3).multilineTextAlignment(.leading) } }.buttonStyle(.quiet) }
       }
     }
   }
@@ -174,7 +173,7 @@ struct TouchCard: View {
 }
 struct PersonLine: View {
   @Environment(Sauron.self) private var app; let id: Int?, name: String; var about: String?
-  var body: some View { Button { if let id { app.open(.person(id)) } } label: { HStack(spacing: 12) { Face(id: id, name: name); VStack(alignment: .leading, spacing: 1) { Text(name).font(.system(size: 15, weight: .semibold)).lineLimit(1); if let about, !about.isEmpty { Text(about).soft().lineLimit(1) } }; Spacer(minLength: 0) } }.buttonStyle(.quiet) }
+  var body: some View { Button { if let id { app.open(.person(id)) } } label: { HStack(spacing: 12) { Face(id: id, name: name); VStack(alignment: .leading, spacing: 1) { Text(name).font(.system(size: 16, weight: .semibold)).lineLimit(1); if let about, !about.isEmpty { Text(about).soft().lineLimit(1) } }; Spacer(minLength: 0) } }.buttonStyle(.quiet) }
 }
 /// A square for each of the last 365 days.
 struct YearCard: View {
@@ -188,7 +187,7 @@ struct YearCard: View {
         Canvas { g, _ in
           let first = Day.add(h.today.str, -364), lead = ((Day.read(first).map { Calendar.current.component(.weekday, from: $0) } ?? 2) + 5) % 7; var last = -9
           for i in 0..<365 { let d = Day.add(first, i), x = (i + lead) / 7, y = (i + lead) % 7, v = by[d] ?? 0; g.fill(Path(roundedRect: CGRect(x: x * 15, y: 18 + y * 15, width: 12, height: 12), cornerRadius: 3), with: .color(v > 0 ? tint.opacity(0.2 + max(0, min(1, (v - low) / max(0.0001, high - low))) * 0.8) : p.track.opacity(0.6)))
-            if d.hasSuffix("-01"), x - last > 2 { g.draw(Text(Day.read(d)?.formatted(.dateTime.month(.abbreviated)) ?? "").font(.system(size: 11)).foregroundStyle(p.soft), at: CGPoint(x: x * 15, y: 6), anchor: .leading); last = x } }
+            if d.hasSuffix("-01"), x - last > 2 { g.draw(Text(Day.read(d)?.formatted(.dateTime.month(.abbreviated)) ?? "").font(.system(size: 12)).foregroundStyle(p.soft), at: CGPoint(x: x * 15, y: 6), anchor: .leading); last = x } }
         }.frame(width: 800, height: 124)
       }.scrollIndicators(.hidden).defaultScrollAnchor(.trailing)
       if let best = by.max(by: { $0.value < $1.value }), best.value > 0 { Text("Most: \(what == "sleep" ? hm(best.value * 60) : what == "spending" ? cash(best.value, h.spending.currency.str, cents: false) : Int(best.value).formatted()) on \(Day.short(best.key))").soft() }
@@ -233,7 +232,7 @@ struct BriefingView: View {
     }
   }
   @ViewBuilder private func said(_ icon: String, _ title: String, _ all: [J], _ today: String) -> some View {
-    if !all.isEmpty { Card(icon, title) { Lines(all, pad: 8) { x in Button { if let id = x.person.id.int { app.open(.person(id)) } else { app.go(.replies) } } label: { HStack { VStack(alignment: .leading, spacing: 2) { Text(x.title.str).font(.system(size: 15, weight: .medium)).multilineTextAlignment(.leading); let a = [x.person.name.text, x.due.text.map { $0 < today ? "was due \(Day.dayMonth($0))" : $0 == today ? "today" : "by \(Day.dayMonth($0))" }].compactMap { $0 }.joined(separator: " \u{b7} "); if !a.isEmpty { Text(a).soft() } }; Spacer(minLength: 0) } }.buttonStyle(.quiet) } } }
+    if !all.isEmpty { Card(icon, title) { Lines(all, pad: 8) { x in Button { if let id = x.person.id.int { app.open(.person(id)) } else { app.go(.replies) } } label: { HStack { VStack(alignment: .leading, spacing: 2) { Text(x.title.str).font(.system(size: 16, weight: .medium)).multilineTextAlignment(.leading); let a = [x.person.name.text, x.due.text.map { $0 < today ? "was due \(Day.dayMonth($0))" : $0 == today ? "today" : "by \(Day.dayMonth($0))" }].compactMap { $0 }.joined(separator: " \u{b7} "); if !a.isEmpty { Text(a).soft() } }; Spacer(minLength: 0) } }.buttonStyle(.quiet) } } }
   }
 }
 
@@ -277,7 +276,7 @@ struct WeatherCard: View {
     Card("cloud.sun", w.place.text.map { "Weather in \($0)" } ?? "Weather") {
       HStack(spacing: 14) {
         Image(systemName: Self.icon(now.kind.str)).symbolRenderingMode(.multicolor).font(.system(size: 34)).accessibilityHidden(true)
-        Text("\(now.temp.int ?? 0)\u{b0}").font(.system(size: 42, weight: .bold)).tracking(-1)
+        Text("\(now.temp.int ?? 0)\u{b0}").font(.system(size: 40, weight: .bold)).tracking(-1)
         VStack(alignment: .leading, spacing: 1) { Text(now.words.str).fontWeight(.semibold); Text("\(t.low.int ?? 0)\u{b0} to \(t.high.int ?? 0)\u{b0} today").soft() }
       }
       Flow { Fact(name: "Rain", value: "\(t.rain.int ?? 0)%"); Fact(name: "Wind", value: "\(t.wind.int ?? 0) kn \(t["from"].str)"); Fact(name: "Gusts", value: "\(t.gusts.int ?? 0) kn"); Fact(name: "UV", value: "\(t.uv.int ?? 0)"); Fact(name: "Sunset", value: t.sunset.str) }

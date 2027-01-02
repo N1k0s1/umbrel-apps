@@ -17,31 +17,29 @@ extension Plan {
   static var soon: Date { let c = Calendar.current, n = Date.now; return c.date(bySetting: .second, value: 0, of: c.nextDate(after: n, matching: DateComponents(minute: c.component(.minute, from: n) < 30 ? 30 : 0), matchingPolicy: .nextTime) ?? n) ?? n }
 }
 
-/// The same colour for the same calendar every time, and the same one as on the web pages.
-func hue(_ name: String) -> Color { var h = 7; for u in name.unicodeScalars { h = (h * 31 + Int(u.value)) % 360 }; return Color(hue: Double(h) / 360, saturation: 0.765, brightness: 0.745) }
-
 struct CalendarView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
-  @AppStorage("calview") private var chosen = ""; @AppStorage("caloff") private var off = ""; @State private var day = Day.today
-  private let hour: CGFloat = 48
-  private var mode: String { chosen.isEmpty ? (wide ? "week" : "day") : chosen }
-  private var days: [String] { switch mode { case "month": span(monday(first), 42); case "week": span(monday(day), 7); default: [day] } }
+  @AppStorage("calview") private var chosen = ""; @AppStorage("caloff") private var off = ""; @State private var day = Day.today; @State private var place = ScrollPosition()
+  private let hour: CGFloat = 48, above: CGFloat = 8
+  private var mode: String { chosen.isEmpty ? (wide ? "week" : "three") : chosen }
+  private var days: [String] { switch mode { case "month": span(monday(first), 42); case "week": span(monday(day), 7); case "three": span(day, 3); default: [day] } }
   private var first: String { day.prefix(7) + "-01" }
   private func span(_ from: String, _ n: Int) -> [String] { (0..<n).map { Day.add(from, $0) } }
   private func monday(_ d: String) -> String { let w = Day.read(d).map { Calendar.current.component(.weekday, from: $0) } ?? 2; return Day.add(d, -((w + 5) % 7)) }
   private func name(_ e: J) -> String { e.calendar.text ?? e.account.str }
+  private func colour(_ e: J) -> Color { hue(e.account.text ?? e.calendar.str) }
   private var hidden: Set<String> { Set(off.split(separator: "\n").map(String.init)) }
-  private var title: String { if mode == "list" { return "Calendar" }; let d = Day.read(mode == "week" ? Day.add(monday(day), 3) : day) ?? .now; return mode == "day" ? (wide ? d.formatted(.dateTime.weekday(.wide).day().month(.wide)) : d.formatted(.dateTime.weekday(.abbreviated).day().month(.wide))) : d.formatted(.dateTime.month(.wide).year()) }
+  private var title: String { if mode == "list" { return "Calendar" }; if mode == "week" || mode == "three" { return Day.span(days[0], days.last!, wide: wide) }; let d = Day.read(day) ?? .now; return mode == "day" ? (wide ? d.formatted(.dateTime.weekday(.wide).day().month(.wide)) : d.formatted(.dateTime.weekday(.abbreviated).day().month(.wide))) : d.formatted(.dateTime.month(.wide).year()) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      HStack(alignment: .center) { Text(title).font(.system(size: wide ? 38 : 28, weight: .bold)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7); Spacer(); Button("New event", systemImage: "plus") { app.plan(at: day == Day.today ? Plan.soon : at(day, 9 * 60)) }.buttonStyle(.main) }
+      HStack(alignment: .center) { Text(title).font(.system(size: wide ? 40 : 28, weight: .bold)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader); Spacer(); let new = Button("New event", systemImage: "plus") { app.plan(at: day == Day.today ? Plan.soon : at(day, 9 * 60)) }.buttonStyle(.main); if wide { new } else { new.labelStyle(.iconOnly) } }.frame(minHeight: 44)
       if wide { HStack(spacing: 6) { steps; Spacer(); switcher } } else { switcher.frame(maxWidth: .infinity, alignment: .leading); if mode != "list" { steps } }
       if mode == "list" { EventsList().frame(maxHeight: .infinity, alignment: .top) } else { Load(path: "calendar", query: ["from": days.first, "to": days.last]) { d in
-        let all = d.events.list.filter { !hidden.contains(name($0)) }, names = Array(Set(d.events.list.map(name))).sorted()
+        let all = d.events.list.filter { !hidden.contains(name($0)) }, names = Array(Set(d.events.list.map(name))).sorted(), colours = Dictionary(d.events.list.map { (name($0), colour($0)) }) { a, _ in a }
         VStack(alignment: .leading, spacing: 10) {
           if mode == "month" { month(all, d.today.str) } else { hours(all, d.today.str) }
-          if names.count > 1 { ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(names, id: \.self) { n in let on = !hidden.contains(n); Button { var h = hidden; if on { h.insert(n) } else { h.remove(n) }; off = h.sorted().joined(separator: "\n") } label: { Label { Text(n) } icon: { Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(hue(n)) } }.buttonStyle(.smallPill).accessibilityAddTraits(on ? .isSelected : []) } } }.scrollIndicators(.hidden) }
+          if names.count > 1 { Sideways { ForEach(names, id: \.self) { n in let on = !hidden.contains(n); Button { var h = hidden; if on { h.insert(n) } else { h.remove(n) }; off = h.sorted().joined(separator: "\n") } label: { Label { Text(n) } icon: { Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(.white, colours[n] ?? p.hot) } }.buttonStyle(Chip()).opacity(on ? 1 : 0.7).accessibilityAddTraits(on ? .isSelected : []) } } }
         }
       }.frame(maxHeight: .infinity, alignment: .top) }
     }.padding(.horizontal, wide ? 24 : 12).padding(.top, 8).padding(.bottom, wide ? 16 : 8).foregroundStyle(p.ink)
@@ -49,18 +47,18 @@ struct CalendarView: View {
   @ViewBuilder private var steps: some View {
     if mode != "list" { HStack(spacing: 6) { Button("Before", systemImage: "chevron.left") { move(-1) }.labelStyle(.iconOnly).buttonStyle(.smallPill); Button("Today") { day = Day.today }.buttonStyle(.smallPill); Button("After", systemImage: "chevron.right") { move(1) }.labelStyle(.iconOnly).buttonStyle(.smallPill) } }
   }
-  private var switcher: some View { HStack(spacing: 6) { ForEach([("month", "Month"), ("week", "Week"), ("day", "Day"), ("list", "List")], id: \.0) { k, t in Button(t) { chosen = k }.buttonStyle(Pill(on: mode == k, small: true)).accessibilityAddTraits(mode == k ? .isSelected : []) } } }
+  private var switcher: some View { Seg(all: [("month", "Month"), ("week", "Week"), ("three", "3 days"), ("day", "Day"), ("list", "List")], on: Binding { mode } set: { chosen = $0 }).fixedSize(horizontal: wide, vertical: true) }
   private func at(_ d: String, _ minutes: Int) -> Date { Calendar.current.date(byAdding: .minute, value: minutes, to: Day.read(d) ?? .now) ?? .now }
-  private func move(_ k: Int) { day = mode == "month" ? Day.read(first).flatMap { Calendar.current.date(byAdding: .month, value: k, to: $0) }.map(Day.write) ?? day : Day.add(day, k * (mode == "week" ? 7 : 1)) }
+  private func move(_ k: Int) { day = mode == "month" ? Day.read(first).flatMap { Calendar.current.date(byAdding: .month, value: k, to: $0) }.map(Day.write) ?? day : Day.add(day, k * (mode == "week" ? 7 : mode == "three" ? 3 : 1)) }
   private func show(_ e: J) { if let r = e.ref.int { app.open(.event(r)) } }
   private func whole(_ e: J) -> Bool { e.all_day.on || e["from"] != e.to }
 
   private func chip(_ e: J, _ d: String) -> some View {
-    let c = hue(name(e)), solid = whole(e) || !wide
+    let c = colour(e), solid = whole(e) || !wide
     return Button { show(e) } label: { HStack(spacing: 5) {
       if !solid { Circle().fill(c).frame(width: 7, height: 7); Text(Day.time(e.at.date)).foregroundStyle(p.soft) }
       Text(e.title.text ?? "No title").fontWeight(.medium).lineLimit(1); Spacer(minLength: 0)
-    }.font(.system(size: wide ? 12.5 : 10)).foregroundStyle(solid ? .white : p.ink).padding(.horizontal, wide ? 6 : 3).padding(.vertical, 1.5).background(RoundedRectangle(cornerRadius: 5).fill(solid ? c : .clear)).overlay { if e.rsvp.str == "needsAction" { RoundedRectangle(cornerRadius: 5).strokeBorder(c, style: StrokeStyle(lineWidth: 1.5, dash: [3])) } } }.buttonStyle(.quiet)
+    }.font(.system(size: wide || days.count > 1 ? 12 : 14)).foregroundStyle(solid ? .white : p.ink).padding(.horizontal, wide ? 6 : 3).padding(.vertical, 1.5).background(RoundedRectangle(cornerRadius: 5).fill(solid ? c : .clear)).overlay { if e.rsvp.str == "needsAction" { RoundedRectangle(cornerRadius: 5).strokeBorder(c, style: StrokeStyle(lineWidth: 1.5, dash: [3])) } } }.buttonStyle(.quiet)
   }
   private func month(_ all: [J], _ today: String) -> some View {
     let now = day.prefix(7), most = wide ? 4 : 3
@@ -69,9 +67,9 @@ struct CalendarView: View {
       ForEach(0..<6, id: \.self) { w in Rectangle().fill(p.line).frame(height: 1); HStack(spacing: 0) { ForEach(days[(w * 7)..<(w * 7 + 7)], id: \.self) { x in
         let on = all.filter { $0["from"].str <= x && $0.to.str >= x }.sorted { ($0.all_day.on ? 0 : 1, $0.at.str) < ($1.all_day.on ? 0 : 1, $1.at.str) }
         VStack(alignment: .leading, spacing: 2) {
-          Button { day = x; chosen = "day" } label: { Text(String(Int(x.suffix(2)) ?? 0)).font(.system(size: 13, weight: .semibold)).foregroundStyle(x == today ? p.hotInk : p.ink).frame(width: 25, height: 25).background(Circle().fill(x == today ? p.hot : .clear)) }.buttonStyle(.quiet).accessibilityLabel(Day.long(x))
+          Button { day = x; chosen = "day" } label: { Text(String(Int(x.suffix(2)) ?? 0)).font(.system(size: 14, weight: .semibold)).foregroundStyle(x == today ? p.hotInk : p.ink).frame(width: 25, height: 25).background(Circle().fill(x == today ? p.hot : .clear)) }.buttonStyle(.quiet).accessibilityLabel(Day.long(x))
           ForEach(on.prefix(most), id: \.ref) { chip($0, x) }
-          if on.count > most { Button("\(on.count - most) more") { day = x; chosen = "day" }.buttonStyle(.quiet).font(.system(size: wide ? 12 : 10)).foregroundStyle(p.soft) }
+          if on.count > most { Button("\(on.count - most) more") { day = x; chosen = "day" }.buttonStyle(.quiet).font(.system(size: 12)).foregroundStyle(p.soft) }
           Spacer(minLength: 0)
         }.padding(3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).opacity(x.prefix(7) == now ? 1 : 0.45).overlay(alignment: .leading) { Rectangle().fill(p.line).frame(width: 1) }.contentShape(Rectangle()).onTapGesture(count: 2) { app.plan(at: at(x, 9 * 60)) }
       } }.frame(maxHeight: .infinity).clipped() }
@@ -89,22 +87,24 @@ struct CalendarView: View {
   private func hours(_ all: [J], _ today: String) -> some View {
     let side: CGFloat = 44, long = all.filter(whole), list = days
     return VStack(spacing: 0) {
-      if list.count > 1 { HStack(spacing: 0) { Spacer().frame(width: side); ForEach(list, id: \.self) { x in Button { day = x; chosen = "day" } label: { VStack(spacing: 1) { Text(Day.read(x)?.formatted(.dateTime.weekday(wide ? .abbreviated : .narrow)) ?? "").soft(12); Text(String(Int(x.suffix(2)) ?? 0)).font(.system(size: 16, weight: .bold)).foregroundStyle(x == today ? p.hotInk : p.ink).frame(width: 30, height: 30).background(Circle().fill(x == today ? p.hot : .clear)) }.frame(maxWidth: .infinity) }.buttonStyle(.quiet).accessibilityLabel(Day.long(x)) } }.padding(.vertical, 7) }
-      if !long.isEmpty { HStack(alignment: .top, spacing: 0) { Text("All day").soft(10).frame(width: side).padding(.top, 5); ForEach(list, id: \.self) { x in VStack(spacing: 2) { ForEach(long.filter { $0["from"].str <= x && $0.to.str >= x }.prefix(5), id: \.ref) { chip($0, x) } }.padding(.horizontal, 1).frame(maxWidth: .infinity) } }.padding(.vertical, 5) }
+      if list.count > 1 { HStack(spacing: 0) { Spacer().frame(width: side); ForEach(list, id: \.self) { x in Button { day = x; chosen = "day" } label: { VStack(spacing: 1) { Text(Day.read(x)?.formatted(.dateTime.weekday(wide || list.count == 3 ? .abbreviated : .narrow)) ?? "").soft(12); Text(String(Int(x.suffix(2)) ?? 0)).font(.system(size: 16, weight: .bold)).foregroundStyle(x == today ? p.hotInk : p.ink).frame(width: 30, height: 30).background(Circle().fill(x == today ? p.hot : .clear)) }.frame(maxWidth: .infinity) }.buttonStyle(.quiet).accessibilityLabel(Day.long(x)) } }.padding(.vertical, 7) }
+      if !long.isEmpty { HStack(alignment: .top, spacing: 0) { Text("All day").soft(12).frame(width: side).padding(.top, 5); ForEach(list, id: \.self) { x in VStack(spacing: 2) { ForEach(long.filter { $0["from"].str <= x && $0.to.str >= x }.prefix(5), id: \.ref) { chip($0, x) } }.padding(.horizontal, 1).frame(maxWidth: .infinity) } }.padding(.vertical, 5) }
       Rectangle().fill(p.line).frame(height: 1)
-      ScrollViewReader { r in ScrollView { ZStack(alignment: .topLeading) {
-        VStack(spacing: 0) { ForEach(0..<24, id: \.self) { h in HStack(alignment: .top, spacing: 0) { Text(h == 0 ? "" : at(list[0], h * 60).formatted(.dateTime.hour())).soft(11).frame(width: side - 6, alignment: .trailing).offset(y: -7); Spacer(minLength: 0) }.frame(height: hour, alignment: .top).id(h) } }
+      ScrollView { ZStack(alignment: .topLeading) {
+        VStack(spacing: 0) { ForEach(0..<24, id: \.self) { h in HStack(alignment: .top, spacing: 0) { Text(h == 0 ? "" : at(list[0], h * 60).formatted(.dateTime.hour())).soft(12).frame(width: side - 6, alignment: .trailing).offset(y: -7); Spacer(minLength: 0) }.frame(height: hour, alignment: .top) } }
         HStack(spacing: 0) { Spacer().frame(width: side); ForEach(list, id: \.self) { x in column(x, all.filter { !whole($0) && $0["from"].str == x }, today) } }
-      }.frame(height: hour * 24).padding(.top, 8) }.onAppear { r.scrollTo(start(list, today), anchor: .top) }.onChange(of: list) { r.scrollTo(start(list, today), anchor: .top) } }
+      }.frame(height: hour * 24).padding(.top, above) }.scrollPosition($place).onAppear { begin(list, today) }.onChange(of: list) { begin(list, today) }
     }.panel().clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
   }
+  /// Starts a little above the hour, so its name is not cut in half.
+  private func begin(_ list: [String], _ today: String) { place.scrollTo(y: max(0, above + CGFloat(start(list, today)) * hour - 12)) }
   private func start(_ list: [String], _ today: String) -> Int { list.contains(today) ? max(0, min(Calendar.current.component(.hour, from: .now) - 2, 7)) : 7 }
   private func column(_ x: String, _ list: [J], _ today: String) -> some View {
     GeometryReader { g in ZStack(alignment: .topLeading) {
       Path { b in for h in 0..<24 { b.move(to: CGPoint(x: 0, y: CGFloat(h) * hour)); b.addLine(to: CGPoint(x: g.size.width, y: CGFloat(h) * hour)) }; b.move(to: .zero); b.addLine(to: CGPoint(x: 0, y: g.size.height)) }.stroke(p.line)
       (x == today && days.count > 1 ? p.lift : Color.clear).contentShape(Rectangle()).onTapGesture { l in app.plan(at: at(x, Int(l.y / hour * 2) * 30)) }.accessibilityHidden(true)
       ForEach(lanes(list, x)) { l in let w = g.size.width / CGFloat(l.of), tall = CGFloat(l.b - l.a) / 60 * hour - 2
-        Button { show(l.e) } label: { VStack(alignment: .leading, spacing: 1) { Text(l.e.title.text ?? "No title").fontWeight(.semibold).lineLimit(tall > 40 ? 2 : 1); if tall > 32 { Text(([Day.time(l.e.at.date)] + l.e.people.list.prefix(2).map(\.name.str)).joined(separator: ", ")).opacity(0.9).lineLimit(1) }; Spacer(minLength: 0) }.font(.system(size: wide ? 12.5 : days.count > 1 ? 10 : 13)).foregroundStyle(.white).padding(.horizontal, days.count > 1 && !wide ? 3 : 7).padding(.vertical, 3).frame(width: max(8, w - 3), height: tall, alignment: .topLeading).background(RoundedRectangle(cornerRadius: 7).fill(hue(name(l.e)).opacity(l.e.rsvp.str == "needsAction" ? 0.45 : 1))).clipped() }.buttonStyle(.quiet).offset(x: w * CGFloat(l.lane) + 1, y: CGFloat(l.a) / 60 * hour)
+        Button { show(l.e) } label: { VStack(alignment: .leading, spacing: 1) { Text(l.e.title.text ?? "No title").fontWeight(.semibold).lineLimit(tall > 60 && !wide && days.count > 1 ? 3 : tall > 40 ? 2 : 1); if tall > 32, days.count < 7 || wide { Text(([Day.time(l.e.at.date)] + l.e.people.list.prefix(2).map(\.name.str)).joined(separator: ", ")).opacity(0.9).lineLimit(1) }; Spacer(minLength: 0) }.font(.system(size: wide || days.count > 1 ? 12 : 14)).foregroundStyle(.white).padding(.horizontal, days.count > 1 && !wide ? 4 : 7).padding(.vertical, 3).frame(width: max(8, w - 3), height: tall, alignment: .topLeading).background(RoundedRectangle(cornerRadius: 7).fill(colour(l.e).opacity(l.e.rsvp.str == "needsAction" ? 0.45 : 1))).clipped() }.buttonStyle(.quiet).offset(x: w * CGFloat(l.lane) + 1, y: CGFloat(l.a) / 60 * hour)
       }
       if x == today { let m = CGFloat(Calendar.current.component(.hour, from: .now) * 60 + Calendar.current.component(.minute, from: .now)); Rectangle().fill(Color(0xff5a4e)).frame(height: 2).overlay(alignment: .leading) { Circle().fill(Color(0xff5a4e)).frame(width: 8, height: 8).offset(x: -4) }.offset(y: m / 60 * hour).allowsHitTesting(false) }
     } }.frame(maxWidth: .infinity)

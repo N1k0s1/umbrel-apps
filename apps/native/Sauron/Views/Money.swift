@@ -9,7 +9,7 @@ struct MoneyView: View {
   var body: some View {
     let on = month ?? now
     Sheet(title: "Money", side: {
-      HStack { Button("Month before", systemImage: "chevron.left") { month = shift(on, -1); most = 40 }.labelStyle(.iconOnly).buttonStyle(.pill); Text(Day.read(on + "-01")?.formatted(.dateTime.month(.wide).year()) ?? on).fontWeight(.semibold).frame(minWidth: 140); Button("Month after", systemImage: "chevron.right") { month = shift(on, 1); most = 40 }.labelStyle(.iconOnly).buttonStyle(.pill).disabled(on >= now) }.padding(5).glass(99)
+      HStack { Button("Month before", systemImage: "chevron.left") { month = shift(on, -1); most = 40 }.labelStyle(.iconOnly).buttonStyle(.pill); Text(Day.read(on + "-01")?.formatted(.dateTime.month(wide ? .wide : .abbreviated).year()) ?? on).fontWeight(.semibold).lineLimit(1).frame(minWidth: wide ? 140 : 76); Button("Month after", systemImage: "chevron.right") { month = shift(on, 1); most = 40 }.labelStyle(.iconOnly).buttonStyle(.pill).disabled(on >= now) }.padding(5).glass(99)
     }) { Load(path: "money", query: ["month": month]) { m in
       let c = m.currency.str
       Row { summary(m, c); accounts(m, c).frame(maxWidth: wide ? 380 : .infinity) }
@@ -20,7 +20,7 @@ struct MoneyView: View {
   private func summary(_ m: J, _ c: String) -> some View {
     Card("creditcard", "Spent", tall: true) {
       Text(cash(m.spent.num ?? 0, c)).font(.system(size: 40, weight: .bold)).tracking(-1)
-      let d = (m.spent.num ?? 0) - (m.before.num ?? 0); Text("\(abs(d) < 1 ? "The same as" : "\(cash(abs(d), c, cents: false)) \(d < 0 ? "less" : "more") than") this far through last month. \(cash(m.earned.num ?? 0, c, cents: false)) came in.").soft(14)
+      let d = (m.spent.num ?? 0) - (m.before.num ?? 0); Text("\(abs(d) < 1 ? "The same as" : "\(cash(abs(d), c, cents: false)) \(d < 0 ? "less" : "more") than") this far through last month. \(cash(m.earned.num ?? 0, c, cents: false)) came in.").soft()
       Chart(m.months.list, id: \.self) { x in BarMark(x: .value("Month", x.month.str), y: .value("Spent", x.spent.num ?? 0)).foregroundStyle(x.month == m.month ? p.hot : p.soft.opacity(0.45)).cornerRadius(5) }.chartYAxis(.hidden).chartXAxis { AxisMarks { v in AxisValueLabel { if let s = v.as(String.self) { Text(Day.read(s + "-01")?.formatted(.dateTime.month(.narrow)) ?? "").foregroundStyle(p.soft) } } } }.frame(minHeight: 130)
       if let u = m.upto.text { Text("The bank is in up to \(Day.short(u)).").soft() }
     }
@@ -29,12 +29,12 @@ struct MoneyView: View {
     Card("building.columns", "Accounts", tall: true) {
       Text(cash(m.total.num ?? 0, c)).font(.system(size: 28, weight: .bold)).tracking(-0.6)
       if m.history.list.count > 2 { let all = m.history.list.compactMap { x in x.total.num.map { (x.day.str, $0) } }, low = all.map(\.1).min() ?? 0; Chart(all, id: \.0) { d, v in AreaMark(x: .value("Day", Day.read(d) ?? .now), yStart: .value("Low", low), yEnd: .value("Total", v)).foregroundStyle(LinearGradient(colors: [p.steps.opacity(0.4), .clear], startPoint: .top, endPoint: .bottom)); LineMark(x: .value("Day", Day.read(d) ?? .now), y: .value("Total", v)).foregroundStyle(p.steps) }.chartXAxis(.hidden).chartYAxis(.hidden).chartYScale(domain: .automatic(includesZero: false)).frame(height: 64) }
-      Lines(m.accounts.list, pad: 7) { a in HStack { VStack(alignment: .leading, spacing: 0) { Text(a.name.str).font(.system(size: 14, weight: .medium)).lineLimit(1); Text([a.institution.text, a.updated_at.date.map { Date.now.timeIntervalSince($0) > 4 * 86400 ? "stopped \(Day.ago($0).lowercased())" : nil } ?? nil].compactMap { $0 }.joined(separator: ", ")).soft(12) }; Spacer(); Text(cash(a.balance.num ?? 0, a.currency.str)).font(.system(size: 14, weight: .semibold)).opacity(a.counted.on ? 1 : 0.6) } }
+      Lines(m.accounts.list, pad: 7) { a in HStack(spacing: 10) { Image(systemName: Icon.account(a.kind.str)).font(.system(size: 14)).foregroundStyle(p.hot).frame(width: 24).accessibilityHidden(true); VStack(alignment: .leading, spacing: 0) { Text(a.name.str).font(.system(size: 14, weight: .medium)).lineLimit(1); Text([a.institution.text, a.updated_at.date.map { Date.now.timeIntervalSince($0) > 4 * 86400 ? "stopped \(Day.ago($0).lowercased())" : nil } ?? nil].compactMap { $0 }.joined(separator: ", ")).soft(12) }; Spacer(); Text(cash(a.balance.num ?? 0, a.currency.str)).font(.system(size: 14, weight: .semibold)).opacity(a.counted.on ? 1 : 0.6) } }
     }
   }
   private func categories(_ m: J, _ c: String) -> some View {
     let top = m.categories.list.map { max($0.spent.num ?? 0, $0.budget.num ?? 0) }.max() ?? 1
-    return Card(icon: "chart.bar.xaxis", title: "Where it went", tall: true, end: { Button("Add a budget") { budgeting = .none } }) {
+    return Card(icon: "chart.bar.xaxis", title: "Where it went", tall: true, end: { Button("Add a budget") { budgeting = J.none } }) {
       if m.categories.list.isEmpty { Empty("Nothing spent this month.") }
       Lines(m.categories.list, pad: 8) { x in let over = x.budget.num.map { (x.spent.num ?? 0) > $0 } ?? false
         Button { withAnimation { category = category == x.name.str ? "" : x.name.str } } label: { VStack(spacing: 6) { HStack { Text(x.name.str).fontWeight(category == x.name.str ? .bold : .medium); Text("\(x.n.int ?? 0)").soft(12); Spacer(); Text(cash(x.spent.num ?? 0, c)).fontWeight(.semibold).foregroundStyle(over ? p.bad : p.ink); if let b = x.budget.num { Text("of \(cash(b, c, cents: false))").foregroundStyle(p.soft) } }.font(.system(size: 14)); Bar(part: (x.spent.num ?? 0) / max(1, x.budget.num ?? top), colour: over ? p.bad : p.spend) } }.buttonStyle(.quiet)
@@ -45,7 +45,7 @@ struct MoneyView: View {
   private func payments(_ m: J, _ c: String) -> some View {
     let all = m.tx.list.filter { (category.isEmpty || $0.category.str == category) && (q.isEmpty || $0.who.str.localizedCaseInsensitiveContains(q)) }
     return Card(icon: "list.bullet", title: category.isEmpty ? "Payments" : category, end: { if !category.isEmpty { Button("All") { category = "" } } }) {
-      TextField("Find a payment", text: $q).textFieldStyle(Field()); if all.isEmpty { Empty("Nothing here.") }
+      Box("Find a payment", text: $q); if all.isEmpty { Empty("Nothing here.") }
       Lines(Array(all.prefix(most)), pad: 8) { Payment(x: $0, names: m.names.list.map(\.str)) }; if all.count > most { Button("Show more") { most += 60 }.buttonStyle(.smallPill) }
     }
   }
@@ -54,7 +54,7 @@ struct Payment: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; let x: J, names: [String]; @State private var open = false
   var body: some View {
     let v = x.mine.num ?? x.amount.num ?? 0
-    Button { open = true } label: { HStack(spacing: 12) { VStack(alignment: .leading, spacing: 1) { HStack(spacing: 5) { Text(x.who.str).font(.system(size: 15, weight: .medium)).lineLimit(1); if (x.receipts.int ?? 0) > 0 { Image(systemName: "paperclip").font(.system(size: 12)).foregroundStyle(p.soft) } }; Text("\(Day.short(x.day.str)) \u{b7} \(x.category.text ?? "Other")").soft() }; Spacer(); Text(cash(v, x.currency.str)).font(.system(size: 15, weight: .semibold)).foregroundStyle(v > 0 ? p.ok : p.ink) }.opacity(x.left_out.on || x.is_transfer.on ? 0.55 : 1) }.buttonStyle(.quiet)
+    Button { open = true } label: { HStack(spacing: 12) { VStack(alignment: .leading, spacing: 1) { HStack(spacing: 5) { Text(x.who.str).font(.system(size: 16, weight: .medium)).lineLimit(1); if (x.receipts.int ?? 0) > 0 { Image(systemName: "paperclip").font(.system(size: 12)).foregroundStyle(p.soft) } }; Text("\(Day.short(x.day.str)) \u{b7} \(x.category.text ?? "Other")").soft() }; Spacer(); Text(cash(v, x.currency.str)).font(.system(size: 16, weight: .semibold)).foregroundStyle(v > 0 ? p.ok : p.ink) }.opacity(x.left_out.on || x.is_transfer.on ? 0.55 : 1) }.buttonStyle(.quiet)
       .sheet(isPresented: $open) { PaymentForm(x: x, names: names) }
   }
 }
@@ -86,6 +86,6 @@ struct Receipts: View {
   @Environment(Sauron.self) private var app; @State private var got: [J] = []; @State private var most = 8
   var body: some View {
     // A stack is there even when empty. A group with nothing in it never asks.
-    VStack(spacing: 0) { if !got.isEmpty { Card("bag", "Bought lately") { Lines(Array(got.prefix(most)), pad: 9) { r in Button { if let e = r.ref.int { app.open(.email(e)) } } label: { HStack(alignment: .top) { VStack(alignment: .leading, spacing: 2) { Text(r.vendor.str).fontWeight(.semibold); ForEach(r.items.list.prefix(4), id: \.self) { i in Text([(i.n.int ?? 1) > 1 ? "\(i.n.int!) x" : nil, i.name.text].compactMap { $0 }.joined(separator: " ")).soft(14).lineLimit(2).multilineTextAlignment(.leading) }; if r.items.list.isEmpty { Text(r.title.str).soft(14).lineLimit(1) }; Text(Day.short(r.day.str)).soft(12) }; Spacer(); if let t = r.total.num { Text(cash(t, r.currency.str)).fontWeight(.semibold) } } }.buttonStyle(.quiet) }; if got.count > most { Button("Show more") { most += 20 }.buttonStyle(.smallPill) } } } }.task(id: app.turn) { got = (try? await app.client.get("bought"))?.receipts.list ?? [] }
+    VStack(spacing: 0) { if !got.isEmpty { Card("bag", "Bought lately") { Lines(Array(got.prefix(most)), pad: 9) { r in Button { if let e = r.ref.int { app.open(.email(e)) } } label: { HStack(alignment: .top) { VStack(alignment: .leading, spacing: 2) { Text(r.vendor.str).fontWeight(.semibold); ForEach(r.items.list.prefix(4), id: \.self) { i in Text([(i.n.int ?? 1) > 1 ? "\(i.n.int!) x" : nil, i.name.text].compactMap { $0 }.joined(separator: " ")).soft().lineLimit(2).multilineTextAlignment(.leading) }; if r.items.list.isEmpty { Text(r.title.str).soft().lineLimit(1) }; Text(Day.short(r.day.str)).soft(12) }; Spacer(); if let t = r.total.num { Text(cash(t, r.currency.str)).fontWeight(.semibold) } } }.buttonStyle(.quiet) }; if got.count > most { Button("Show more") { most += 20 }.buttonStyle(.smallPill) } } } }.task(id: app.turn) { got = (try? await app.client.get("bought"))?.receipts.list ?? [] }
   }
 }

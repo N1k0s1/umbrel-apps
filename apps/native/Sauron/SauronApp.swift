@@ -82,6 +82,12 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
 }
 #endif
 
+/// The size of plain words. Each system has its own, and neither is one of the sizes used here.
+#if os(iOS)
+private let reading: CGFloat = 16
+#else
+private let reading: CGFloat = 14
+#endif
 struct Root: View {
   @Environment(Sauron.self) private var app; @Environment(\.colorScheme) private var scheme; @Environment(\.scenePhase) private var phase
   @AppStorage("scene") private var chosen = Scenery.auto; @AppStorage("lock") private var lock = false
@@ -91,7 +97,7 @@ struct Root: View {
     GeometryReader { g in
       ZStack {
         Harbour(p: paint)
-        if app.client.base == nil || !app.client.signedIn { SignIn() } else if locked { Locked { unlock() } } else { Shell() }
+        if app.client.base == nil || !app.client.signedIn { SignIn() } else if locked { Locked { unlock() } } else { Shell().font(.system(size: reading)) }
       }.environment(\.wide, g.size.width > 820)
     }
     .overlay(alignment: .bottom) { Toasts() }
@@ -131,7 +137,7 @@ struct Toasts: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
   var body: some View {
     if let t = app.toast {
-      HStack(spacing: 14) { Text(t.text).font(.system(size: 15, weight: .medium)).fixedSize(horizontal: false, vertical: true); if let id = t.undo { Button("Undo") { app.toast = nil; app.undo(id) }.buttonStyle(.quiet).fontWeight(.bold).underline() }; if let s = t.sending { Button("Undo") { app.toast = nil; app.takeBack(s) }.buttonStyle(.quiet).fontWeight(.bold).underline() } }
+      HStack(spacing: 14) { Text(t.text).font(.system(size: 16, weight: .medium)).fixedSize(horizontal: false, vertical: true); if let id = t.undo { Button("Undo") { app.toast = nil; app.undo(id) }.buttonStyle(.quiet).fontWeight(.bold).underline() }; if let s = t.sending { Button("Undo") { app.toast = nil; app.takeBack(s) }.buttonStyle(.quiet).fontWeight(.bold).underline() } }
         .foregroundStyle(p.dark ? Color(0x1a0f20) : .white).padding(.horizontal, 20).padding(.vertical, 13).background(RoundedRectangle(cornerRadius: 22).fill(p.ink)).shadow(radius: 14, y: 6).padding(.horizontal, 20).padding(.bottom, wide ? 26 : 74)
         .transition(.move(edge: .bottom).combined(with: .opacity)).task(id: t.id) { try? await Task.sleep(for: .seconds(t.sending != nil ? 9.5 : t.undo == nil ? 4 : 7)); if !Task.isCancelled { withAnimation { app.toast = nil } } }
     }
@@ -143,17 +149,17 @@ struct SignIn: View {
   @State private var address = ""; @State private var password = ""; @State private var busy = false; @State private var wrong: String?
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      Image(systemName: "sailboat.fill").font(.system(size: 34)).foregroundStyle(p.hot); Text("Sauron").font(.system(size: 38, weight: .bold)).tracking(-1)
+      Image(systemName: "sailboat.fill").font(.system(size: 34)).foregroundStyle(p.hot); Text("Sauron").font(.system(size: 40, weight: .bold)).tracking(-1)
       if app.client.base == nil {
         Text("The address you use for it in a browser.").foregroundStyle(p.soft)
-        TextField("100.64.0.1:38591", text: $address).textFieldStyle(Field()).autocorrectionDisabled().onSubmit(next)
+        Box("100.64.0.1:38591", text: $address).autocorrectionDisabled().onSubmit(next)
           #if os(iOS)
           .keyboardType(.URL).textInputAutocapitalization(.never)
           #endif
         Button("Continue", action: next).buttonStyle(.main).disabled(address.isEmpty)
       } else {
         Text("The password is on the app\u{2019}s page in umbrelOS.").foregroundStyle(p.soft)
-        SecureField("Password", text: $password).textFieldStyle(Field()).textContentType(.password).onSubmit(enter)
+        SecureField("Password", text: $password, prompt: Text("Password").foregroundStyle(p.soft)).textFieldStyle(Field()).textContentType(.password).onSubmit(enter)
         HStack { Button(busy ? "Signing in" : "Sign in", action: enter).buttonStyle(.main).disabled(password.isEmpty || busy); Button("Change address") { app.client.forget(); wrong = nil }.buttonStyle(.pill) }
       }
       if let wrong { Text(wrong).foregroundStyle(p.bad).fixedSize(horizontal: false, vertical: true) }
@@ -162,7 +168,7 @@ struct SignIn: View {
   private func next() { do { try app.client.use(address); wrong = nil; Task { do { _ = try await app.client.get("counts"); app.client.signedIn = true } catch { if (error as? Fail)?.status != 401 { wrong = error.localizedDescription } } } } catch { wrong = error.localizedDescription } }
   private func enter() { busy = true; wrong = nil; Task { do { try await app.client.login(password); password = ""; app.turn += 1; await app.refresh() } catch { wrong = error.localizedDescription }; busy = false } }
 }
-struct Field: TextFieldStyle { @Environment(\.paint) private var p; func _body(configuration: TextField<_Label>) -> some View { configuration.textFieldStyle(.plain).font(.system(size: 16)).padding(.horizontal, 14).frame(minHeight: 44).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(p.line)) } }
+struct Field: TextFieldStyle { @Environment(\.paint) private var p; func _body(configuration: TextField<_Label>) -> some View { configuration.textFieldStyle(.plain).font(.system(size: 16)).padding(.horizontal, 14).frame(minHeight: 44).background(RoundedRectangle(cornerRadius: 14).fill(p.solid)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(p.line)) } }
 
 struct Shell: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @Environment(\.wide) private var wide
@@ -172,40 +178,70 @@ struct Shell: View {
     if wide {
       HStack(spacing: 0) {
         ScrollView { VStack(alignment: .leading, spacing: 2) {
-          HStack(spacing: 9) { Image(systemName: "sailboat.fill").foregroundStyle(p.hot); Text("Sauron").font(.system(size: 18, weight: .bold)) }.padding(.horizontal, 12).padding(.vertical, 10)
-          ForEach(Page.shown) { x in Button { app.go(x) } label: { HStack(spacing: 11) { Image(systemName: x.icon).frame(width: 20); Text(x.name); Spacer(); if let n = count(x) { Text("\(n)").font(.system(size: 12, weight: .bold)).padding(.horizontal, 7).padding(.vertical, 1).background(Capsule().fill(p.hot)).foregroundStyle(p.hotInk) } }.font(.system(size: 14, weight: .medium)).padding(.horizontal, 12).frame(height: 35).background(RoundedRectangle(cornerRadius: 12).fill(app.page == x ? p.track : .clear)) }.buttonStyle(.quiet).accessibilityAddTraits(app.page == x ? .isSelected : []) }
+          HStack(spacing: 9) { Image(systemName: "sailboat.fill").foregroundStyle(p.hot); Text("Sauron").font(.system(size: 20, weight: .bold)) }.padding(.horizontal, 12).padding(.vertical, 10)
+          ForEach(Page.shown) { x in Button { app.go(x) } label: { HStack(spacing: 11) { Image(systemName: x.icon).frame(width: 20); Text(x.name); Spacer(); if let n = count(x) { Count(n: n) } }.font(.system(size: 14, weight: .medium)).padding(.horizontal, 12).frame(height: 35).background(RoundedRectangle(cornerRadius: 12).fill(app.page == x ? p.track : .clear)) }.buttonStyle(.quiet).accessibilityAddTraits(app.page == x ? .isSelected : []) }
         }.padding(10) }.scrollIndicators(.hidden).frame(width: 208).glass().padding(.leading, 16).padding(.vertical, 14)
         stack(app.page).id(app.page)
-      }
+      }.onAppear { app.tabbed = false }
     } else {
-      TabView(selection: Binding { Shell.tabs.contains(app.page) ? app.page : .settings } set: { t in if t == app.page || (t == .settings && !Shell.tabs.contains(app.page)) { app.paths[app.page] = []; app.page = t } else { app.page = t } }) {
-        ForEach(Shell.tabs) { t in stack(t).tabItem { Label(t == .reminders ? "To do" : t.name, systemImage: t.icon) }.tag(t).badge(count(t) ?? 0) }
+      TabView(selection: Binding { Shell.tabs.contains(app.page) ? app.page : .settings } set: { t in if t == app.page || (t == .settings && !Shell.tabs.contains(app.page)) { app.paths[app.page] = []; app.paths[t] = []; app.page = t } else { app.page = t } }) {
+        ForEach(Shell.tabs) { t in stack(t).background { Badges(colour: p.hot, ink: p.hotInk) }.tabItem { Label(t == .reminders ? "To do" : t.name, systemImage: t.icon) }.tag(t).badge(count(t) ?? 0) }
         more.tabItem { Label("More", systemImage: "ellipsis") }.tag(Page.settings)
-      }
+      }.onAppear { app.tabbed = true }
     }
   }
-  private func count(_ p: Page) -> Int? { let n = p == .reminders ? app.counts.reminders.int : p == .replies ? app.counts.replies.int : nil; return n == 0 ? nil : n }
+  private func count(_ p: Page) -> Int? { let n = p == .reminders ? app.counts.reminders.int : p == .replies ? app.counts.replies.int : p == .inbox ? app.mail : nil; return n == 0 ? nil : n }
   private func stack(_ x: Page) -> some View { NavigationStack(path: app.path(x)) { PageView(page: x).clear().navigationDestination(for: Route.self) { RouteView(route: $0).clear() } } }
   /// Pages without a tab of their own. Opening one from anywhere lands here, one step in.
   private var more: some View {
     NavigationStack(path: Binding { let x = app.page; return (Shell.tabs.contains(x) || x == .settings ? [] : [Route.page(x)]) + (Shell.tabs.contains(x) ? [] : app.paths[x] ?? []) } set: { new in
-      guard let first = new.first else { app.page = .settings; return }
+      guard let first = new.first else { app.paths[app.page] = []; app.paths[.settings] = []; app.page = .settings; return }
       if case .page(let x) = first { app.page = x; app.paths[x] = Array(new.dropFirst()) } else { app.paths[app.page] = new }
     }) {
       Sheet(title: "More", side: { Button("Go to anything", systemImage: "magnifyingglass") { app.finding = true }.buttonStyle(.main) }) {
-        VStack(spacing: 0) { ForEach(Page.shown.filter { !Shell.tabs.contains($0) && $0 != .settings }) { x in NavigationLink(value: Route.page(x)) { MoreRow(icon: x.icon, name: x.name, n: count(x)) }.buttonStyle(.quiet); Rectangle().fill(p.line).frame(height: 1) }; NavigationLink(value: Route.days("sleep")) { MoreRow(icon: "chart.bar", name: "Charts") }.buttonStyle(.quiet) }.panel()
-        SettingsView(bare: true)
+        rows("Every day", [.inbox, .replies, .calendar, .alarms, .briefing, .touch, .goals, .training])
+        rows("Look back", [.money, .year, .report, .trips, .map, .saved]) { link(.days("sleep"), "chart.bar", "Charts") }
+        rows("Keep", [.journal, .notes, .links])
+        rows(nil, [.search]) { link(.settings, Page.settings.icon, Page.settings.name) }
       }.clear().navigationDestination(for: Route.self) { RouteView(route: $0).clear() }
     }
   }
 }
-struct MoreRow: View { @Environment(\.paint) private var p; let icon: String, name: String; var n: Int?; var body: some View { HStack(spacing: 14) { Image(systemName: icon).frame(width: 26).foregroundStyle(p.hot); Text(name).font(.system(size: 16, weight: .medium)); Spacer(); if let n { Text("\(n)").foregroundStyle(p.soft) }; Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.soft) }.padding(.horizontal, 18).frame(minHeight: 50) } }
+private extension Shell {
+  @ViewBuilder func rows(_ name: String?, _ pages: [Page], @ViewBuilder and last: () -> some View = { EmptyView() }) -> some View {
+    if let name { Heading(name) }
+    VStack(spacing: 0) { ForEach(pages) { x in if x != pages.first { Rectangle().fill(p.line).frame(height: 1).padding(.leading, 58) }; NavigationLink(value: Route.page(x)) { MoreRow(icon: x.icon, name: x.name, n: count(x)) }.buttonStyle(.quiet) }; last() }.panel()
+  }
+  @ViewBuilder func link(_ r: Route, _ icon: String, _ name: String) -> some View { Rectangle().fill(p.line).frame(height: 1).padding(.leading, 58); NavigationLink(value: r) { MoreRow(icon: icon, name: name) }.buttonStyle(.quiet) }
+}
+#if os(iOS)
+/// The numbers on the tabs, in the app's own colour. SwiftUI has no way to ask for that, so this asks the bar itself.
+struct Badges: UIViewControllerRepresentable {
+  let colour: Color, ink: Color
+  func makeUIViewController(context: Context) -> Finder { Finder() }
+  func updateUIViewController(_ c: Finder, context: Context) { c.look = (UIColor(colour), UIColor(ink)); c.paint() }
+  final class Finder: UIViewController {
+    var look: (UIColor, UIColor)?
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); paint() }
+    func paint() { DispatchQueue.main.async { [weak self] in guard let self, let (c, i) = look, let bar = tabBarController?.tabBar ?? view.window.flatMap(Self.bar) else { return }
+      // Each way of drawing the bar has its own, and which one is used depends on the iPhone.
+      let a = bar.standardAppearance.copy() as? UITabBarAppearance ?? UITabBarAppearance(); for l in [a.stackedLayoutAppearance, a.inlineLayoutAppearance, a.compactInlineLayoutAppearance] { for s in [l.normal, l.selected] { s.badgeBackgroundColor = c; s.badgeTextAttributes = [.foregroundColor: i] } }
+      bar.standardAppearance = a; bar.scrollEdgeAppearance = a; for x in bar.items ?? [] { x.badgeColor = c; for s in [UIControl.State.normal, .selected] { x.setBadgeTextAttributes([.foregroundColor: i], for: s) } }
+    } }
+    private static func bar(_ v: UIView) -> UITabBar? { v as? UITabBar ?? v.subviews.lazy.compactMap { bar($0) }.first }
+  }
+}
+#else
+struct Badges: View { let colour: Color, ink: Color; var body: some View { EmptyView() } }
+#endif
+struct Count: View { @Environment(\.paint) private var p; let n: Int; var body: some View { Text(n.formatted()).font(.system(size: 12, weight: .bold)).padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(p.hot)).foregroundStyle(p.hotInk) } }
+struct MoreRow: View { @Environment(\.paint) private var p; let icon: String, name: String; var n: Int?; var body: some View { HStack(spacing: 14) { Image(systemName: icon).frame(width: 26).foregroundStyle(p.hot); Text(name).font(.system(size: 16, weight: .medium)); Spacer(); if let n { Count(n: n) }; Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.soft) }.padding(.horizontal, 18).frame(minHeight: 50) } }
 
 extension View {
   /// Lets the harbour show through, with nothing drawn over the top of it.
   func clear() -> some View {
     #if os(iOS)
-    self.toolbarBackground(.hidden, for: .navigationBar).navigationBarTitleDisplayMode(.inline).background(SeeThrough()).scrollContentBackground(.hidden)
+    self.toolbarBackground(.hidden, for: .navigationBar).navigationBarTitleDisplayMode(.inline).background(SeeThrough()).scrollContentBackground(.hidden).overlay { Strip() }
     #else
     self.scrollContentBackground(.hidden)
     #endif
@@ -230,7 +266,7 @@ struct RouteView: View {
   var body: some View {
     switch route {
     case .page(let p): PageView(page: p); case .person(let id): PersonView(id: id); case .event(let r): EventView(ref: r); case .days(let w): DaysView(what: w); case .note(let id): NoteView(id: id)
-    case .chat(let r, let n): ChatView(ref: r, name: n); case .email(let r): EmailView(ref: r); case .journal(let d): JournalView(day: d); case .trip(let t): TripView(id: t); case .apple(let r): AppleNoteView(ref: r); case .mail(let t): MailView(t: t)
+    case .chat(let r, let n): ChatView(ref: r, name: n); case .email(let r): EmailView(ref: r); case .journal(let d): JournalView(day: d); case .trip(let t): TripView(id: t); case .apple(let r): AppleNoteView(ref: r); case .mail(let t): MailView(t: t); case .settings: SettingsView()
     }
   }
 }

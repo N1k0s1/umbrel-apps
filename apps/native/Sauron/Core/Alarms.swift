@@ -104,15 +104,15 @@ struct Ringing: Identifiable { let id = UUID(); var at: Date; var title = "" }
 
 /// Every alarm that will ring: what this iPhone has, or what the iPhone last said when looked at from a Mac.
 struct AlarmsView: View {
-  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var leave = Alarms.leave; @State private var changing = false; @State private var d: J = .none; @State private var busy = false
+  @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var leave = Alarms.leave; @State private var changing = false; @State private var d: J = .none; @State private var busy = false; @State private var opened: Set<String> = []
   var body: some View {
-    Sheet(title: "Alarms", most: 760, side: { HStack { Button("Add an alarm", systemImage: "plus") { app.ringing = Ringing(at: Calendar.current.nextDate(after: .now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? .now) }.buttonStyle(.main); if d.settings.exists { Button("Change the morning") { changing = true }.buttonStyle(.pill) } } }) {
+    Sheet(title: "Alarms", most: 760, side: { Button("Add an alarm", systemImage: "plus") { app.ringing = Ringing(at: Calendar.current.nextDate(after: .now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? .now) }.buttonStyle(.main) }) {
       state
       if let w = d.problem.text { Text("\(w) The morning cannot be shown until it is back. Alarms already on your iPhone still ring.").padding(16).frame(maxWidth: .infinity, alignment: .leading).panel(18) }
       if !d.own.list.isEmpty { Heading("Yours"); VStack(spacing: 0) { Lines(d.own.list) { a in HStack { VStack(alignment: .leading, spacing: 1) { Text(a.at.date.map { Day.time($0) } ?? "").font(.system(size: 20, weight: .semibold)); Text("\(a.at.date.map { Day.short(Day.write($0)) } ?? ""), \(a.title.str)").soft() }; Spacer(); Button("Remove") { Task { if await app.act("alarms/remove", ["id": a.id.int], "Removed.") != nil { await load() } } }.buttonStyle(.smallPill) } } }.padding(.horizontal, 16).panel() }
       let days = d.days.list.filter { $0.lamp.exists || !$0.alarms.list.isEmpty || $0.why.str != "usual" }
-      if !days.isEmpty { Heading("Mornings"); VStack(spacing: 0) { Lines(days) { x in day(x) } }.padding(.horizontal, 16).panel() }
-      Text("These ring even on silent. Alarms in the Clock app are not here, because Apple keeps those private. For one day only, ask: \u{201c}wake me at 7:30 tomorrow\u{201d}.").soft(13)
+      if !days.isEmpty || d.settings.exists { Heading("Mornings") { if d.settings.exists { Button("Change the morning") { changing = true }.buttonStyle(.smallPill) } }; if !days.isEmpty { VStack(spacing: 0) { Lines(together(days)) { g in if g.count > 1 { several(g) } else { day(g[0]) } } }.padding(.horizontal, 16).panel() } }
+      Text("These ring even on silent. Alarms in the Clock app are not here, because Apple keeps those private. For one day only, ask: \u{201c}wake me at 7:30 tomorrow\u{201d}.").soft().backed()
     }.task(id: app.turn) { await load() }.sheet(isPresented: $changing) { MorningForm(s: d.settings) { await load() } }
   }
   @ViewBuilder private var state: some View {
@@ -126,9 +126,34 @@ struct AlarmsView: View {
       else { Text("No iPhone has set these yet. Open Alarms in Sauron on your iPhone, and allow alarms.") }
     }.padding(16).frame(maxWidth: .infinity, alignment: .leading).panel(18)
   }
+  private func clock(_ d: Date) -> String { let c = Calendar.current.dateComponents([.hour, .minute], from: d); return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0) }
+  private func working(_ day: String) -> Bool { !(Day.read(day).map { Calendar.current.isDateInWeekend($0) } ?? false) }
+  /// Weekday mornings that are the same become one. Any other day stays by itself.
+  private func together(_ all: [J]) -> [[J]] {
+    var out: [[J]] = [], at: [String: Int] = [:]
+    for x in all {
+      guard working(x.day.str), x.why.str == "usual", !x.alarms.list.isEmpty else { out.append([x]); continue }
+      let key = ([x.lamp] + x.alarms.list).map { $0.date.map(clock) ?? "" }.joined(separator: " "); if let i = at[key] { out[i].append(x) } else { at[key] = out.count; out.append([x]) }
+    }
+    return out
+  }
+  private func several(_ g: [J]) -> some View {
+    let days = g.compactMap { Day.read($0.day.str) }, every = d.days.list.filter { working($0.day.str) && ($0.lamp.exists || !$0.alarms.list.isEmpty || $0.why.str != "usual") }.count == g.count, times = g[0].alarms.list.compactMap(\.date), key = g[0].day.str, open = opened.contains(key)
+    let who = every ? "Weekdays" : days.map { $0.formatted(.dateTime.weekday(.abbreviated)) }.joined(separator: ", "), words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"], n = times.count, number = n < words.count ? words[n] : n.formatted(), when = n == 1 ? Day.time(times[0]) : "\(hour(times[0])) to \(hour(times[n - 1]))"
+    return VStack(alignment: .leading, spacing: 10) {
+      Button { withAnimation(.snappy) { if open { opened.remove(key) } else { opened.insert(key) } } } label: { HStack(alignment: .firstTextBaseline, spacing: 12) {
+        Image(systemName: "alarm").foregroundStyle(p.hot).frame(width: 24)
+        VStack(alignment: .leading, spacing: 2) { Text("\(who), \(when)").fontWeight(.semibold).multilineTextAlignment(.leading); Text("\(number.prefix(1).uppercased() + number.dropFirst()) alarm\(n == 1 ? "" : "s")" + (g[0].lamp.date.map { ", lamp at \(Day.time($0))" } ?? "")).soft().multilineTextAlignment(.leading) }
+        Spacer(minLength: 0); Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(p.soft).rotationEffect(.degrees(open ? 180 : 0))
+      } }.buttonStyle(.quiet).accessibilityHint(open ? "Hides each morning" : "Shows each morning")
+      if open { VStack(spacing: 0) { Lines(g) { day($0) } }.padding(.leading, 12) }
+    }
+  }
+  /// The hour and minutes, without am or pm.
+  private func hour(_ d: Date) -> String { Day.time(d).filter { $0.isNumber || $0 == ":" } }
   private func day(_ x: J) -> some View {
     let n = Day.read(x.day.str).map { Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: $0).day ?? 0 } ?? 0, name = n == 0 ? "Today" : n == 1 ? "Tomorrow" : Day.read(x.day.str)?.formatted(.dateTime.weekday(.wide)) ?? x.day.str, times = x.alarms.list.compactMap { $0.date.map { Day.time($0) } }
-    return HStack(alignment: .firstTextBaseline, spacing: 12) { Image(systemName: x.why.str == "off" ? "moon.zzz" : "alarm").foregroundStyle(p.hot).frame(width: 24); VStack(alignment: .leading, spacing: 2) { Text(name).fontWeight(.semibold); Text(x.why.str == "off" ? "Off, just this once" : times.isEmpty ? "No alarms" : times.joined(separator: ", ")).fixedSize(horizontal: false, vertical: true); if let l = x.lamp.date { Text("Lamp at \(Day.time(l))\(x.why.str == "once" ? ", just this once" : "")").soft(13) } }; Spacer(minLength: 0) }
+    return HStack(alignment: .firstTextBaseline, spacing: 12) { Image(systemName: x.why.str == "off" ? "moon.zzz" : "alarm").foregroundStyle(p.hot).frame(width: 24); VStack(alignment: .leading, spacing: 2) { Text(name).fontWeight(.semibold); Text(x.why.str == "off" ? "Off, just this once" : times.isEmpty ? "No alarms" : times.joined(separator: ", ")).fixedSize(horizontal: false, vertical: true); if let l = x.lamp.date { Text("Lamp at \(Day.time(l))\(x.why.str == "once" ? ", just this once" : "")").soft() } }; Spacer(minLength: 0) }
   }
   private func load() async { busy = true; if let j = try? await app.client.get("alarms") { d = j }; if Alarms.can { await Alarms.sync(app.client); if let j = try? await app.client.get("alarms") { d = j } }; leave = Alarms.leave; busy = false }
 }
