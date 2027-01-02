@@ -2,6 +2,7 @@ import { planDialog } from './agenda.js';
 import { counts } from './app.js';
 import { $, api, appName, ask, cancel, drawing, el, fmt, guard, icon, marked, midnight, options, page, say, shortDay, timeText, toClipboard, undoing } from './core.js';
 import { composeDialog } from './mailbox.js';
+import { player, settled } from './music.js';
 
 /* ---------- Markdown, made of elements. Nothing here is ever placed as HTML, because answers quote other people. ---------- */
 
@@ -84,7 +85,7 @@ export function markdown(box, text) {
 const OFFER = /^[ \t]{0,3}```save[ \t]*\n[\s\S]*?(^[ \t]{0,3}```[ \t]*$|$(?![\s\S]))/gm, STARTING = /(^|\n)[ \t]{0,3}```(s(a(ve?)?)?)?$/;
 /** The answer without the part meant for the card. While it is being written, a block that has only begun is left out too. */
 const spoken = (text, writing) => { const t = text.replace(OFFER, ''); return (writing ? t.replace(STARTING, '') : t).trimEnd(); };
-const LOOKS = { owed: 'coin', split: 'coin', paid: 'check', category: 'card', reminder: 'bell', time: 'bell', note: 'note', detail: 'user', event: 'cal', journal: 'doc', page: 'book', home: 'sun', draft: 'reply', email: 'reply', invite: 'cal', change: 'check', goal: 'trend', progress: 'trend', touch: 'user', budget: 'card', link: 'doc', alarm: 'bell', wake: 'sun', training: 'ring', play: 'music' };
+const LOOKS = { owed: 'coin', split: 'coin', paid: 'check', category: 'card', reminder: 'bell', time: 'bell', note: 'note', detail: 'user', event: 'cal', journal: 'doc', page: 'book', home: 'sun', draft: 'reply', email: 'reply', invite: 'cal', change: 'check', goal: 'trend', progress: 'trend', touch: 'user', budget: 'card', link: 'doc', alarm: 'bell', wake: 'sun', training: 'ring', play: 'music', playing: 'music' };
 /** What it may offer, in the owner's words, for the options. */
 const MAY = { owed: 'Who owes what', split: 'Split a payment', paid: 'Mark as paid back', category: 'File a payment', reminder: 'Add a reminder', change: 'Tick off or move a reminder', note: 'Note about a person', detail: 'Fact about a person', event: 'Something that happened', training: 'Log training', journal: 'Add to the journal', page: 'New note', draft: 'Draft a reply', email: 'Start an email', invite: 'Start a calendar event', goal: 'New goal', progress: 'Move a goal along', touch: 'Keep in touch', budget: 'Set a budget', link: 'Keep a link', alarm: 'Alarm on the iPhone', time: 'Change a time at home for one day', wake: 'Change the usual morning', home: 'Lights and things at home', play: 'Play music at home' };
 const opened = (o) => (o.what === 'email' ? composeDialog({ ...o, account: o.account || undefined }) : planDialog({ ...o, at: new Date(o.at) }));
@@ -92,11 +93,11 @@ const opened = (o) => (o.what === 'email' ? composeDialog({ ...o, account: o.acc
 /** A card for what one answer offers. The words on it come from Sauron, which has checked who and what they are about. */
 function offerCard(box, turn) {
   const show = ({ offers }) => {
-    const act = (n, undo, on) => async () => { try { show(await api('ask/save', { turn, n, undo, on })); } catch (e) { await look(); throw e; } counts(); };
-    const open = offers.filter((o) => !o.saved && !o.problem && !o.open && !o.choices);
-    box.replaceChildren(...offers.map((o) => { const to = o.person ? `/people/${o.person}` : o.to; return el('div', { className: 'offer' + (o.saved ? ' saved' : '') }, el('span', { className: 'dot' }, icon(o.saved ? 'check' : LOOKS[o.kind] || 'note')),
+    const act = (n, undo, on) => async () => { try { show(await api('ask/save', { turn, n, undo, on })); await settled(); box.scrollIntoView({ block: 'nearest' }); } catch (e) { await look(); throw e; } counts(); };
+    const open = offers.filter((o) => !o.saved && !o.problem && !o.open && !o.choices && !o.live);
+    box.replaceChildren(...offers.map((o) => { const to = o.person ? `/people/${o.person}` : o.to, row = el('div', { className: 'offer' + (o.saved ? ' saved' : '') }, el('span', { className: 'dot' }, icon(o.saved ? 'check' : LOOKS[o.kind] || 'note')),
       el('div', { className: 'g' }, el('strong', { textContent: o.title }), o.detail && el('span', { className: 'small soft odetail', textContent: o.detail }), o.problem && el('span', { className: 'small bad', textContent: o.problem })),
-      o.saved ? el('span', { className: 'oacts' }, to && el('a', { className: 'button', href: to, textContent: 'Open' }), el('button', { type: 'button', className: 'plain', textContent: o.kind === 'play' ? 'Stop' : 'Undo', 'aria-label': `${o.kind === 'play' ? 'Stop' : 'Undo'}: ${o.title}`, onclick: guard(act(o.n, true)) })) : o.open ? el('button', { type: 'button', className: 'main', textContent: o.open.what === 'email' ? 'Check and send' : 'Check and add', onclick: guard(() => opened(o.open)) }) : o.choices ? el('div', { className: 'owhere', role: 'group', 'aria-label': 'Where' }, o.choices.map((c) => el('button', { type: 'button', textContent: c.on, title: c.now ? `Playing ${c.now}` : '', 'aria-label': `${o.title} on ${c.on}`, onclick: guard(act(o.n, undefined, c.on)) }))) : !o.problem && el('button', { type: 'button', className: open.length > 1 ? '' : 'main', textContent: o.verb || 'Save', 'aria-label': `${o.verb || 'Save'}: ${o.title}`, onclick: guard(act(o.n)) })); }),
+      o.saved ? el('span', { className: 'oacts' }, to && el('a', { className: 'button', href: to, textContent: 'Open' }), !o.fixed && el('button', { type: 'button', className: 'plain', textContent: o.kind === 'play' ? 'Play again' : 'Undo', 'aria-label': `${o.kind === 'play' ? 'Play again' : 'Undo'}: ${o.title}`, onclick: guard(act(o.n, true)) })) : o.open ? el('button', { type: 'button', className: 'main', textContent: o.open.what === 'email' ? 'Check and send' : 'Check and add', onclick: guard(() => opened(o.open)) }) : o.choices ? el('div', { className: 'owhere', role: 'group', 'aria-label': 'Where' }, o.choices.map((c) => el('button', { type: 'button', textContent: c.on, title: c.now ? `Playing ${c.now}` : '', 'aria-label': `${o.title} on ${c.on}`, onclick: guard(act(o.n, undefined, c.on)) }))) : !o.problem && !o.live && el('button', { type: 'button', className: open.length > 1 ? '' : 'main', textContent: o.verb || 'Save', 'aria-label': `${o.verb || 'Save'}: ${o.title}`, onclick: guard(act(o.n)) })); return o.live?.length ? player(o.live, row) : row; }),
       open.length > 1 ? el('div', { className: 'offerall' }, el('button', { type: 'button', className: 'main', textContent: `Save all ${open.length}`, onclick: guard(async () => { try { for (const o of open) await api('ask/save', { turn, n: o.n }); } finally { await look(); counts(); } }) })) : '');
     box.hidden = !offers.length;
   };
@@ -225,7 +226,7 @@ export async function askPage() {
       markdown(text, spoken(a.t.text.slice(0, a.shown), writing));
       if (writing && a.fed && a.t.text.slice(0, a.shown).search(OFFER) >= 0) { status.textContent = 'Getting that ready to save'; status.hidden = false; }
       if (writing) return tools.replaceChildren();
-      if (!carded && a.t.id && a.t.text.search(OFFER) >= 0) { carded = true; const stick = near(); offerCard(card, a.t.id).then(() => { if (stick) bottom(); }, (err) => { carded = false; say(err.message); }); }
+      if (!carded && a.t.id && a.t.text.search(OFFER) >= 0) { carded = true; const stick = near(); offerCard(card, a.t.id).then(async () => { if (stick) bottom(); await settled(); if (stick) bottom(); }, (err) => { carded = false; say(err.message); }); }
       const why = a.t.state === 'failed' ? a.t.error || 'Something went wrong while answering.' : a.t.state === 'stopped' ? 'Stopped.' : '', b = (icon, name, fn) => el('button', { type: 'button', 'aria-label': name, title: name, onclick: guard(fn) }, pic(icon));
       tools.replaceChildren(...[why && el('span', { className: a.t.state === 'failed' ? 'bad' : 'small soft', textContent: why }), a.t.text && b('copy', 'Copy', async () => { await toClipboard(spoken(a.t.text)); say('Copied.'); }), a.last && b('again', 'Ask again', () => again()), a.t.at && el('span', { className: 'small soft asktime', textContent: `${a.t.model === 'deeper' ? 'Deeper, ' : ''}${timeText(a.t.at)}` })].filter(Boolean));
     } };

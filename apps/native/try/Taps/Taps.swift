@@ -62,7 +62,8 @@ final class Taps: XCTestCase {
     app.launchArguments = ["-scene", "dusk"]; app.launch()
     if app.textFields["100.64.0.1:38591"].waitForExistence(timeout: 6) { type(app.textFields.firstMatch, "127.0.0.1:18099"); press("Continue"); type(app.secureTextFields.firstMatch, "setup-password\n") }
     tab("Ask"); see("It reads what"); type(app.textFields["Question"].exists ? app.textFields["Question"] : app.textViews["Question"], "Play Harvest Moon"); press("Send"); see("Where do you want it?", 30); see("Play Harvest Moon on Den"); XCTAssertFalse(app.buttons["Play Harvest Moon on Shed"].exists); sleep(1); shot("70 where to play")
-    press("Play Harvest Moon on Den"); see("Playing."); see("Stop"); sleep(1); shot("71 playing"); press("Stop"); see("Play Harvest Moon on Den")
+    press("Play Harvest Moon on Den"); see("Pause"); see("Previous song"); sleep(2); shot("71 playing"); press("Pause"); see("Play"); press("Next song"); see("Old Man"); sleep(2); shot("72 next song")
+    press("New chat"); type(app.textFields["Question"].exists ? app.textFields["Question"] : app.textViews["Question"], "What is playing?"); press("Send"); see("on your phone", 30); see("Pause"); sleep(2); shot("73 what is playing")
   }
   func testReplyDraftsAndOptions() throws {
     continueAfterFailure = false

@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.22.0"
+version: "1.23.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Ask can play music. Ask for a song, an album, an artist or a playlist, and it finds it in Music Assistant and asks which speaker. Tap one and it starts. Name the speakers first, in the options of the Home Assistant connection.
+  Music in Ask has a player: the album cover, where you are in the song, pause, skip and volume. It shows when you start something or ask what is playing. A song can also go next, or at the end of the queue.
 dependencies: []
 path: ""
 defaultUsername: ""

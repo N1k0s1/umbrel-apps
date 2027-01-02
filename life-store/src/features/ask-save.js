@@ -9,6 +9,7 @@ import { KINDS as KINDS_OF } from './training.js';
  */
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const text = (v, max = 300) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '') || null;
+const RECENT = 12 * 3600_000; // how long the card for a song stays a player
 const MOST = 12, BLOCK = /^[ \t]{0,3}```save[ \t]*\n([\s\S]*?)^[ \t]{0,3}```[ \t]*$/gm;
 
 const SAYS = {
@@ -130,7 +131,8 @@ export function makeSaves({ db, edits, api, need, once, drafts = () => null, off
   KINDS.time = async (x) => { const { go, ...p } = await once.plan(x); return { ...p, go: async (undo) => undo.push(await go()) }; };
   KINDS.home = async (x) => { const { go, ...p } = await once.thing(x); return { ...p, go: async (undo) => undo.push(await go()) }; };
   /** Music at home. The speaker can come with the tap instead of the answer. */
-  KINDS.play = async (x) => { const { go, ...p } = await once.play(x); return { ...p, ...(go && { go: async (undo) => undo.push(await go()) }) }; };
+  KINDS.play = async (x) => { const { go, ...p } = await once.music.play(x); return { ...p, ...(go && { go: async (undo) => undo.push(await go()) }) }; };
+  KINDS.playing = (x) => once.music.playing(x);
   KINDS.draft = async (x) => {
     const d = drafts(), words = text(x.text, 20_000); if (!d) throw bad('Drafts are not here.'); if (!words) throw bad('The draft is empty.'); const l = await d.last(x.email);
     return { title: `Draft to ${String(l.sent ? l.to : l.from).replace(/<.*/, '').replace(/"/g, '').trim() || 'them'}: ${l.title || 'No subject'}`, detail: words, verb: 'Keep as draft', to: `/inbox?open=${l.ref}`, go: async (undo) => { const k = await d.keep(l.ref, words, 'ask'); undo.push({ draft: k.thread, account: k.account, was: k.was }); } };
@@ -167,7 +169,7 @@ export function makeSaves({ db, edits, api, need, once, drafts = () => null, off
   KINDS.touch = async (x) => { const p = await who(x), every = x.every === null ? null : Number(x.every); if (!p.id) throw bad('That person is not here.', 404); if (every !== null && !RHYTHMS.some(([n]) => n === every)) throw bad('It can be every 7, 14, 30, 90, 180 or 365 days.'); return { title: every === null ? `Stop keeping in touch with ${p.name}` : `Keep in touch with ${p.name}`, detail: every === null ? '' : RHYTHMS.find(([n]) => n === every)[1].toLowerCase(), person: p.id, go: async (undo) => undo.push((await route('touch/set', { person: p.id, every })).id) }; };
   KINDS.budget = async (x) => { const category = text(x.category, 60), n = x.amount === null ? null : amount(x.amount); if (!category) throw bad('It does not say which category.'); return { title: n === null ? `No budget for ${category}` : `Budget for ${category}: ${cash(n, await currencyOf())} a month`, detail: '', to: '/money', go: async (undo) => undo.push((await route('money/budget', { category, amount: n })).id) }; };
   KINDS.link = async (x) => { let u; try { u = new URL(text(x.url, 2000)); } catch { /* refused below */ } if (!u || !/^https?:$/.test(u.protocol) || u.username) throw bad('That address could not be read.'); return { title: `Keep a link: ${text(x.title, 200) || u.hostname}`, detail: u.href, to: '/links', go: async (undo) => undo.push((await route('links/save', { url: u.href, title: text(x.title, 200) || undefined, area: text(x.area, 40) || undefined })).id) }; };
-  const plan = async (x) => { if (x && (await off()).includes(x.do)) throw bad('You switched that off in the options for Ask.'); if (!x) throw bad('This could not be read. Ask again.'); if (!Object.hasOwn(KINDS, x.do)) throw bad('Sauron cannot save that kind of thing.'); return KINDS[x.do](x); };
+  const plan = async (x) => { if (x && (await off()).includes(x.do === 'playing' ? 'play' : x.do)) throw bad('You switched that off in the options for Ask.'); if (!x) throw bad('This could not be read. Ask again.'); if (!Object.hasOwn(KINDS, x.do)) throw bad('Sauron cannot save that kind of thing.'); return KINDS[x.do](x); };
   const turn = async (id) => { const [t] = await db.q("SELECT id, chat_id, text, saved FROM mine.ask_turns WHERE id = $1 AND role = 'it' AND state <> 'writing' AND deleted_at IS NULL", [id]); if (!t) throw bad('That answer is no longer there.', 404); return t; };
 
   /** What one answer offers, checked against what is here now. */
@@ -175,18 +177,18 @@ export function makeSaves({ db, edits, api, need, once, drafts = () => null, off
     const t = await turn(id), out = [];
     for (const [n, x] of offers(t.text).entries()) {
       const s = t.saved[n];
-      if (s?.undo) out.push({ n, kind: x.do, title: s.title, detail: s.detail, person: s.person, to: s.to, saved: s.at });
+      if (s?.undo) out.push({ n, kind: x.do, title: s.title, detail: s.detail, person: s.person, to: s.to, saved: s.at, ...(s.undo.some((u) => u?.queued) ? { fixed: true } : x.do === 'play' && Date.now() - Date.parse(s.at) < RECENT && { live: await once.music.named(s.undo) }) });
       else try { const { go, ...p } = await plan(x); out.push({ n, kind: x.do, ...p }); } catch (e) { if (!e.status) throw e; out.push({ n, kind: x?.do, title: text(x?.title || x?.what) || 'Something to save', problem: e.message }); }
     }
     return { offers: out };
   }
   const put = (id, n, value) => db.q('UPDATE mine.ask_turns SET saved = CASE WHEN $3::jsonb IS NULL THEN saved - $2::text ELSE saved || jsonb_build_object($2::text, $3::jsonb) END, updated_at = now() WHERE id = $1', [id, String(n), value && JSON.stringify(value)]);
-  const back = async (undo) => { while (undo.length) { const u = undo.at(-1); await (u?.time ? once.undo(u) : u?.home ? once.unturn(u) : u?.wake ? once.unwake(u) : u?.play ? once.unplay(u) : u?.draft ? drafts().putBack({ account: u.account, thread: u.draft, was: u.was }) : route('undo', { id: u })); undo.pop(); } };
+  const back = async (undo) => { while (undo.length) { const u = undo.at(-1); await (u?.time ? once.undo(u) : u?.home ? once.unturn(u) : u?.wake ? once.unwake(u) : u?.play || u?.queued ? once.music.unplay(u) : u?.draft ? drafts().putBack({ account: u.account, thread: u.draft, was: u.was }) : route('undo', { id: u })); undo.pop(); } };
 
   /** Claimed before anything is written, so two taps or two devices save it once. */
   async function save(id, n, on) {
     const t = await turn(id), said = offers(t.text)[n], x = said?.do === 'play' && typeof on === 'string' ? { ...said, on } : said; if (x === undefined) throw bad('There is nothing there to save.', 404);
-    const p = await plan(x); if (p.open) throw bad('Open that one, and finish it there.'); if (p.choices) throw bad(p.choose); const undo = [], at = new Date().toISOString();
+    const p = await plan(x); if (p.open) throw bad('Open that one, and finish it there.'); if (p.choices) throw bad(p.choose); if (p.live) throw bad('There is nothing to save there. Use the buttons on it.'); const undo = [], at = new Date().toISOString();
     if (!(await db.q("UPDATE mine.ask_turns SET saved = saved || jsonb_build_object($2::text, jsonb_build_object('at', $3::text)) WHERE id = $1 AND (NOT saved ? $2::text OR (saved->$2::text->'undo' IS NULL AND (saved->$2::text->>'at')::timestamptz < now() - interval '1 minute')) RETURNING id", [id, String(n), at])).length) throw bad('That is saved already.', 409);
     try { await p.go(undo); } catch (e) { await back(undo).catch(() => {}); await put(id, n, null); throw e; }
     await put(id, n, { at, undo, title: p.title, detail: p.detail, person: p.person ?? null, to: p.to });

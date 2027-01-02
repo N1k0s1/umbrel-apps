@@ -38,8 +38,8 @@ export function makeOnce({ db, config }) {
     for (const r of rows) { const times = timesOf(r.config), things = thingsOf(r.config), morning = morningOf(r.config), speakers = speakersOf(r.config); if (times.length || things.length || morning || speakers.length) return { times, things, morning, speakers, ...decrypt(config.encryptionKey, r.secrets) }; }
     return null;
   }
-  const call = async (s, path, json, { ms = 5000, words = AWAY } = {}) => {
-    try { return await request(`${s.url.replace(/\/$/, '')}/api/${path}`, { headers: { authorization: `Bearer ${s.token}` }, ...(json && { method: 'POST', json }), tries: 1, allow: [404], signal: AbortSignal.timeout(ms) }); }
+  const call = async (s, path, json, { ms = 5000, words = AWAY, as = 'json' } = {}) => {
+    try { return await request(`${s.url.replace(/\/$/, '')}/api/${path}`, { headers: { authorization: `Bearer ${s.token}` }, ...(json && { method: 'POST', json }), tries: 1, as, allow: [404], signal: AbortSignal.timeout(ms) }); }
     catch (e) { console.error('times:', e.message); throw bad(words, 502); }
   };
   const music = makeMusic({ link, call, within: config.playWithin });
@@ -147,5 +147,5 @@ ${name ? `For one day only, use the time kind with ${name}: it moves the lamp an
 Each holds one change at a time, so a new one replaces it: say so when they ask for several days. It cannot change the usual time. Between midnight and 4am, "tomorrow" or "in the morning" nearly always means the morning that is coming, so give the date in your answer.
 ${lines.join('\n')}`;
   }
-  return { plan, undo, about, thing, unturn, morning, wake, unwake, up, play: music.play, unplay: music.unplay };
+  return { plan, undo, about, thing, unturn, morning, wake, unwake, up, music };
 }
