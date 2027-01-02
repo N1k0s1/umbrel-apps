@@ -1,5 +1,6 @@
 import { decrypt } from './crypto.js';
 import { request } from './http.js';
+import { makeMusic, speakersOf } from './music.js';
 import { list } from './util.js';
 
 /**
@@ -34,13 +35,14 @@ const words = (v) => { const [day, at] = v.split(' '); return at === OFF ? `off 
 export function makeOnce({ db, config }) {
   async function link() {
     const rows = await db.q("SELECT config, secrets FROM core.connections WHERE source = 'home-assistant' AND enabled ORDER BY id");
-    for (const r of rows) { const times = timesOf(r.config), things = thingsOf(r.config), morning = morningOf(r.config); if (times.length || things.length || morning) return { times, things, morning, ...decrypt(config.encryptionKey, r.secrets) }; }
+    for (const r of rows) { const times = timesOf(r.config), things = thingsOf(r.config), morning = morningOf(r.config), speakers = speakersOf(r.config); if (times.length || things.length || morning || speakers.length) return { times, things, morning, speakers, ...decrypt(config.encryptionKey, r.secrets) }; }
     return null;
   }
-  const call = async (s, path, json) => {
-    try { return await request(`${s.url.replace(/\/$/, '')}/api/${path}`, { headers: { authorization: `Bearer ${s.token}` }, ...(json && { method: 'POST', json }), tries: 1, allow: [404], signal: AbortSignal.timeout(5000) }); }
-    catch (e) { console.error('times:', e.message); throw bad(AWAY, 502); }
+  const call = async (s, path, json, { ms = 5000, words = AWAY } = {}) => {
+    try { return await request(`${s.url.replace(/\/$/, '')}/api/${path}`, { headers: { authorization: `Bearer ${s.token}` }, ...(json && { method: 'POST', json }), tries: 1, allow: [404], signal: AbortSignal.timeout(ms) }); }
+    catch (e) { console.error('times:', e.message); throw bad(words, 502); }
   };
+  const music = makeMusic({ link, call, within: config.playWithin });
   const state = async (s, id) => (await call(s, `states/${id}`))?.state ?? null;
   const clock = async (s) => { const { time_zone: tz } = await call(s, 'config') || {}; if (!tz) throw bad(AWAY, 502); return new Intl.DateTimeFormat('sv-SE', { timeZone: tz, dateStyle: 'short', timeStyle: 'medium' }).format(new Date()); };
   const usually = async (s, t) => { if (!/^\w+\.\w+$/.test(t.usual || '')) return t.usual; const v = await state(s, t.usual); return ['unknown', 'unavailable'].includes(v) ? null : v; };
@@ -129,7 +131,7 @@ export function makeOnce({ db, config }) {
     const s = await link(); if (!s) return '';
     const home = s.things.length && !off.includes('home') ? `Another kind, for things at home:
 - {"do":"home","which","on","brightness"}: which is a name from this list: ${s.things.map((t) => `${t.name}${['scene', 'script'].includes(t.kind) ? ' (only starts)' : ''}`).join(', ')}. on is true or false. brightness is 1 to 100, for a light.` : '';
-    return [s.times.length && !off.includes('time') && await aboutTimes(s), s.morning && !off.includes('wake') && await aboutMorning(s), home].filter(Boolean).join('\n\n');
+    return [s.times.length && !off.includes('time') && await aboutTimes(s), s.morning && !off.includes('wake') && await aboutMorning(s), home, s.speakers.length && !off.includes('play') && await music.aboutMusic(s)].filter(Boolean).join('\n\n');
   }
   async function aboutMorning(s) {
     const name = s.times.find((t) => t.entity === s.morning.once)?.name; let v; try { v = await setting(s); } catch { return ''; }
@@ -145,5 +147,5 @@ ${name ? `For one day only, use the time kind with ${name}: it moves the lamp an
 Each holds one change at a time, so a new one replaces it: say so when they ask for several days. It cannot change the usual time. Between midnight and 4am, "tomorrow" or "in the morning" nearly always means the morning that is coming, so give the date in your answer.
 ${lines.join('\n')}`;
   }
-  return { plan, undo, about, thing, unturn, morning, wake, unwake, up };
+  return { plan, undo, about, thing, unturn, morning, wake, unwake, up, play: music.play, unplay: music.unplay };
 }

@@ -129,6 +129,8 @@ export function makeSaves({ db, edits, api, need, once, drafts = () => null, off
   /** A time in Home Assistant. It is not kept here, so what undo needs is kept with the answer. */
   KINDS.time = async (x) => { const { go, ...p } = await once.plan(x); return { ...p, go: async (undo) => undo.push(await go()) }; };
   KINDS.home = async (x) => { const { go, ...p } = await once.thing(x); return { ...p, go: async (undo) => undo.push(await go()) }; };
+  /** Music at home. The speaker can come with the tap instead of the answer. */
+  KINDS.play = async (x) => { const { go, ...p } = await once.play(x); return { ...p, ...(go && { go: async (undo) => undo.push(await go()) }) }; };
   KINDS.draft = async (x) => {
     const d = drafts(), words = text(x.text, 20_000); if (!d) throw bad('Drafts are not here.'); if (!words) throw bad('The draft is empty.'); const l = await d.last(x.email);
     return { title: `Draft to ${String(l.sent ? l.to : l.from).replace(/<.*/, '').replace(/"/g, '').trim() || 'them'}: ${l.title || 'No subject'}`, detail: words, verb: 'Keep as draft', to: `/inbox?open=${l.ref}`, go: async (undo) => { const k = await d.keep(l.ref, words, 'ask'); undo.push({ draft: k.thread, account: k.account, was: k.was }); } };
@@ -179,12 +181,12 @@ export function makeSaves({ db, edits, api, need, once, drafts = () => null, off
     return { offers: out };
   }
   const put = (id, n, value) => db.q('UPDATE mine.ask_turns SET saved = CASE WHEN $3::jsonb IS NULL THEN saved - $2::text ELSE saved || jsonb_build_object($2::text, $3::jsonb) END, updated_at = now() WHERE id = $1', [id, String(n), value && JSON.stringify(value)]);
-  const back = async (undo) => { while (undo.length) { const u = undo.at(-1); await (u?.time ? once.undo(u) : u?.home ? once.unturn(u) : u?.wake ? once.unwake(u) : u?.draft ? drafts().putBack({ account: u.account, thread: u.draft, was: u.was }) : route('undo', { id: u })); undo.pop(); } };
+  const back = async (undo) => { while (undo.length) { const u = undo.at(-1); await (u?.time ? once.undo(u) : u?.home ? once.unturn(u) : u?.wake ? once.unwake(u) : u?.play ? once.unplay(u) : u?.draft ? drafts().putBack({ account: u.account, thread: u.draft, was: u.was }) : route('undo', { id: u })); undo.pop(); } };
 
   /** Claimed before anything is written, so two taps or two devices save it once. */
-  async function save(id, n) {
-    const t = await turn(id), x = offers(t.text)[n]; if (x === undefined) throw bad('There is nothing there to save.', 404);
-    const p = await plan(x); if (p.open) throw bad('Open that one, and finish it there.'); const undo = [], at = new Date().toISOString();
+  async function save(id, n, on) {
+    const t = await turn(id), said = offers(t.text)[n], x = said?.do === 'play' && typeof on === 'string' ? { ...said, on } : said; if (x === undefined) throw bad('There is nothing there to save.', 404);
+    const p = await plan(x); if (p.open) throw bad('Open that one, and finish it there.'); if (p.choices) throw bad(p.choose); const undo = [], at = new Date().toISOString();
     if (!(await db.q("UPDATE mine.ask_turns SET saved = saved || jsonb_build_object($2::text, jsonb_build_object('at', $3::text)) WHERE id = $1 AND (NOT saved ? $2::text OR (saved->$2::text->'undo' IS NULL AND (saved->$2::text->>'at')::timestamptz < now() - interval '1 minute')) RETURNING id", [id, String(n), at])).length) throw bad('That is saved already.', 409);
     try { await p.go(undo); } catch (e) { await back(undo).catch(() => {}); await put(id, n, null); throw e; }
     await put(id, n, { at, undo, title: p.title, detail: p.detail, person: p.person ?? null, to: p.to });

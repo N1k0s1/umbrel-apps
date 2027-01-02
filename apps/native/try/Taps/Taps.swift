@@ -57,6 +57,13 @@ final class Taps: XCTestCase {
   }
 
   /// A draft under an email, what Ask may do, and an alarm. Named to run last, because the first one signs in.
+  func testMusic() throws {
+    continueAfterFailure = false
+    app.launchArguments = ["-scene", "dusk"]; app.launch()
+    if app.textFields["100.64.0.1:38591"].waitForExistence(timeout: 6) { type(app.textFields.firstMatch, "127.0.0.1:18099"); press("Continue"); type(app.secureTextFields.firstMatch, "setup-password\n") }
+    tab("Ask"); see("It reads what"); type(app.textFields["Question"].exists ? app.textFields["Question"] : app.textViews["Question"], "Play Harvest Moon"); press("Send"); see("Where do you want it?", 30); see("Play Harvest Moon on Den"); XCTAssertFalse(app.buttons["Play Harvest Moon on Shed"].exists); sleep(1); shot("70 where to play")
+    press("Play Harvest Moon on Den"); see("Playing."); see("Stop"); sleep(1); shot("71 playing"); press("Stop"); see("Play Harvest Moon on Den")
+  }
   func testReplyDraftsAndOptions() throws {
     continueAfterFailure = false
     app.launchArguments = ["-scene", "dusk"]; app.launch()

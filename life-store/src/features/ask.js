@@ -32,7 +32,7 @@ const SHOWN = 't.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM mine.ask_turns
 /** A chat about the web is a chat with somebody who knows nothing about the owner: no store, no notes, no options, no saving. So nothing private can end up in a search. */
 export const WEB = 'ALTER TABLE mine.ask_chats ADD COLUMN web boolean NOT NULL DEFAULT false';
 const LENGTHS = { short: 'Keep answers very short: one to three sentences, unless they ask for more.', normal: '', long: 'They like full answers. Give the reasons and the detail, in short paragraphs.' };
-const ALL_KINDS = [...KINDS_SAID, 'time', 'wake', 'home'];
+const ALL_KINDS = [...KINDS_SAID, 'time', 'wake', 'home', 'play'];
 
 function make({ db, api, edits, exposed, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
   const once = makeOnce({ db, config }), saves = makeSaves({ db, edits, api, need, once, drafts: () => exposed.drafts, off: async () => (await options()).off });
@@ -226,7 +226,7 @@ function make({ db, api, edits, exposed, moments, config, enc, dec = (v) => decr
       'GET /api/ask/chat': async (_, url) => chat(need(from(url)('id'))),
       'GET /api/ask/search': async (_, url) => search(from(url)('q')),
       'GET /api/ask/offers': async (_, url) => saves.list(need(from(url)('turn'), 'turn')),
-      'POST /api/ask/save': async (b) => (b.undo === true ? saves.unsave : saves.save)(need(b.turn, 'turn'), need(b.n, 'n')),
+      'POST /api/ask/save': async (b) => (b.undo === true ? saves.unsave : saves.save)(need(b.turn, 'turn'), need(b.n, 'n'), b.on),
       'POST /api/ask/settings': settings,
       'POST /api/ask/stop': async (b) => stop(need(b.chat, 'chat')),
       'POST /api/ask/rename': async (b) => { const id = need(b.id), title = String(b.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120); if (!title) throw bad('Give it a name.'); await find(id); return done(await edits.edit('Renamed a chat', (w) => w.update('ask_chats', id, { title }))); },

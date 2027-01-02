@@ -18,7 +18,7 @@ struct AskView: View {
           else { VStack(alignment: .leading, spacing: 10) {
             if !t.text.isEmpty { Written(text: t.text) } else if busy, t.id == turns.last?.id { HStack { ProgressView().controlSize(.small); Text(doing ?? "Thinking").soft() } }
             if let w = t.wrong { Text(w).foregroundStyle(p.bad) }
-            ForEach(Array(t.offers.enumerated()), id: \.offset) { i, o in Offer(o: o, open: open) { save(t, o.n.int ?? i, undo: $0) } }
+            ForEach(Array(t.offers.enumerated()), id: \.offset) { i, o in Offer(o: o, open: open) { save(t, o, i, undo: $0, on: $1) } }
           }.padding(16).frame(maxWidth: .infinity, alignment: .leading).panel() }
         }; Color.clear.frame(height: 1).id("end")
       }.padding(16).frame(maxWidth: 820).frame(maxWidth: .infinity) }.onChange(of: turns.last?.text) { r.scrollTo("end", anchor: .bottom) }.onChange(of: turns.count) { withAnimation { r.scrollTo("end", anchor: .bottom) } }.scrollDismissesKeyboard(.interactively) }
@@ -65,10 +65,10 @@ struct AskView: View {
     }
   }
   private func offers(_ i: Int) async { guard turns.indices.contains(i), let t = turns[i].turn, turns[i].text.contains("```save") else { return }; if let j = try? await app.client.get("ask/offers", ["turn": String(t)]) { turns[i].offers = j.offers.list.isEmpty ? j.list : j.offers.list } }
-  private func save(_ t: Said, _ n: Int, undo: Bool) { Task { if await app.act("ask/save", ["turn": t.turn, "n": n, "undo": undo], undo ? "Undone." : "Saved.") != nil, let i = turns.firstIndex(where: { $0.id == t.id }) { await offers(i) } } }
+  private func save(_ t: Said, _ o: J, _ i: Int, undo: Bool, on: String?) { let music = o.kind.str == "play"; Task { if await app.act("ask/save", ["turn": t.turn, "n": o.n.int ?? i, "undo": undo, "on": on], music ? (undo ? "Stopped." : "Playing.") : undo ? "Undone." : "Saved.") != nil, let i = turns.firstIndex(where: { $0.id == t.id }) { await offers(i) } } }
 }
 extension Client { func quietly(_ path: String, _ body: [String: Any?]) { Task { _ = try? await post(path, body) } } }
-struct Offer: View { @Environment(\.paint) private var p; let o: J; var open: (J) -> Void = { _ in }; let act: (Bool) -> Void; var body: some View { let saved = o.saved.exists; HStack { VStack(alignment: .leading, spacing: 1) { Text(o.title.text ?? o.what.str).fontWeight(.semibold); if let d = o.detail.text ?? o.about.text { Text(d).soft().lineLimit(8) }; if let e = o.problem.text { Text(e).font(.system(size: 13)).foregroundStyle(p.bad) } }; Spacer(); if o.open.exists { Button(o.open.what.str == "email" ? "Check and send" : "Check and add") { open(o.open) }.buttonStyle(Pill(main: true, small: true)) } else if !o.problem.exists { Button(saved ? "Undo" : o.verb.text ?? "Save") { act(saved) }.buttonStyle(Pill(main: !saved, small: true)) } }.padding(12).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)) } }
+struct Offer: View { @Environment(\.paint) private var p; let o: J; var open: (J) -> Void = { _ in }; let act: (Bool, String?) -> Void; var body: some View { let saved = o.saved.exists; VStack(alignment: .leading, spacing: 10) { HStack { VStack(alignment: .leading, spacing: 1) { Text(o.title.text ?? o.what.str).fontWeight(.semibold); if let d = o.detail.text ?? o.about.text { Text(d).soft().lineLimit(8) }; if let e = o.problem.text { Text(e).font(.system(size: 13)).foregroundStyle(p.bad) } }; Spacer(); if o.open.exists { Button(o.open.what.str == "email" ? "Check and send" : "Check and add") { open(o.open) }.buttonStyle(Pill(main: true, small: true)) } else if !o.problem.exists, saved || o.choices.list.isEmpty { Button(saved ? (o.kind.str == "play" ? "Stop" : "Undo") : o.verb.text ?? "Save") { act(saved, nil) }.buttonStyle(Pill(main: !saved, small: true)) } }; if !saved, !o.choices.list.isEmpty { Flow(gap: 8) { ForEach(o.choices.list.map { $0["on"].str }, id: \.self) { k in Button(k) { act(false, k) }.buttonStyle(Pill(main: true)).accessibilityLabel("\(o.title.str) on \(k)") } } } }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)) } }
 /// Headings, lists and bold, as the assistant writes them.
 struct Written: View {
   let text: String
