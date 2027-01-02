@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.24.0"
+version: "1.25.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,13 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Ask knows the forecast, and can search the web in chats about your life. You can turn that off in its options. Common phrases, such as "pause", "lamp on" and "what's on tomorrow", are answered at once without Claude: type "phrases" to see them. Fast is a new, quicker model. Run agent/ask-install.sh again on the machine that answers, and allow mcp__life__life_weather.
+  Pages that match, and ask less of you. Going back keeps your place on every page. Words are readable over the sunset, and everything you press is big enough for a finger.
+
+
+  An email waiting for you shows Reply and Done, and the rest is behind "...". A person's page starts with one line, and the details are in About. On a phone the inbox has no tick boxes until you hold an email, and a swipe archives it. The calendar opens on three days. Type a reminder in plain words, such as "call the bank tomorrow 9am".
+
+
+  Copy for AI now copies a link, which an assistant connected to Sauron opens with the new life_open tool.
 dependencies: []
 path: ""
 defaultUsername: ""
