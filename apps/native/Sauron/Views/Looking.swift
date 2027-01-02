@@ -55,7 +55,7 @@ struct SavedView: View {
       let words = VStack(alignment: .leading, spacing: 5) { HStack(alignment: .firstTextBaseline) { Text(x.about.text ?? x.who.str).font(.system(size: 16, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(); Image(systemName: "arrow.up.right").font(.system(size: 12)).foregroundStyle(p.soft) }; if x.about.exists { Text(x.who.str).soft(12).lineLimit(1) }; Text(x["text"].text ?? "No caption").soft().lineLimit(5).multilineTextAlignment(.leading) }.frame(maxWidth: .infinity, alignment: .leading)
       if let u = URL(string: x.url.str) { Link(destination: u) { words }.buttonStyle(.quiet) } else { words }
       Spacer(minLength: 0)
-      HStack { Text("Saved \(Day.ago(x.at.date).lowercased())").soft(12); Spacer(); if x.shelf.exists { Menu("Move") { ForEach(shelves.filter { $0.id.str != "best" && $0.id != x.shelf }, id: \.id) { s in Button(s.name.str) { app.do("saved/move", ["ref": x.ref.int, "shelf": s.id.str], "Moved to \(s.name.str).") } } }.font(.system(size: 12)).fixedSize() } }
+      HStack { Text("Saved \(Day.ago(x.at.date).lowercased())").soft(12); Spacer(); if x.shelf.exists { Menu("Move") { ForEach(shelves.filter { $0.id.str != "best" && $0.id != x.shelf }, id: \.id) { s in Button(s.name.str) { app.do("saved/move", ["ref": x.ref.int, "shelf": s.id.str], "Moved to \(s.name.str).") } } }.menuStyle(.button).buttonStyle(.quiet).foregroundStyle(p.hot).font(.system(size: 14, weight: .medium)).fixedSize() } }
     }.padding(16).frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading).panel(18)
   }
 }

@@ -24,7 +24,7 @@ struct AskView: View {
       }.padding(16).frame(maxWidth: 820).frame(maxWidth: .infinity) }.onChange(of: turns.last?.text) { r.scrollTo("end", anchor: .bottom) }.onChange(of: turns.count) { withAnimation { r.scrollTo("end", anchor: .bottom) } }.scrollDismissesKeyboard(.interactively) }
       HStack(alignment: .bottom, spacing: 8) {
         Box(web && turns.isEmpty ? "Ask the web" : "Ask anything", text: $text, axis: .vertical).lineLimit(1...6).focused($typing).onSubmit { send(text) }.submitLabel(.send).accessibilityLabel("Question")
-        Menu { Picker("How", selection: $deeper) { Label("Quick", systemImage: "hare").tag(false); Label("Deeper", systemImage: "brain").tag(true) } } label: { Image(systemName: deeper ? "brain" : "hare").frame(width: 40, height: 40).background(Circle().fill(p.lift)) }.menuIndicator(.hidden).fixedSize()
+        Menu { Picker("How", selection: $deeper) { Label("Quick", systemImage: "hare").tag(false); Label("Deeper", systemImage: "brain").tag(true) } } label: { Image(systemName: deeper ? "brain" : "hare").frame(width: 40, height: 40).background(Circle().fill(p.lift)) }.menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden).fixedSize()
         Button(busy ? "Stop" : "Send", systemImage: busy ? "stop.fill" : "arrow.up") { busy ? stop() : send(text) }.labelStyle(.iconOnly).buttonStyle(.main).disabled(!busy && text.trimmingCharacters(in: .whitespaces).isEmpty)
       }.padding(12).frame(maxWidth: 820).glass(26).padding(.horizontal, 12).padding(.bottom, 10)
     }

@@ -57,7 +57,7 @@ struct Player: View {
         }.frame(maxWidth: .infinity)
         if k.can.volume.on, k.volume.exists {
           HStack(spacing: 10) {
-            Button { let m = !n.muted; speakers.press(name, "mute", m, app) { $0.muted = m } } label: { Image(systemName: n.muted ? "speaker.slash.fill" : "speaker.fill").frame(width: 34, height: 34).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(n.muted ? "Unmute" : "Mute")
+            Button { let m = !n.muted; speakers.press(name, "mute", m, app) { $0.muted = m } } label: { Image(systemName: n.muted ? "speaker.slash.fill" : "speaker.fill").frame(width: 34, height: 34).contentShape(Reach()) }.buttonStyle(.plain).accessibilityLabel(n.muted ? "Unmute" : "Mute")
             Slider(value: Binding { volume ?? n.volume } set: { volume = $0 }, in: 0...100) { Text("Volume") } onEditingChanged: { on in if !on, let to = volume { speakers.press(name, "volume", to.rounded(), app) { $0.volume = to }; volume = nil } }.labelsHidden()
             Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
           }.font(.system(size: 14)).foregroundStyle(p.soft)

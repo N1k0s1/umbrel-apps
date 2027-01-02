@@ -10,7 +10,7 @@ struct Ticket: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .firstTextBaseline) {
         Text(no.isEmpty ? "Flight" : "\(no.prefix(2)) \(no.dropFirst(2))").font(.system(size: 16, weight: .bold)); Text([l.airline.text, Day.short(l.day.str)].compactMap { $0 }.joined(separator: ", ")).soft(); Spacer()
-        if !no.isEmpty, l.day.str >= today, let u = URL(string: "https://www.google.com/search?q=\(no)+flight+status") { Link("Status", destination: u).font(.system(size: 14, weight: .medium)) }
+        if !no.isEmpty, l.day.str >= today, let u = URL(string: "https://www.google.com/search?q=\(no)+flight+status") { Link("Status", destination: u).buttonStyle(.quiet).foregroundStyle(p.hot).font(.system(size: 14, weight: .medium)) }
       }
       HStack(alignment: .top, spacing: 12) {
         end(l.from_code.text, l["from"].str, clock(l.leaves), l.from_terminal.text, .leading)
@@ -65,7 +65,7 @@ struct Viewer: View {
   @Environment(\.dismiss) private var close; let all: [J]; @State var at: Int
   var body: some View {
     VStack(spacing: 0) {
-      HStack { Button("Close") { close() }.keyboardShortcut(.cancelAction); Spacer(); Text("\(Day.short(all[at].day.str)), \(at + 1) of \(all.count)").font(.system(size: 14, weight: .medium)); Spacer(); Button("Before", systemImage: "chevron.left") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: []); Button("Next", systemImage: "chevron.right") { step(1) }.keyboardShortcut(.rightArrow, modifiers: []) }.labelStyle(.iconOnly).padding(16)
+      HStack { Button("Close") { close() }.keyboardShortcut(.cancelAction); Spacer(); Text("\(Day.short(all[at].day.str)), \(at + 1) of \(all.count)").font(.system(size: 14, weight: .medium)); Spacer(); Button("Before", systemImage: "chevron.left") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: []); Button("Next", systemImage: "chevron.right") { step(1) }.keyboardShortcut(.rightArrow, modifiers: []) }.labelStyle(.iconOnly).buttonStyle(.quiet).padding(16)
       Thumb(h: all[at].h.str, fill: false).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 30).onEnded { if abs($0.translation.width) > abs($0.translation.height) { step($0.translation.width < 0 ? 1 : -1) } })
     }.foregroundStyle(.white).background(.black).frame(minWidth: 380, idealWidth: 820, minHeight: 420, idealHeight: 640)
   }
