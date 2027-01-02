@@ -139,7 +139,7 @@ struct Toasts: View {
     if let t = app.toast {
       HStack(spacing: 14) { Text(t.text).font(.system(size: 16, weight: .medium)).fixedSize(horizontal: false, vertical: true); if let id = t.undo { Button("Undo") { app.toast = nil; app.undo(id) }.buttonStyle(.quiet).fontWeight(.bold).underline() }; if let s = t.sending { Button("Undo") { app.toast = nil; app.takeBack(s) }.buttonStyle(.quiet).fontWeight(.bold).underline() } }
         .foregroundStyle(p.dark ? Color(0x1a0f20) : .white).padding(.horizontal, 20).padding(.vertical, 13).background(RoundedRectangle(cornerRadius: 22).fill(p.ink)).shadow(radius: 14, y: 6).padding(.horizontal, 20).padding(.bottom, wide ? 26 : 74)
-        .transition(.move(edge: .bottom).combined(with: .opacity)).task(id: t.id) { try? await Task.sleep(for: .seconds(t.sending != nil ? 9.5 : t.undo == nil ? 4 : 7)); if !Task.isCancelled { withAnimation { app.toast = nil } } }
+        .transition(.move(edge: .bottom).combined(with: .opacity)).task(id: t.id) { try? await Task.sleep(for: .seconds(t.sending != nil ? 9.5 : max(t.undo == nil ? 4 : 7, UserDefaults.standard.double(forKey: "hold")))); if !Task.isCancelled { withAnimation { app.toast = nil } } }
     }
   }
 }

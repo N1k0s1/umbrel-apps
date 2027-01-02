@@ -23,7 +23,7 @@ final class Taps: XCTestCase {
 
   func testEverything() throws {
     continueAfterFailure = false
-    app.launchArguments = ["-scene", "dusk"]; app.launch()
+    app.launchArguments = ["-scene", "dusk", "-hold", "14"]; app.launch()
 
     // Signing in: a wrong password is refused in words, then the right one opens Home.
     type(app.textFields.firstMatch, "127.0.0.1:18099"); shot("01 address"); press("Continue")
@@ -54,7 +54,7 @@ final class Taps: XCTestCase {
   /// The inbox and the calendar, from signing in or already signed in.
   func testMailAndCalendar() throws {
     continueAfterFailure = false
-    app.launchArguments = ["-scene", "dusk"]; app.launch()
+    app.launchArguments = ["-scene", "dusk", "-hold", "14"]; app.launch()
     if app.textFields["100.64.0.1:38591"].waitForExistence(timeout: 6) { type(app.textFields.firstMatch, "127.0.0.1:18099"); press("Continue"); type(app.secureTextFields.firstMatch, "setup-password\n") }
     see("Worth doing")
     // The inbox: read one, write one and take it back, then let it go. The calendar: plan something in it.
@@ -73,7 +73,7 @@ final class Taps: XCTestCase {
   /// A draft under an email, what Ask may do, and an alarm. Named to run last, because the first one signs in.
   func testMusic() throws {
     continueAfterFailure = false
-    app.launchArguments = ["-scene", "dusk"]; app.launch()
+    app.launchArguments = ["-scene", "dusk", "-hold", "14"]; app.launch()
     if app.textFields["100.64.0.1:38591"].waitForExistence(timeout: 6) { type(app.textFields.firstMatch, "127.0.0.1:18099"); press("Continue"); type(app.secureTextFields.firstMatch, "setup-password\n") }
     tab("Ask"); see("It reads what"); type(app.textFields["Question"].exists ? app.textFields["Question"] : app.textViews["Question"], "Play Harvest Moon"); press("Send"); see("Where?", 30); see("Play Harvest Moon on Den"); XCTAssertFalse(app.buttons["Play Harvest Moon on Shed"].exists); sleep(1); shot("70 where to play")
     press("Play Harvest Moon on Den"); see("Pause"); see("Previous song"); sleep(2); shot("71 playing"); press("Pause"); see("Play"); press("Next song"); see("Old Man"); sleep(2); shot("72 next song")
@@ -81,7 +81,7 @@ final class Taps: XCTestCase {
   }
   func testReplyDraftsAndOptions() throws {
     continueAfterFailure = false
-    app.launchArguments = ["-scene", "dusk"]; app.launch()
+    app.launchArguments = ["-scene", "dusk", "-hold", "14"]; app.launch()
     if app.textFields["100.64.0.1:38591"].waitForExistence(timeout: 6) { type(app.textFields.firstMatch, "127.0.0.1:18099"); press("Continue"); type(app.secureTextFields.firstMatch, "setup-password\n") }
     see("Worth doing")
     more("Inbox"); see("Draft ready"); sleep(1); shot("50 inbox drafts"); pick("Promotions", from: "Filter"); see("Regatta results are in"); pick("Drafts ready", from: "Filter"); see("Is the club hall booked"); let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Is the club hall booked'")).firstMatch; row.tap()
