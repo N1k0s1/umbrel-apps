@@ -54,7 +54,7 @@ struct Payment: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; let x: J, names: [String]; @State private var open = false
   var body: some View {
     let v = x.mine.num ?? x.amount.num ?? 0
-    Button { open = true } label: { HStack(spacing: 12) { VStack(alignment: .leading, spacing: 1) { HStack(spacing: 5) { Text(x.who.str).font(.system(size: 16, weight: .medium)).lineLimit(1); if (x.receipts.int ?? 0) > 0 { Image(systemName: "paperclip").font(.system(size: 12)).foregroundStyle(p.soft) } }; Text("\(Day.short(x.day.str)) \u{b7} \(x.category.text ?? "Other")").soft() }; Spacer(); Text(cash(v, x.currency.str)).font(.system(size: 16, weight: .semibold)).foregroundStyle(v > 0 ? p.ok : p.ink) }.opacity(x.left_out.on || x.is_transfer.on ? 0.55 : 1) }.buttonStyle(.quiet)
+    Button { open = true } label: { HStack(spacing: 12) { VStack(alignment: .leading, spacing: 1) { HStack(spacing: 5) { (Text(x.who.str).fontWeight(.medium) + Text(x.what.text.map { ", \($0.lowercased())" } ?? "").foregroundStyle(p.soft)).font(.system(size: 16)).lineLimit(1); if (x.receipts.int ?? 0) > 0 { Image(systemName: "paperclip").font(.system(size: 12)).foregroundStyle(p.soft) } }; Text("\(Day.short(x.day.str)) \u{b7} \(x.category.text ?? "Other")").soft() }; Spacer(); Text(cash(v, x.currency.str)).font(.system(size: 16, weight: .semibold)).foregroundStyle(v > 0 ? p.ok : p.ink) }.opacity(x.left_out.on || x.is_transfer.on ? 0.55 : 1) }.buttonStyle(.quiet)
       .sheet(isPresented: $open) { PaymentForm(x: x, names: names) }
   }
 }

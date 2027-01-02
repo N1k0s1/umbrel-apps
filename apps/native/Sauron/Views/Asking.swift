@@ -91,7 +91,7 @@ struct Chats: View {
 struct SearchView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p; @State private var q = ""; @State private var asked = ""; @State private var kind = ""; @FocusState private var typing: Bool
   var body: some View {
-    Sheet(title: "Search", most: 900) {
+    Sheet(title: "Search", most: 900, side: { if !asked.isEmpty { Button("Copy for AI", systemImage: "link") { app.copyLink("\u{201c}\(asked)\u{201d}", "/search?" + (query(asked, kind))) }.buttonStyle(.smallPill) } }) {
       Box("Messages, emails, people, notes, places", text: $q).focused($typing).autocorrectionDisabled().task(id: q) { try? await Task.sleep(for: .milliseconds(300)); if !Task.isCancelled { asked = q.trimmingCharacters(in: .whitespaces) } }.onAppear { typing = q.isEmpty }
       if !asked.isEmpty {
         Filters(all: [("", "Everything"), ("message", "Messages"), ("email", "Emails"), ("event", "Events"), ("meeting", "Meetings"), ("note", "Notes"), ("page", "Web"), ("post", "Posts"), ("photo", "Photos")], on: $kind)
@@ -106,6 +106,7 @@ struct SearchView: View {
     }
   }
 }
+private func query(_ q: String, _ kind: String) -> String { var c = URLComponents(); c.queryItems = [URLQueryItem(name: "q", value: q)] + (kind.isEmpty ? [] : [URLQueryItem(name: "kind", value: kind)]); return c.percentEncodedQuery ?? "" }
 /// Emails with the same title and the same people are one conversation, and go together where the first of them was.
 func talks(_ hits: [J]) -> [[J]] {
   var out: [[J]] = [], at: [String: Int] = [:]

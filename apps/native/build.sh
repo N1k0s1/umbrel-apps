@@ -2,6 +2,7 @@
 # Builds Sauron for the iPhone or the Mac into a folder. Usage: build.sh iphone|mac <folder>. Needs Xcode.
 # The iPhone one is unsigned, because SideStore signs it on the phone. The Mac one is signed for this Mac only.
 set -euo pipefail
+cmp "$(dirname "$0")/../../life-store/src/ui/when.js" "$(dirname "$0")/Sauron/when.js" || { echo "The app has an older when.js than the web pages. Copy life-store/src/ui/when.js over it."; exit 1; }
 here="$(cd "$(dirname "$0")" && pwd)"; mkdir -p "$2"; out="$(cd "$2" && pwd)"; v="$(cat "$here/../VERSION")"; work="$(mktemp -d)"
 make() { xcodebuild -quiet -project "$here/Sauron.xcodeproj" -target Sauron -configuration Release -sdk "$1" SYMROOT="$work/build" OBJROOT="$work/objects" MARKETING_VERSION="$v" CURRENT_PROJECT_VERSION="$v" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" "${@:2}" build; }
 case "$1" in

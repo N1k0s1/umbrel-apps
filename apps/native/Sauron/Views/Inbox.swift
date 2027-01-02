@@ -94,9 +94,10 @@ struct InboxView: View {
         Text(t.needs.on && t.ask.exists ? "Wants: \(flat(t.ask.str))" : gist(t.start.str)).soft().lineLimit(1)
         if account.isEmpty || t.draft.on || !t.labels.list.isEmpty { HStack(spacing: 5) { if t.draft.on { Text("Draft ready").font(.system(size: 12, weight: .semibold)).foregroundStyle(p.hotInk).padding(.horizontal, 10).padding(.vertical, 3).background(Capsule().fill(p.hot)) }; if account.isEmpty { Account(t.account.str) }; ForEach(t.labels.list.prefix(3), id: \.self) { Tag(text: $0.str) } }.padding(.top, 2) }
       }.frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.quiet)
-        .contextMenu { Button("Archive", systemImage: "archivebox") { one(t, "archive", "Archived.") }; Button(t.starred.on ? "Unstar" : "Star", systemImage: "star") { one(t, t.starred.on ? "unstar" : "star", nil) }; Button(t.unread.on ? "Mark read" : "Mark unread", systemImage: "envelope.badge") { one(t, t.unread.on ? "read" : "unread", nil) }; Button("Bin", systemImage: "trash", role: .destructive) { one(t, "bin", "Moved to the bin.") } }
-    }
+        .contextMenu { Button("Choose", systemImage: "checkmark.circle") { choosing = true; if let r = t.ref.int { picked.insert(r) } }; Button("Archive", systemImage: "archivebox") { one(t, "archive", "Archived.") }; Button("Remind me", systemImage: "bell") { remind(t) }; Button(t.starred.on ? "Unstar" : "Star", systemImage: "star") { one(t, t.starred.on ? "unstar" : "star", nil) }; Button(t.unread.on ? "Mark read" : "Mark unread", systemImage: "envelope.badge") { one(t, t.unread.on ? "read" : "unread", nil) }; Button("Bin", systemImage: "trash", role: .destructive) { one(t, "bin", "Moved to the bin.") } }
+    }.swipes(!choosing) { one(t, "archive", "Archived.") } right: { remind(t) }
   }
+  private func remind(_ t: J) { app.do("reminders/add", ["title": "Reply to \(t.sent.on ? sender(t.to.str) : sender(t["from"].str)): \(t.title.str)", "due": Day.add(Day.today, 1)], "Reminder added for tomorrow.") }
   private func when(_ d: Date?) -> String { d.map { Calendar.current.isDateInToday($0) ? Day.time($0) : Day.dayMonth(Day.write($0)) } ?? "" }
   private func one(_ t: J, _ what: String, _ done: String?) { if can(t.account.str) { app.do("inbox/do", ["ref": t.ref.int, "do": what], done) } else { app.allowing = Named(id: t.account.str) } }
   private func all(_ what: String, _ done: String) {
@@ -134,6 +135,7 @@ struct MailView: View {
         Button("Label", systemImage: "tag") { if can { labelling = true } else { app.allowing = Named(id: t.account.str) } }
         Button(unread ? "Mark read" : "Mark unread", systemImage: "envelope.badge") { act(unread ? "read" : "unread", nil, leave: !unread) { unread.toggle() } }
         Button("Remind me", systemImage: "bell") { app.do("reminders/add", ["title": "Reply to \(sender(theirs["from"].str)): \(t.title.str)", "due": Day.add(Day.today, 1)], "Reminder added for tomorrow.") }
+        if let r = t.ref.int { Button("Copy for AI", systemImage: "link") { app.copyLink("The email \u{201c}\(t.title.str)\u{201d}", "/inbox?open=\(r)") } }
         if let u = all.last?.url.text.flatMap(URL.init) { Divider(); Link(destination: u) { Label("Open in Gmail", systemImage: "arrow.up.right.square") } }
       }
     } }

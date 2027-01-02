@@ -53,7 +53,9 @@ struct JournalView: View {
     busy = true; facts = .none; past = []; names = []
     let j = (try? await app.client.get("journal", ["day": d])) ?? .none; guard d == on else { return }; tags = j.people.list
     keep.send = { k, rev, pen in try await app.client.post("journal", ["day": d, "body": k.body, "rev": rev, "pen": pen, "people": tags.filter { k.body.contains("@" + $0["as"].str) }.compactMap { t in t.id.int.map { ["id": $0, "as": t["as"].str] } }]) }
-    keep.begin("journal:\(d)", body: j.body.str, rev: j.rev.str); busy = false
+    // Prompts nobody answered are not worth reading again once the day is over.
+    var words = j.body.str; if d != Day.today, words.range(of: #"(?m)^- .{2,80}:[ \t]*$"#, options: .regularExpression) != nil, let asks = (try? await app.client.get("daily"))?.outline.list.map(\.str) { guard d == on else { return }; words = words.components(separatedBy: "\n").filter { l in !asks.contains { l.trimmingCharacters(in: .whitespaces) == "- \($0):" } }.joined(separator: "\n") }
+    keep.begin("journal:\(d)", body: words, rev: j.rev.str); busy = false
     async let f = app.client.get("journal/facts", ["day": d]); async let b = app.client.get("journal/past", ["day": d]); facts = (try? await f) ?? .none; past = (try? await b)?.list ?? []
     if app.outline { await outline() }
   }

@@ -91,7 +91,7 @@ struct PersonView: View {
       .sheet(isPresented: $reminding) { ReminderForm(person: (id, x.name.str)) }.sheet(isPresented: $noting) { NoteForm(person: id) }.sheet(isPresented: $editing) { EditPerson(x: x) }.sheet(isPresented: $picturing) { PictureForm(id: id, name: x.name.str) }
   }
   /// One line an assistant can follow, when it has Sauron’s tools.
-  private func forAI(_ name: String) { guard var at = app.client.base?.absoluteString else { return }; while at.hasSuffix("/") { at.removeLast() }; copy("\(name) in Sauron: \(at)/people/\(id) (open it with the life_open tool)"); app.say("Copied. Paste it into Claude.") }
+  private func forAI(_ name: String) { app.copyLink(name, "/people/\(id)") }
   /// The words themselves, for one that does not.
   private func asText() { Task { do { let j = try await app.client.get("write", ["person": String(id), "days": "90"]), t = j["text"].text ?? j.str; copy(t); copied = t; app.say("Copied the last 90 days.") } catch { app.fail(error) } } }
   private func contact(_ x: J) -> [(String, URL, String)] {
@@ -124,6 +124,10 @@ struct Deed: View { @Environment(\.paint) private var p; let name: String, icon:
 func birthday(_ b: String?) -> String? {
   guard let b, b.count >= 6 else { return nil }; let md = b.suffix(5), year = Int(b.prefix(4)); guard let d = Day.read("2024-\(md)") else { return b }; let t = d.formatted(.dateTime.day().month(.wide)); guard let year, let born = Day.read("\(year)-\(md)") else { return t }
   return "\(t) \(year) (\(Calendar.current.dateComponents([.year], from: born, to: .now).year ?? 0))"
+}
+extension Sauron {
+  /// One line an assistant can follow, when it has Sauron's tools. The web pages copy the same one.
+  func copyLink(_ name: String, _ path: String) { guard var at = client.base?.absoluteString else { return }; while at.hasSuffix("/") { at.removeLast() }; copy("\(name) in Sauron: \(at)\(path) (open it with the life_open tool)"); say("Copied. Paste it into Claude.") }
 }
 @MainActor func copy(_ s: String) {
   #if os(macOS)

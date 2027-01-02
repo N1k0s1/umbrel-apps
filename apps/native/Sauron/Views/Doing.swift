@@ -2,11 +2,11 @@ import SwiftUI
 
 struct RemindersView: View {
   @Environment(Sauron.self) private var app; @Environment(\.paint) private var p
-  @State private var show = "open"; @State private var adding = false; @State private var editing: J?; @State private var quick = ""
+  @State private var show = "open"; @State private var adding = false; @State private var editing: J?; @State private var quick = ""; @FocusState private var typing: Bool
   var body: some View {
     Sheet(title: "Reminders", most: 900, side: { Button("New reminder", systemImage: "plus") { adding = true }.buttonStyle(.main) }) {
       HStack { Seg(all: [("open", "To do"), ("done", "Done")], on: $show).fixedSize(); Spacer(minLength: 0); Button { app.go(.replies) } label: { HStack(spacing: 7) { Text("Needs reply"); if let n = app.counts.replies.int, n > 0 { Count(n: n) } } }.buttonStyle(.smallPill) }
-      if show == "open" { HStack { Box("Add one, and press return", text: $quick).onSubmit(add); if !quick.isEmpty { Button("Add", action: add).buttonStyle(.main) } } }
+      if show == "open" { VStack(alignment: .leading, spacing: 8) { HStack { Box("Call the bank tomorrow 9am", text: $quick).focused($typing).onSubmit(add); if !quick.isEmpty { Button("Add", action: add).buttonStyle(.main) } }; if !quick.trimmingCharacters(in: .whitespaces).isEmpty { Text(When.hear(quick).says).font(.system(size: 14)).backed() } } }
       Load(path: "reminders", query: ["show": show]) { d in
         let today = d.today.str, all = d.reminders.list
         if all.isEmpty { Empty(show == "open" ? "Nothing to do." : "Nothing ticked off yet.").panel() }
@@ -15,7 +15,7 @@ struct RemindersView: View {
       }
     }.sheet(isPresented: $adding) { ReminderForm() }.sheet(item: Binding { editing.map(Held.init) } set: { editing = $0?.j }) { ReminderForm(r: $0.j) }
   }
-  private func add() { let t = quick.trimmingCharacters(in: .whitespaces); guard !t.isEmpty else { return }; quick = ""; app.do("reminders/add", ["title": t], "Reminder added.") }
+  private func add() { let h = When.hear(quick); guard !h.title.isEmpty else { return }; quick = ""; typing = false; app.do("reminders/add", ["title": h.title, "due": h.due], "Reminder added.") }
   private func groups(_ all: [J], _ today: String) -> [(String, [J])] {
     if show == "done" { return all.isEmpty ? [] : [("Done", all)] }; let week = Day.add(today, 7)
     return [("Late", all.filter { $0.day.exists && $0.day.str < today }), ("Today", all.filter { $0.day.str == today }), ("Next 7 days", all.filter { $0.day.str > today && $0.day.str <= week }), ("Later", all.filter { $0.day.str > week }), ("No date", all.filter { !$0.day.exists })].filter { !$0.1.isEmpty }
