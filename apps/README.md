@@ -63,5 +63,7 @@ Cmd 1 to 9 go to the main pages, Cmd K goes anywhere, Cmd R refreshes. The sailb
 | `mac`, `ios/LifeStore`, `shared` | The first versions, which showed the web pages. No longer built |
 
 - `SAURON_URL`, `SAURON_PASSWORD` and `SAURON_OPEN` open the app on another server and page. On a Mac, `SAURON_SHOT=file.png` draws one page into a file and stops.
+- One of each part, in `Core`: `Seg` changes the view of a page, `Filters` and `FilterMenu` show only some of it, `More` holds what is not the main thing, `Box` is for typing in, and `Sheet` puts the title on the left with the main button beside it. Words straight on the sky need `.backed()`, or they cannot be read at dusk.
+- Words are 12, 14, 16, 20, 28 or 40, and never smaller than 12. `Icon`, `hue` and `gist` say which picture, colour and preview something gets, so it is the same everywhere.
 - Answers are read by name through `J`, so a field that is missing is empty and never an error. Changes go through `Sauron.act`, which gives Undo and refreshes the page.
 - GitHub builds both on every push that touches them. On `main`, a new version is released as `apps-<version>`, and `ios/source.json` is written and committed.
