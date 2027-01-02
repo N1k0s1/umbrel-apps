@@ -1,6 +1,7 @@
 import SwiftUI
 import AppIntents
 #if os(iOS)
+import BackgroundTasks
 import LocalAuthentication
 import UIKit
 #endif
@@ -24,11 +25,21 @@ import UIKit
       }
     MenuBarExtra { MenuBar().environment(app) } label: { let n = (app.counts.replies.int ?? 0) + (app.counts.reminders.int ?? 0); Image(systemName: "sailboat"); if n > 0 { Text("\(n)") } }
     #else
-    WindowGroup { Root().environment(app) }
+    WindowGroup { Root().environment(app) }.backgroundTask(.appRefresh(Wake.id)) { await Wake.run() }
     #endif
   }
 }
 extension Sauron { static let shared = Sauron() }
+/// Now and then iOS lets the app run for a moment while it is closed. That keeps the alarms right, but when is up to iOS, so nothing relies on it.
+enum Wake {
+  static let id = "store.life.phone.alarms"
+  static func ask() {
+    #if os(iOS)
+    let r = BGAppRefreshTaskRequest(identifier: id); r.earliestBeginDate = .now.addingTimeInterval(3 * 3600); try? BGTaskScheduler.shared.submit(r)
+    #endif
+  }
+  @MainActor static func run() async { ask(); await Alarms.sync(Sauron.shared.client) }
+}
 
 #if os(macOS)
 /// Clicking the Dock icon brings the window back after it was closed.
@@ -97,12 +108,12 @@ struct Root: View {
     .task {
       // For trying the app out against a server of made-up people.
       let e = ProcessInfo.processInfo.environment; if let w = e["SAURON_PASSWORD"] { try? await app.client.login(w) }; if let a = e["SAURON_OPEN"] { app.open(address: a) }
-      await app.refresh()
+      await app.refresh(); await Alarms.sync(app.client)
     }
     .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now = $0 }
     .onChange(of: phase) { _, p in
-      if p == .active { now = .now; if locked { unlock() }; if let left, Date.now.timeIntervalSince(left) > 60 { app.turn += 1; Task { await app.refresh() } }; left = nil }
-      else if p == .background { left = .now; if lock { locked = true } }
+      if p == .active { now = .now; if locked { unlock() }; if let left, Date.now.timeIntervalSince(left) > 60 { app.turn += 1; Task { await app.refresh() } }; left = nil; Task { await Alarms.sync(app.client) } }
+      else if p == .background { left = .now; Wake.ask(); if lock { locked = true } }
     }
     .onAppear { if locked { unlock() } }
   }
@@ -209,7 +220,7 @@ struct PageView: View {
   let page: Page
   var body: some View {
     switch page {
-    case .home: HomeView(); case .briefing: BriefingView(); case .ask: AskView(); case .inbox: InboxView(); case .calendar: CalendarView(); case .people: PeopleView(); case .touch: TouchView(); case .events: CalendarView(); case .reminders: RemindersView(); case .replies: RepliesView()
+    case .home: HomeView(); case .briefing: BriefingView(); case .ask: AskView(); case .inbox: InboxView(); case .calendar: CalendarView(); case .alarms: AlarmsView(); case .people: PeopleView(); case .touch: TouchView(); case .events: CalendarView(); case .reminders: RemindersView(); case .replies: RepliesView()
     case .goals: GoalsView(); case .training: TrainingView(); case .journal: JournalView(day: nil); case .notes: NotesView(); case .money: MoneyView(); case .trips: TripsView(); case .map: MapView(); case .year: YearView(); case .saved: SavedView(); case .report: ReportView(); case .links: LinksView(); case .search: SearchView(); case .settings: SettingsView()
     }
   }
@@ -244,6 +255,7 @@ struct OpenCheckIn: AppIntent { static let title: LocalizedStringResource = "Wri
 struct Shortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(intent: OpenBriefing(), phrases: ["Open my \(.applicationName) briefing", "\(.applicationName) briefing"], shortTitle: "Briefing", systemImageName: "sun.horizon")
+    AppShortcut(intent: UpdateAlarms(), phrases: ["Update my \(.applicationName) alarms"], shortTitle: "Update my alarms", systemImageName: "alarm")
     AppShortcut(intent: OpenCheckIn(), phrases: ["Write in \(.applicationName)", "\(.applicationName) check in"], shortTitle: "Write about today", systemImageName: "book.closed")
     AppShortcut(intent: AddReminder(), phrases: ["Add a reminder in \(.applicationName)", "Remind me with \(.applicationName)"], shortTitle: "Add a reminder", systemImageName: "bell")
     AppShortcut(intent: AddToJournal(), phrases: ["Add to my \(.applicationName) journal"], shortTitle: "Add to the journal", systemImageName: "square.and.pencil")

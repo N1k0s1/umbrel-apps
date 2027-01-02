@@ -66,6 +66,6 @@ final class Taps: XCTestCase {
     see("Draft by Pat"); see("To fill in: [how many people]"); sleep(1); for _ in 0..<4 where !app.buttons["Check and send"].isHittable { app.swipeUp(velocity: .slow) }; shot("51 draft"); press("Check and send"); see("Reply"); see("Yep, it is booked"); sleep(1); shot("52 draft to send"); press("Cancel")
     more("Inbox"); if app.buttons["Drafts"].waitForExistence(timeout: 10) { app.buttons["Drafts"].tap() }; see("Write drafts for me"); sleep(1); shot("53 draft settings"); press("Cancel")
     tab("Ask"); see("The web"); press("The web"); see("sees nothing of yours"); shot("54 ask the web"); press("My life"); press("Options"); see("What it should know"); sleep(1); shot("55 ask options"); app.swipeUp(); sleep(1); shot("56 what it may do"); press("Cancel")
-    tab("More"); tab("More"); for _ in 0..<8 where !app.buttons["Add an alarm"].exists || !app.buttons["Add an alarm"].isHittable { app.swipeUp() }; press("Add an alarm"); see("through silent and Focus"); sleep(1); shot("57 alarm"); press("Cancel")
+    more("Alarms"); see("Leave for the ferry"); see("5:42"); see("Lamp at"); sleep(1); shot("57 alarms"); press("Change the morning"); see("First one 10 minutes later"); see("2 minutes apart"); sleep(1); shot("58 every morning"); press("2 minutes apart, Increment"); press("Save"); see("Changed."); see("5:45"); sleep(1); shot("59 three minutes apart"); press("Add an alarm"); see("through silent and Focus"); sleep(1); shot("60 add an alarm"); press("Cancel")
   }
 }

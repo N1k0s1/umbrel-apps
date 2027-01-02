@@ -1,14 +1,14 @@
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-  case home, briefing, ask, inbox, calendar, people, touch, events, reminders, replies, goals, training, journal, notes, money, trips, map, year, saved, report, links, search, settings
+  case home, briefing, ask, inbox, calendar, alarms, people, touch, events, reminders, replies, goals, training, journal, notes, money, trips, map, year, saved, report, links, search, settings
   var id: Self { self }
   /// Events are the list view of the calendar. The name stays, so older links still open it.
   static let shown = allCases.filter { $0 != .events }
   var name: String { switch self { case .touch: "Keep in touch"; case .replies: "Needs reply"; case .saved: "Saved posts"; case .report: "Monthly report"; case .year: "Your year"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
   var icon: String {
     switch self {
-    case .home: "house"; case .briefing: "sun.horizon"; case .ask: "bubble.left.and.text.bubble.right"; case .people: "person.2"; case .touch: "arrow.trianglehead.2.clockwise"; case .inbox: "tray"; case .calendar: "calendar"; case .events: "calendar.day.timeline.left"; case .reminders: "checkmark.circle"; case .replies: "arrowshape.turn.up.left"
+    case .home: "house"; case .briefing: "sun.horizon"; case .ask: "bubble.left.and.text.bubble.right"; case .people: "person.2"; case .touch: "arrow.trianglehead.2.clockwise"; case .inbox: "tray"; case .calendar: "calendar"; case .alarms: "alarm"; case .events: "calendar.day.timeline.left"; case .reminders: "checkmark.circle"; case .replies: "arrowshape.turn.up.left"
     case .goals: "chart.line.uptrend.xyaxis"; case .training: "figure.run"; case .journal: "book.closed"; case .notes: "note.text"; case .money: "creditcard"; case .trips: "airplane"; case .map: "map"; case .year: "sparkles.rectangle.stack"; case .saved: "bookmark"; case .report: "doc.text"; case .links: "link"; case .search: "magnifyingglass"; case .settings: "gearshape"
     }
   }
@@ -45,10 +45,10 @@ struct Toast: Identifiable, Equatable { let id = UUID(); let text: String; var u
 
   /// Makes a change, says so with a way back, and refreshes what is showing.
   func act(_ path: String, _ body: [String: Any?], _ done: String? = nil) async -> J? {
-    do { let r = try await client.post(path, body); turn += 1; if let done { say(done, undo: r.id.int) }; await refresh(); return r } catch { fail(error); return nil }
+    do { let r = try await client.post(path, body); turn += 1; if let done { say(done, undo: r.id.int) }; await refresh(); if path.hasPrefix("ask/save") { await Alarms.sync(client) }; return r } catch { fail(error); return nil }
   }
   func `do`(_ path: String, _ body: [String: Any?], _ done: String? = nil) { Task { _ = await act(path, body, done) } }
-  func undo(_ id: Int) { Task { do { try await client.post("undo", ["id": id]); turn += 1; say("Undone."); await refresh() } catch { fail(error) } } }
+  func undo(_ id: Int) { Task { do { try await client.post("undo", ["id": id]); turn += 1; say("Undone."); await refresh(); await Alarms.sync(client) } catch { fail(error) } } }
   func refresh() async {
     async let c = try? client.get("counts"); async let f = try? client.get("faces/who")
     if let c = await c { counts = c }; if let f = await f { faces = f }

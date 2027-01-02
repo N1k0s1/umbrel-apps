@@ -39,7 +39,6 @@ struct AskView: View {
     switch o.what.str {
     case "email": app.write(Draft(account: o.account.text, to: o.to.str, cc: o.cc.str, subject: o.subject.str, body: o["body"].str))
     case "event": app.plan(at: o.at.date ?? Plan.soon, start: o)
-    case "alarm": if Alarms.can { app.ringing = Ringing(at: o.at.date ?? .now, title: o.title.str) } else { app.say("Alarms are set from the iPhone app, on iOS 26 or later.") }
     default: break
     }
   }
@@ -69,7 +68,7 @@ struct AskView: View {
   private func save(_ t: Said, _ n: Int, undo: Bool) { Task { if await app.act("ask/save", ["turn": t.turn, "n": n, "undo": undo], undo ? "Undone." : "Saved.") != nil, let i = turns.firstIndex(where: { $0.id == t.id }) { await offers(i) } } }
 }
 extension Client { func quietly(_ path: String, _ body: [String: Any?]) { Task { _ = try? await post(path, body) } } }
-struct Offer: View { @Environment(\.paint) private var p; let o: J; var open: (J) -> Void = { _ in }; let act: (Bool) -> Void; var body: some View { let saved = o.saved.exists; HStack { VStack(alignment: .leading, spacing: 1) { Text(o.title.text ?? o.what.str).fontWeight(.semibold); if let d = o.detail.text ?? o.about.text { Text(d).soft().lineLimit(8) }; if let e = o.problem.text { Text(e).font(.system(size: 13)).foregroundStyle(p.bad) } }; Spacer(); if o.open.exists { Button(o.open.what.str == "email" ? "Check and send" : o.open.what.str == "alarm" ? "Set" : "Check and add") { open(o.open) }.buttonStyle(Pill(main: true, small: true)) } else if !o.problem.exists { Button(saved ? "Undo" : o.verb.text ?? "Save") { act(saved) }.buttonStyle(Pill(main: !saved, small: true)) } }.padding(12).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)) } }
+struct Offer: View { @Environment(\.paint) private var p; let o: J; var open: (J) -> Void = { _ in }; let act: (Bool) -> Void; var body: some View { let saved = o.saved.exists; HStack { VStack(alignment: .leading, spacing: 1) { Text(o.title.text ?? o.what.str).fontWeight(.semibold); if let d = o.detail.text ?? o.about.text { Text(d).soft().lineLimit(8) }; if let e = o.problem.text { Text(e).font(.system(size: 13)).foregroundStyle(p.bad) } }; Spacer(); if o.open.exists { Button(o.open.what.str == "email" ? "Check and send" : "Check and add") { open(o.open) }.buttonStyle(Pill(main: true, small: true)) } else if !o.problem.exists { Button(saved ? "Undo" : o.verb.text ?? "Save") { act(saved) }.buttonStyle(Pill(main: !saved, small: true)) } }.padding(12).background(RoundedRectangle(cornerRadius: 14).fill(p.lift)) } }
 /// Headings, lists and bold, as the assistant writes them.
 struct Written: View {
   let text: String
@@ -189,7 +188,6 @@ struct SettingsView: View {
     Card("faceid", "Lock") { Toggle("Ask for Face ID when it opens", isOn: $lock) }
     #endif
     Pushes()
-    AlarmCard()
     Load(path: "status") { s in
       let wrong = s.sources.list.filter { ["failing", "stale"].contains($0.status.str) || $0.notice.exists }
       Card("antenna.radiowaves.left.and.right", "Sources") {

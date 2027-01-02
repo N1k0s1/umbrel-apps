@@ -8,7 +8,9 @@
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-  <key>NSAlarmKitUsageDescription</key><string>Sets alarms you ask for, which ring even on silent.</string>
+  <key>NSAlarmKitUsageDescription</key><string>Wakes you in the morning and sets alarms you ask for, which ring even on silent.</string>
+  <key>UIBackgroundModes</key><array><string>fetch</string></array>
+  <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>store.life.phone.alarms</string></array>
   <key>NSCameraUsageDescription</key><string>Takes a picture of someone to add to Sauron.</string>
   <key>NSFaceIDUsageDescription</key><string>Keeps Sauron locked until it is you.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Connects to Sauron at home.</string>
