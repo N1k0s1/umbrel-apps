@@ -124,7 +124,7 @@ test('the installer writes the settings and the service, and running it again ke
   assert.equal(first.status, 0, first.stderr);
   const file = path.join(home, '.config/life-store-ask/settings.json'), s = JSON.parse(fs.readFileSync(file));
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.equal(s.life.url, 'http://store.example:1234/mcp'); assert.equal(s.life.token, 'life_read_1'); assert.equal(s.persona, persona); assert.ok(s.token.length >= 32); assert.ok(s.allow.includes('mcp__life__life_search'));
+  assert.equal(s.life.url, 'http://store.example:1234/mcp'); assert.equal(s.life.token, 'life_read_1'); assert.equal(s.persona, persona); assert.ok(s.token.length >= 32); assert.ok(s.allow.includes('mcp__life__life_search')); assert.ok(s.allow.includes('mcp__life__life_weather'));
   assert.ok(!(first.stdout + first.stderr).includes(s.token) && !(first.stdout + first.stderr).includes('life_read_1'));
   const unit = fs.readFileSync(path.join(home, '.config/systemd/user/life-store-ask.service'), 'utf8');
   assert.match(unit, /Restart=always/); assert.ok(!unit.includes(s.token)); assert.match(fs.readFileSync(log, 'utf8'), /restart life-store-ask/);
@@ -243,6 +243,26 @@ test('a chat about the web gets a search and nothing of the owner\u2019s, for as
     assert.equal(c.args[c.args.indexOf('--tools') + 1], 'WebSearch'); assert.equal(c.args[c.args.indexOf('--allowedTools') + 1], 'WebSearch'); assert.deepEqual(c.mcp, { mcpServers: {} }); assert.match(c.args[c.args.indexOf('--settings') + 1], /WebFetch/); assert.ok(!c.args[c.args.indexOf('--settings') + 1].includes('WebSearch'));
     assert.ok(!/Heron|Pat|life_|"do":/.test(c.input + c.system), c.input);
   }
-  const own = await send({ text: 'What is mine?' }); assert.equal(own[0].web, false); const c = calls().at(-1); assert.match(c.input, /Heron/); assert.match(c.input, /very short/); assert.equal(c.args[c.args.indexOf('--tools') + 1], ''); assert.ok(c.args[c.args.indexOf('--settings') + 1].includes('WebSearch'));
-  await send({ chat: own[0].chat, text: 'Search the web', web: true }); assert.equal(calls().at(-1).args[calls().at(-1).args.indexOf('--tools') + 1], '', 'a chat about their life never turns into one about the web');
+  const own = await send({ text: 'What is mine?' }); assert.equal(own[0].web, false); const c = calls().at(-1); assert.match(c.input, /Heron/); assert.match(c.input, /very short/); 
+  await send({ chat: own[0].chat, text: 'Search the web', web: true }); assert.ok(calls().at(-1).mcp.mcpServers.life, 'a chat about their life stays one');
+});
+
+test('a chat about their life can search the web too, until that is switched off, and can never open a page', async () => {
+  const at = (c, k) => c.args[c.args.indexOf(k) + 1], deny = (c) => JSON.parse(at(c, '--settings')).permissions.deny;
+  const first = await send({ text: 'What is on near me?' }), on = calls().at(-1);
+  assert.equal(at(on, '--tools'), 'WebSearch'); assert.equal(at(on, '--allowedTools'), 'mcp__life__life_search,mcp__life__life_day,WebSearch'); assert.ok(on.mcp.mcpServers.life);
+  assert.ok(!deny(on).includes('WebSearch')); for (const k of ['WebFetch', 'Read', 'Bash', 'Agent']) assert.ok(deny(on).includes(k), k);
+  assert.match(on.system, /search the web/i); assert.match(on.system, /never the name of a private person/i); assert.match(on.system, /You are called Pat/);
+  assert.ok((await get('ask/options')).kinds.includes('web')); await post('ask/options', { off: ['web'] }); await send({ chat: first[0].chat, text: 'And now?' });
+  const off = calls().at(-1); assert.equal(at(off, '--tools'), ''); assert.equal(at(off, '--allowedTools'), 'mcp__life__life_search,mcp__life__life_day'); assert.ok(deny(off).includes('WebSearch')); assert.match(off.system, /cannot search the web/i);
+  const web = await send({ text: 'Who won?', web: true }); assert.equal(web[0].web, true); assert.deepEqual(calls().at(-1).mcp, { mcpServers: {} }, 'a web chat still works, and still sees nothing'); await post('ask/options', { off: [] });
+});
+
+test('a phrase is answered without the assistant, which hears of it with the next question, and can be asked instead', async () => {
+  const n = calls().length, first = await send({ text: 'When is the boat out?', model: 'fast' }), chat = first[0].chat; assert.equal(calls().at(-1).args[calls().at(-1).args.indexOf('--model') + 1], 'haiku');
+  const quick = await send({ chat, text: 'phrases' }); assert.equal(quick[0].instant, true); assert.match(said(quick), /without Claude/); assert.equal(calls().length, n + 1, 'nobody was asked');
+  await send({ chat, text: 'And what was that list?' }); const c = calls().at(-1); assert.ok(c.args.includes('--resume')); assert.match(c.input, /They asked: phrases[\s\S]*without Claude/); assert.ok(!c.input.includes('When is the boat out'), 'it has that already');
+  await send({ chat, text: 'And now?' }); assert.ok(!calls().at(-1).input.includes('without Claude'), 'it is told once');
+  await send({ chat, text: 'phrases' }); const again = await send({ chat, again: true }); assert.equal(again[0].instant, undefined); assert.match(calls().at(-1).input, /phrases$/); assert.equal((await get(`ask/chat?id=${chat}`)).turns.at(-1).model, 'quick');
+  const web = await send({ text: 'phrases', web: true }); assert.equal(web[0].instant, undefined, 'a chat about the web has none');
 });

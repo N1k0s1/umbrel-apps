@@ -26,7 +26,7 @@ export function morningOf(config) { const m = {}; for (const x of list(config?.m
 const LIMITS = { after: [0, 60, 'Minutes after the lamp go'], every: [1, 15, 'Minutes between alarms go'], count: [0, 10, 'The number of alarms goes'] };
 const clockWords = (t) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')}${h < 12 ? 'am' : 'pm'}`; };
 /** A time on the wall somewhere, as the moment it is. Twice, so it is right on a day the clocks change. */
-function moment(local, tz) { const wall = (t) => Date.parse(`${new Intl.DateTimeFormat('sv-SE', { timeZone: tz, dateStyle: 'short', timeStyle: 'medium' }).format(t).replace(' ', 'T')}Z`), want = Date.parse(`${local.replace(' ', 'T')}Z`); let t = want; for (let i = 0; i < 2; i++) t = want - (wall(t) - t); return new Date(t); }
+export function moment(local, tz) { const wall = (t) => Date.parse(`${new Intl.DateTimeFormat('sv-SE', { timeZone: tz, dateStyle: 'short', timeStyle: 'medium' }).format(t).replace(' ', 'T')}Z`), want = Date.parse(`${local.replace(' ', 'T')}Z`); let t = want; for (let i = 0; i < 2; i++) t = want - (wall(t) - t); return new Date(t); }
 
 const shift = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const dayWords = (day) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`)).replace(',', '');
@@ -147,5 +147,6 @@ ${name ? `For one day only, use the time kind with ${name}: it moves the lamp an
 Each holds one change at a time, so a new one replaces it: say so when they ask for several days. It cannot change the usual time. Between midnight and 4am, "tomorrow" or "in the morning" nearly always means the morning that is coming, so give the date in your answer.
 ${lines.join('\n')}`;
   }
-  return { plan, undo, about, thing, unturn, morning, wake, unwake, up, music };
+  const named = async () => (await link())?.things || [];
+  return { things: named, plan, undo, about, thing, unturn, morning, wake, unwake, up, music };
 }

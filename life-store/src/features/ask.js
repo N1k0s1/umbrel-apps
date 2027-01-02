@@ -1,13 +1,14 @@
 import { decrypt } from '../crypto.js';
 import { makeOnce } from '../once.js';
 import { how, KINDS_SAID, makeSaves, withoutOffers } from './ask-save.js';
+import { makeInstant } from './instant.js';
 
 /**
  * Ask: a chat with the owner's own assistant, which is Claude Code on another machine, reached through the bridge in agent/ask.mjs.
  * Answers are written here as they arrive, whether or not a page is still open to see them.
  * There is no view of these chats for the assistant. It would read its own old answers as facts.
  */
-const MODELS = { quick: 'sonnet', deeper: 'opus' };
+const MODELS = { fast: 'haiku', quick: 'sonnet', deeper: 'opus' };
 const HISTORY = 40_000, LONGEST = 15_000;
 const WHY = {
   limit: 'Claude has reached its limit for now.', signin: 'Claude Code is signed out on its machine. Sign in there, then ask again.', store: 'Your assistant could not get into Sauron. Its read token may have been removed.',
@@ -29,13 +30,17 @@ CREATE INDEX ON mine.ask_turns (replaces);
 const SAVED = "ALTER TABLE mine.ask_turns ADD COLUMN saved jsonb NOT NULL DEFAULT '{}'";
 const SHOWN = 't.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM mine.ask_turns n WHERE n.replaces = t.id AND n.deleted_at IS NULL)';
 
-/** A chat about the web is a chat with somebody who knows nothing about the owner: no store, no notes, no options, no saving. So nothing private can end up in a search. */
+/**
+ * A chat about the web is a chat with somebody who knows nothing about the owner: no store, no notes, no options, no saving. So nothing private can end up in a search.
+ * A chat about their life can search as well, unless they switched that off in the options. It is told what to keep out of a search, and the page shows each one.
+ */
 export const WEB = 'ALTER TABLE mine.ask_chats ADD COLUMN web boolean NOT NULL DEFAULT false';
 const LENGTHS = { short: 'Keep answers very short: one to three sentences, unless they ask for more.', normal: '', long: 'They like full answers. Give the reasons and the detail, in short paragraphs.' };
-const ALL_KINDS = [...KINDS_SAID, 'time', 'wake', 'home', 'play'];
+const ALL_KINDS = [...KINDS_SAID, 'time', 'wake', 'home', 'play', 'web'];
 
-function make({ db, api, edits, exposed, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
+function make({ db, api, edits, exposed, home, reminders, moments, config, enc, dec = (v) => decrypt(config.encryptionKey, v), need, ask: from, done, bad }) {
   const once = makeOnce({ db, config }), saves = makeSaves({ db, edits, api, need, once, drafts: () => exposed.drafts, off: async () => (await options()).off });
+  const instant = makeInstant({ db, home, reminders, once, exposed, off: async () => (await options()).off });
   const live = new Map(), opening = new Set(); // chats being answered now, by id
   let last = null; // what the bridge said when it was last tried
 
@@ -71,7 +76,7 @@ function make({ db, api, edits, exposed, moments, config, enc, dec = (v) => decr
   async function options() { const [r] = await db.q("SELECT value FROM core.settings WHERE key = 'ask_options'"); return { about: '', length: 'normal', model: 'quick', starters: [], off: [], ...r?.value }; }
   async function setOptions(b) {
     const o = await options(), clean = (v, max) => String(v ?? '').replaceAll('\u0000', '').toWellFormed().trim().slice(0, max);
-    if (b.about !== undefined) o.about = clean(b.about, 4000); if (b.length !== undefined) { if (!Object.hasOwn(LENGTHS, b.length)) throw bad('Choose short, normal or long.'); o.length = b.length; } if (b.model !== undefined) { if (!Object.hasOwn(MODELS, b.model)) throw bad('Choose Quick or Deeper.'); o.model = b.model; }
+    if (b.about !== undefined) o.about = clean(b.about, 4000); if (b.length !== undefined) { if (!Object.hasOwn(LENGTHS, b.length)) throw bad('Choose short, normal or long.'); o.length = b.length; } if (b.model !== undefined) { if (!Object.hasOwn(MODELS, b.model)) throw bad('Choose Fast, Quick or Deeper.'); o.model = b.model; }
     if (b.starters !== undefined) o.starters = (Array.isArray(b.starters) ? b.starters : []).map((x) => clean(x, 300)).filter(Boolean).slice(0, 12); if (b.off !== undefined) o.off = (Array.isArray(b.off) ? b.off : []).filter((k) => ALL_KINDS.includes(k));
     await db.q("INSERT INTO core.settings VALUES ('ask_options', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(o)]); return { ...o, kinds: ALL_KINDS };
   }
@@ -178,24 +183,32 @@ function make({ db, api, edits, exposed, moments, config, enc, dec = (v) => decr
     try { return JSON.parse(Buffer.concat(parts).toString('utf8')) || {}; } catch { throw bad('Not valid JSON.'); }
   }
 
+  /** An answer to a phrase, kept in the chat like any other. What it does is done first, so it never says something happened that did not. */
+  async function told(res, c, text, { text: said, offer, now }) {
+    const title = c?.title || text.split('\n')[0].trim().slice(0, 80), block = offer ? `\n\n\`\`\`save\n${JSON.stringify([offer])}\n\`\`\`` : ''; let id = c?.id; if (!id) [{ id }] = await db.q('INSERT INTO mine.ask_chats (title) VALUES ($1) RETURNING id', [title]);
+    const [{ id: question }] = await db.q("INSERT INTO mine.ask_turns (chat_id, role, text) VALUES ($1, 'me', $2) RETURNING id", [id, text]), [{ id: answer }] = await db.q("INSERT INTO mine.ask_turns (chat_id, role, text, model) VALUES ($1, 'it', $2, 'instant') RETURNING id", [id, said + block]); let all = said + block;
+    if (now) try { await saves.save(answer, 0); } catch (e) { if (!e.status) console.error('instant:', e.message); all = e.status ? e.message : 'Something went wrong. Try again.'; await db.q('UPDATE mine.ask_turns SET text = $2 WHERE id = $1', [answer, all]); }
+    await db.q('UPDATE mine.ask_chats SET last_at = now() WHERE id = $1', [id]); stream(res, null, [{ type: 'chat', chat: id, title, web: false, question, answer, instant: true }, { type: 'text', text: all }, { type: 'done', state: 'done' }]);
+  }
+
   /** {text, chat?, model?} asks something. {chat, again: true, model?} answers the last question of a chat afresh. */
   async function send(req, res) {
     const b = await read(req), model = b.model ?? (await options()).model, again = b.again === true;
-    if (!Object.hasOwn(MODELS, model)) throw bad('Choose Quick or Deeper.');
+    if (!Object.hasOwn(MODELS, model)) throw bad('Choose Fast, Quick or Deeper.');
     let text = String(b.text ?? '').trim(), id = b.chat ? need(b.chat, 'chat') : null;
     if (!again && !text) throw bad('Type a question first.'); if (text.length > LONGEST) throw bad('That is too long. Shorten it a little.'); if (again && !id) throw bad('Which chat?');
-    const s = await saved(); if (!s) throw bad('Your assistant is not set up yet.', 409);
-    const c = id ? await find(id) : null;
-    const web = c ? c.web : b.web === true;
+    const s = await saved(), c = id ? await find(id) : null, web = c ? c.web : b.web === true;
     if (id && (live.has(id) || opening.has(id))) throw bad('It is still answering the last one.', 409);
     if (id) opening.add(id);
     try {
+      const quick = !again && !web && await instant(text); if (quick) return await told(res, c, text, quick);
+      if (!s) throw bad('Your assistant is not set up yet.', 409);
       let before = id ? await turns(id) : [], old = null;
       if (again) { const q = before.findLastIndex((t) => t.role === 'me'); if (q < 0) throw bad('There is nothing to ask again.'); text = before[q].text; old = before.slice(q + 1).findLast((t) => t.role === 'it')?.id ?? null; before = before.slice(0, q); }
       before = before.filter((t) => t.text);
-      const abort = new AbortController(), full = async () => ({ prompt: text, model: MODELS[model], ...(web && { web }), context: await context(before, id, web) });
+      const abort = new AbortController(), reach = web ? { web } : (await options()).off.includes('web') ? {} : { search: true }, full = async () => ({ prompt: text, model: MODELS[model], ...reach, context: await context(before, id, web) });
       const session = !again && c?.session; // asking again starts afresh, so the old answer is not in the way
-      const r = await open(s, session ? { prompt: text, model: MODELS[model], ...(web && { web }), session, context: await context([], id, web) } : await full(), abort.signal);
+      const r = await open(s, session ? { prompt: text, model: MODELS[model], ...reach, session, context: await context(before.slice(before.findLastIndex((t) => t.role === 'it' && t.model !== 'instant') + 1), id, web) } : await full(), abort.signal);
       let title = c?.title, question = null;
       const job = { text: '', looked: [], abort, watching: new Set(), stopped: false, again: old };
       try {

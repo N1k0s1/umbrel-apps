@@ -4,7 +4,7 @@ name: Sauron
 tagline: A private database of your digital life that your assistant can search
 icon: https://raw.githubusercontent.com/N1k0s1/umbrel-apps/main/life-store/src/ui/icon.svg?sailboat
 category: ai
-version: "1.23.0"
+version: "1.24.0"
 port: 38591
 description: >-
   Collects your email, calendar, files, messages, browsing, code, health, money, music and more
@@ -22,7 +22,7 @@ repo: https://github.com/N1k0s1/umbrel-apps
 support: https://github.com/N1k0s1/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Music in Ask has a player: the album cover, where you are in the song, pause, skip and volume. It shows when you start something or ask what is playing. A song can also go next, or at the end of the queue.
+  Ask knows the forecast, and can search the web in chats about your life. You can turn that off in its options. Common phrases, such as "pause", "lamp on" and "what's on tomorrow", are answered at once without Claude: type "phrases" to see them. Fast is a new, quicker model. Run agent/ask-install.sh again on the machine that answers, and allow mcp__life__life_weather.
 dependencies: []
 path: ""
 defaultUsername: ""

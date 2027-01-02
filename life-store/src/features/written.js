@@ -43,7 +43,7 @@ export function slots(morning) { if (!morning) return ['05:00']; const m = minut
 export const clean = (s) => String(s ?? '').replaceAll('\u0000', '').toWellFormed().replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(\d)\s*[\u2013\u2014]\s*(?=\d)/g, '$1 to ').replace(/\s*[\u2013\u2014]\s*/g, ', ').replace(/^#+\s*/gm, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000);
 
 function make({ db, api, ai, exposed, home, config, bad, ask }) {
-  const weather = makeWeather(db, { url: config.weatherUrl }), page = exposed.daily.briefing;
+  const weather = makeWeather(db, { url: config.weatherUrl, places: config.placesUrl }), page = exposed.daily.briefing;
   const get = async (key) => (await db.q('SELECT value FROM core.settings WHERE key = $1', [key]))[0]?.value, put = (key, value) => db.q('INSERT INTO core.settings VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, JSON.stringify(value)]);
   const areas = exposed.daily.areas;
   const known = async (area) => { const a = area ? (await areas()).find((x) => x.id === area) : { id: '', name: 'Everything' }; if (!a) throw bad('There is no such briefing.'); return a; };

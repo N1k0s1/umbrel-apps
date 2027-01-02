@@ -69,7 +69,7 @@ export async function createApp(config, deps = {}) {
   const kept = new Map(), remember = (thing, name, ms = 60_000) => { const real = thing[name]; thing[name] = (...args) => { const key = `${name}|${JSON.stringify(args)}`, had = kept.get(key); if (args[0]?.now || args[0]?.q) return real(...args); if (had && had.at === edits.changes() && Date.now() - had.since < ms) return had.answer; const answer = real(...args); kept.set(key, { at: edits.changes(), since: Date.now(), answer }); answer.catch(() => kept.delete(key)); if (kept.size > 300) kept.delete(kept.keys().next().value); return answer; }; };
   if (config.scheduler) { remember(replies, 'list'); remember(people, 'matches'); remember(people, 'list'); }
   const connectors = deps.connectors || CONNECTORS;
-  const mcp = makeMcp(queries);
+  const mcp = makeMcp(queries, { weather: (a) => exposed.written.weather.forecast(a) });
   const pending = new Map();
   const enc = (v) => encrypt(config.encryptionKey, v);
 

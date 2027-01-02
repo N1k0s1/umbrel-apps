@@ -60,6 +60,9 @@ export function makeMusic({ link, call, within = 10_000 }) {
     if (found.size > 200) found.clear(); found.set(key, { at: Date.now(), hit }); return hit;
   }
 
+  /** What a search would give, so that whoever asked can see whether it is the right one. */
+  async function match({ what, artist = '', type = 'track' }) { const s = await link(), ready = (s?.speakers.length ? await look(s) : []).filter((k) => k.on); if (!ready.length) throw bad('No speaker is connected just now. Open Music Assistant on one, then try again.'); return search(s, ready[0], line(what), line(artist), type); }
+
   /** What would play, and where. With choices there is still a speaker to choose. */
   async function play(x) {
     const s = await link(); if (!s?.speakers.length) throw bad('No speakers can be used from here yet.');
@@ -89,5 +92,5 @@ Give on only when they said where. When they did not, leave it out and still giv
   }
   /** The names of what an undo would stop, for the player on a card that was saved. */
   const named = async (undo) => { const s = await link(); return (undo || []).map((u) => s?.speakers.find((k) => k.entity === u?.play)?.name).filter(Boolean); };
-  return { play, unplay, aboutMusic, playing, named, now, art, control };
+  return { match, play, unplay, aboutMusic, playing, named, now, art, control };
 }

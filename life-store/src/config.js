@@ -21,5 +21,6 @@ export function loadConfig(e = env) {
     phonePrefix: e.PHONE_PREFIX || prefixFor(e.LIFE_TZ || e.TZ || ''), // for numbers saved without a country code
     scheduler: e.SCHEDULER !== 'off',
     weatherUrl: e.WEATHER_URL ?? 'https://api.open-meteo.com/v1/forecast',
+    placesUrl: e.PLACES_URL ?? 'https://geocoding-api.open-meteo.com/v1/search',
   };
 }

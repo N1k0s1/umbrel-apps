@@ -68,7 +68,7 @@ test('MCP starts, lists read-only tools, and reports bad calls without crashing'
   const init = await (await rpc('initialize', { protocolVersion: '2025-06-18' })).json();
   assert.equal(init.result.protocolVersion, '2025-06-18');
   const { result } = await (await rpc('tools/list')).json();
-  assert.deepEqual(result.tools.map((x) => x.name), ['life_search', 'life_item', 'life_day', 'life_sql', 'life_schema', 'life_status']);
+  assert.deepEqual(result.tools.map((x) => x.name), ['life_search', 'life_item', 'life_day', 'life_sql', 'life_schema', 'life_status', 'life_weather']);
   assert.ok(result.tools.every((x) => x.annotations.readOnlyHint));
   for (const args of [{ name: 'life_day', arguments: { date: 'yesterday' } }, { name: 'life_sql', arguments: { query: 'DROP TABLE life.items' } }, { name: 'life_item', arguments: { id: 999999 } }, { name: 'life_search', arguments: {} }]) assert.equal((await (await rpc('tools/call', args)).json()).result.isError, true);
   for (const name of ['life_schema', 'life_status']) assert.ok(!(await (await rpc('tools/call', { name })).json()).result.isError);
