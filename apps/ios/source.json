@@ -14,18 +14,18 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "2.5.0",
-          "buildVersion": "2.5.0",
-          "date": "2027-01-01T23:15:05Z",
-          "downloadURL": "https://github.com/N1k0s1/umbrel-apps/releases/download/apps-2.5.0/Sauron.ipa",
-          "size": 2372399,
+          "version": "2.6.0",
+          "buildVersion": "2.6.0",
+          "date": "2027-01-02T01:08:56Z",
+          "downloadURL": "https://github.com/N1k0s1/umbrel-apps/releases/download/apps-2.6.0/Sauron.ipa",
+          "size": 2434340,
           "minOSVersion": "18.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
-          "NSAlarmKitUsageDescription": "Sets alarms you ask for, which ring even on silent.",
+          "NSAlarmKitUsageDescription": "Wakes you in the morning and sets alarms you ask for, which ring even on silent.",
           "NSCameraUsageDescription": "Takes a picture of someone to add to Sauron.",
           "NSFaceIDUsageDescription": "Keeps Sauron locked until it is you.",
           "NSLocalNetworkUsageDescription": "Connects to Sauron at home."
