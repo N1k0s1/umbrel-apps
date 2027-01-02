@@ -1,3 +1,4 @@
+import { unhurried } from './util.js';
 import { chatKey, emailKey, emailKeys, isCrowd, isRobot, phoneKey, plainName, sameName } from './keys.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -136,10 +137,11 @@ export function makePeople(db, edits) {
   /* ---------- reading ---------- */
 
   const SORT = { last: 's.last_at DESC NULLS LAST, name', name: 'lower(name)', most: 'coalesce(s.recent, 0) DESC, s.last_at DESC NULLS LAST', added: 'p.created_at DESC' };
+  const parts = unhurried(async () => (await db.q('SELECT area FROM core.raw WHERE area IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC')).map((r) => r.area));
   /** What to call each part of life. The names are the owner's, from settings, such as {"work": "The Shop"}. */
   async function areaNames() {
-    const [row] = await db.q("SELECT (SELECT array_agg(area ORDER BY n DESC) FROM (SELECT area, count(*) AS n FROM core.raw GROUP BY 1) x) AS ids, (SELECT value FROM core.settings WHERE key = 'area_names') AS names");
-    return [...new Set([...(row.ids || []), ...Object.keys(row.names || {})])].map((id) => ({ id, name: row.names?.[id] || id.replace(/^./, (c) => c.toUpperCase()) }));
+    const [ids, [row]] = await Promise.all([parts(), db.q("SELECT (SELECT value FROM core.settings WHERE key = 'area_names') AS names")]);
+    return [...new Set([...ids, ...Object.keys(row.names || {})])].map((id) => ({ id, name: row.names?.[id] || id.replace(/^./, (c) => c.toUpperCase()) }));
   }
 
   async function list({ q, sort = 'last', tag, area, company, show = 'talked' } = {}) {

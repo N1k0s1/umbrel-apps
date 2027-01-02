@@ -53,6 +53,8 @@ function make({ db, store, scheduler, need, bad, ask, enc, dec, exposed }) {
     const more = rows.length > PAGE, shown = rows.slice(0, PAGE);
     return { threads: shown.map(({ when, ...r }) => ({ ...r, labels: (r.labels || []).filter((x) => !/^(CATEGORY_|INBOX$|UNREAD$|STARRED$|SENT$|IMPORTANT$|TRASH$|SPAM$|DRAFT$)/.test(x)) })), before: more ? shown.at(-1).when : null };
   }
+  /** How many conversations in Primary have not been read, for the number on Inbox. */
+  const unread = async () => (await db.q("SELECT count(DISTINCT (account, meta->>'thread'))::int AS n FROM life.items WHERE source = 'gmail' AND kind = 'email' AND at > now() - interval '30 days' AND meta->'labels' ?& ARRAY['INBOX','UNREAD'] AND NOT meta->'labels' ?| $1", [[...NOISE, 'TRASH', 'SPAM']]))[0].n;
   async function front() {
     const accounts = (await google.accounts()).filter((a) => a.mail), counts = await db.q("SELECT account, count(DISTINCT meta->>'thread')::int AS n FROM life.items WHERE source = 'gmail' AND kind = 'email' AND at > now() - interval '30 days' AND meta->'labels' ?& ARRAY['INBOX','UNREAD'] AND NOT meta->'labels' ?| $1 GROUP BY 1", [[...NOISE, 'TRASH', 'SPAM']]);
     const tabs = await db.q(`SELECT account, CASE WHEN l ? 'CATEGORY_PROMOTIONS' THEN 'promotions' WHEN l ? 'CATEGORY_SOCIAL' THEN 'social' WHEN l ? 'CATEGORY_UPDATES' THEN 'updates' WHEN l ? 'CATEGORY_FORUMS' THEN 'forums' ELSE 'main' END AS tab, count(DISTINCT thread)::int AS n FROM (SELECT account, meta->>'thread' AS thread, meta->'labels' AS l FROM life.items WHERE source = 'gmail' AND kind = 'email' AND at > now() - interval '30 days' AND meta->'labels' ?& ARRAY['INBOX','UNREAD'] AND NOT meta->'labels' ?| ARRAY['TRASH','SPAM']) x GROUP BY 1, 2`);
@@ -112,7 +114,7 @@ function make({ db, store, scheduler, need, bad, ask, enc, dec, exposed }) {
   /** After a restart: anything still waiting goes, and anything cut off in the middle says so. */
   async function catchUp() { await db.q("UPDATE core.sending SET status = 'unsure', error = 'Sauron stopped while sending this. Look in Sent before sending it again.' WHERE status = 'sending' AND send_at < now() - interval '3 minutes'"); for (const r of await db.q("SELECT id FROM core.sending WHERE status = 'waiting' AND send_at < now() - interval '5 seconds'")) await go(r.id); }
 
-  return { often: catchUp, stop: () => { for (const t of timers) clearTimeout(t); }, expose: { mailbox: { go, catchUp } }, api: {
+  return { often: catchUp, stop: () => { for (const t of timers) clearTimeout(t); }, expose: { mailbox: { go, catchUp, unread } }, api: {
     'GET /api/inbox': (_, url) => list(ask(url)), 'GET /api/inbox/accounts': front, 'GET /api/inbox/labels': (_, url) => labels(ask(url)('account')), 'GET /api/google/accounts': google.accounts, 'GET /api/inbox/who': (_, url) => who(ask(url)('q')),
     'GET /api/inbox/sending': async (_, url) => { const [r] = await db.q('SELECT status, error FROM core.sending WHERE id = $1', [String(ask(url)('id') || '')]); if (!r) throw bad('That email is not here.', 404); return r; },
   }, session: {

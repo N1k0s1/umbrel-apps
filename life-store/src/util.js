@@ -112,3 +112,12 @@ export function parseCsv(text) {
   const head = full[at].map((h) => h.trim().toLowerCase());
   return full.slice(at + 1).map((r) => Object.fromEntries(head.map((h, i) => [h || `col${i}`, (r[i] ?? '').trim()])));
 }
+
+/** Keeps the answer to a question that is slow to ask and seldom changes. One that came back quickly is asked again every time, so nothing small is ever out of date. */
+export function unhurried(ask, { ms = 10 * 60_000, slow = 50, clock = () => performance.now() } = {}) {
+  let kept = null;
+  return async (key = '') => {
+    if (kept && kept.key === key && clock() - kept.at < ms) return kept.answer;
+    const began = clock(), answer = await ask(); kept = clock() - began > slow ? { key, at: clock(), answer } : null; return answer;
+  };
+}

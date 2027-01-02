@@ -30,5 +30,5 @@ export async function touchPage() {
     box.querySelector('.board').scrollLeft = boardAt;
   };
   await draw(); document.title = 'Keep in touch, Sauron';
-  return [peopleTabs('/touch'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Keep in touch' }), el('p', { textContent: 'Drag people into a column to say how often. Real messages, calls and emails count by themselves.' })), el('div', { className: 'boardfilter' }, filter)), box];
+  return [peopleTabs('/touch'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Keep in touch' }), el('p', { textContent: 'Choose how often for each person. Real messages, calls and emails count by themselves.' })), el('div', { className: 'boardfilter' }, filter)), box];
 }

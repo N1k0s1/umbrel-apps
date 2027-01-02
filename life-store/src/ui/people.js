@@ -52,14 +52,18 @@ export function mergePeople(list, then) {
     el('div', { className: 'actions' }, cancel(), el('button', { className: 'main', textContent: 'Merge' }))));
 }
 
-/** Kept while moving between people, so Back returns to the same place in the same list. */
-export const view = { show: 'talked', sort: localStorage.sort || 'last', area: '', group: '', q: '', y: 0, shown: 80 };
+/** Kept while moving between people, so Back returns to the same list. */
+export const view = { show: 'talked', sort: localStorage.sort || 'last', area: '', group: '', q: '', shown: 80 };
 
 export async function peoplePage() {
-  const wanted = new URLSearchParams(location.search); if ([...wanted].length) { Object.assign(view, { show: wanted.get('show') || 'talked', area: wanted.get('area') || '', q: wanted.get('q') || '', group: wanted.get('tag') ? `t:${wanted.get('tag')}` : wanted.get('company') ? `c:${wanted.get('company')}` : '', y: 0 }); history.replaceState(null, '', '/people'); }
+  const wanted = new URLSearchParams(location.search); if ([...wanted].length) { Object.assign(view, { show: wanted.get('show') || 'talked', area: wanted.get('area') || '', q: wanted.get('q') || '', group: wanted.get('tag') ? `t:${wanted.get('tag')}` : wanted.get('company') ? `c:${wanted.get('company')}` : '' }); history.replaceState(null, '', '/people'); }
   const table = el('div', { className: 'panel table' }), bar = el('div', { className: 'glass selbar', hidden: true }), picked = new Map(); let got, asked = 0, wait;
   const q = el('input', { type: 'search', placeholder: 'Search names, companies, addresses', 'aria-label': 'Search people', value: view.q });
   const show = el('select', { 'aria-label': 'Show' }, options([['talked', 'People I talk to'], ['favourites', 'Favourites'], ['all', 'Everybody'], ['other', 'Not people'], ['hidden', 'Hidden']], view.show)), sort = el('select', { 'aria-label': 'Sort by' }, options([['last', 'Last talked'], ['most', 'Most in 90 days'], ['name', 'Name'], ['added', 'Newest']], view.sort)), area = el('select', { 'aria-label': 'Relationship' }), group = el('select', { 'aria-label': 'Group or company' });
+  let choosing = false; const choose = (on) => { choosing = on; table.classList.toggle('choosing', on); if (!on) { picked.clear(); draw(); drawBar(); } tools(); };
+  const filters = el('div', { className: 'filters folded4' }, q, show, area, group, sort), fold = el('button', { type: 'button', className: 'onscene', 'aria-expanded': 'false', onclick: () => { const on = filters.classList.toggle('unfolded'); fold.setAttribute('aria-expanded', String(on)); } }), pickB = el('button', { type: 'button', className: 'onscene', onclick: () => choose(!choosing) });
+  /** On a phone the four menus are behind one button, which says what is chosen. */
+  const tools = () => { const said = [view.show !== 'talked' && show.selectedOptions[0]?.textContent, view.area && areaName(view.area), view.group && view.group.slice(2), view.sort !== 'last' && sort.selectedOptions[0]?.textContent].filter(Boolean); fold.textContent = said.length ? `Filter: ${said.join(', ')}` : 'Filter'; pickB.textContent = choosing ? 'Stop choosing' : 'Choose'; };
   const row = (p) => { const box = el('input', { type: 'checkbox', checked: picked.has(p.id), 'aria-label': `Select ${p.name}`, onchange: () => { if (box.checked) picked.set(p.id, p); else picked.delete(p.id); drawBar(); } });
     return el('div', { className: 'prow' }, el('label', { className: 'tickbox' }, box), el('a', { className: 'pname', href: `/people/${p.id}` }, face(p.name, false, p.id), el('span', {}, el('strong', { className: 'cut' }, p.name, starred(p)), p.company && el('span', { className: 'small soft cut', textContent: p.company }))), el('span', { className: 'pgroups' }, p.areas.slice(0, 3).map((a) => el('span', { className: 'chip mini-chip' + (p.guessed ? ' guess' : ''), title: p.guessed ? 'A guess from the accounts you talk on' : '', textContent: areaName(a) })), p.tags.slice(0, 3).map((t) => el('span', { className: 'chip mini-chip group', textContent: t }))),
       el('span', { className: 'small soft cut pmail', textContent: p.email || '' }), el('span', { className: 'small soft cut pphone', textContent: p.phone || '' }), el('span', { className: 'small soft plast' }, ago(p.last_at), p.last_at ? el('span', { className: 'cut', textContent: appName(p.last_source) }) : '')); };
@@ -76,12 +80,12 @@ export async function peoplePage() {
     const n = ++asked, [kind, what] = [view.group[0], view.group.slice(2)], r = await api('people?' + new URLSearchParams({ show: view.show, sort: view.sort, ...(view.q && { q: view.q }), ...(view.area && { area: view.area }), ...(kind === 't' && { tag: what }), ...(kind === 'c' && { company: what }) })); if (n !== asked) return;
     got = r; areas = r.areas; area.replaceChildren(...options([['', 'Any relationship'], ...areas.map((a) => [a.id, a.name])], view.area));
     group.replaceChildren(...options([['', 'Any group']], view.group), r.tags.length ? el('optgroup', { label: 'Groups' }, options(r.tags.map((t) => [`t:${t.tag}`, `${t.tag} (${t.n})`]), view.group)) : '', r.companies.length ? el('optgroup', { label: 'Companies' }, options(r.companies.map((c) => [`c:${c.company}`, `${c.company} (${c.n})`]), view.group)) : ''); if (view.group && group.value !== view.group) { group.append(el('option', { value: view.group, textContent: what, selected: true })); }
-    draw(); drawBar();
+    draw(); drawBar(); tools();
   };
-  const changed = guard(async () => { Object.assign(view, { show: show.value, sort: sort.value, area: area.value, group: group.value, q: q.value.trim(), shown: 80, y: 0 }); localStorage.sort = sort.value; await load(); });
+  const changed = guard(async () => { Object.assign(view, { show: show.value, sort: sort.value, area: area.value, group: group.value, q: q.value.trim(), shown: 80 }); localStorage.sort = sort.value; await load(); });
   q.oninput = () => { clearTimeout(wait); wait = setTimeout(changed, 180); }; for (const s of [show, sort, area, group]) s.onchange = changed;
-  await load(); document.title = 'People, Sauron'; const y = view.y; requestAnimationFrame(() => scrollTo(0, y));
-  return [peopleTabs('/people'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'People' })), el('button', { className: 'main', textContent: 'Add somebody', onclick: addSomebody })), el('div', { className: 'filters' }, q, show, area, group, sort), table, bar];
+  await load(); document.title = 'People, Sauron';
+  return [peopleTabs('/people'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'People' })), el('button', { className: 'main', textContent: 'Add somebody', onclick: addSomebody })), filters, el('div', { className: 'peopletools' }, fold, pickB), table, bar];
 }
 
 export async function matchesPage() {

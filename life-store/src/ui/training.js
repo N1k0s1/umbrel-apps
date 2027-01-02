@@ -2,7 +2,7 @@ import { go } from './app.js';
 import { $, api, ask, cancel, dateOf, dayFrom, el, fmt, guard, hm, icon, options, plural, say, shortDay, timeText, undoing } from './core.js';
 import { goalRow } from './goals.js';
 
-const km = (n) => `${Number(n).toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 2 : 1 })} km`, LOOK = { run: 'send', gym: 'safe', bike: 'again', foil: 'wave', sail: 'send', swim: 'wave', walk: 'user', other: 'ring' };
+const km = (n) => `${Number(n).toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 2 : 1 })} km`, LOOK = { run: 'run', gym: 'gym', bike: 'bike', foil: 'foil', sail: 'sail', swim: 'swim', walk: 'walk', other: 'ring' };
 /** Minutes for each kilometre, which is how runners talk. */
 const pace = (s) => { if (s.kind !== 'run' || !s.km || !s.minutes) return null; const t = Math.round(s.minutes * 60 / s.km); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} a km`; };
 const local = (d) => { const x = new Date(d); return new Date(x - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
@@ -34,8 +34,8 @@ export async function trainingPage() {
   return [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Training' }), el('p', { className: 'soft', textContent: 'Your watch logs most of it. Add what it missed.' }))),
     el('div', { className: 'tquick' }, ['run', 'gym', 'bike', 'foil', 'other'].map((k) => el('button', { type: 'button', onclick: log(k) }, icon(LOOK[k]), k === 'other' ? 'Something else' : d.kinds[k]))),
     mine.length ? [el('h2', { className: 'loose', textContent: 'Goals' }), el('ul', { className: 'panel' }, mine.map((g) => goalRow(g, d.today, again, areas)))] : '',
-    !d.knows_gym && el('p', { className: 'small soft', textContent: 'Gym visits can log themselves: add a place called Gym in Home Assistant.' }),
+    !d.knows_gym && el('p', { className: 'small onsky', style: 'margin-top:12px', textContent: 'Gym visits can log themselves: add a place called Gym in Home Assistant.' }),
     d.sessions.length ? [...weeks].map(([w, rows]) => [el('h2', { className: 'loose', textContent: name(w) }), el('ul', { className: 'panel' }, el('li', { className: 'tday small', textContent: sum(rows) }), [...Map.groupBy(rows, (s) => s.day)].map(([day, list]) => [el('li', { className: 'tday small soft', textContent: shortDay(day) }), list.map((s) => sessionRow(s, d.kinds, again))]))]) : el('p', { className: 'panel empty', textContent: `Nothing in the last ${days} days.` }),
-    days < 3650 && el('p', { className: 'small' }, el('a', { href: '/training?days=3650', textContent: 'Show everything' })),
+    days < 3650 && el('p', { style: 'margin-top:14px' }, el('a', { className: 'button onscene', href: '/training?days=3650', textContent: 'Show everything' })),
   ].flat(4).filter(Boolean);
 }

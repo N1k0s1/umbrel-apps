@@ -36,7 +36,7 @@ while (args.length) {
   else stop(`Unknown option ${k}.`);
 }
 s.claude ||= FOUND; s.token ||= crypto.randomBytes(32).toString('base64url');
-s.allow ||= ['life_search', 'life_item', 'life_day', 'life_sql', 'life_schema', 'life_status', 'life_weather'].map((x) => `mcp__life__${x}`);
+s.allow ||= ['life_search', 'life_item', 'life_open', 'life_day', 'life_sql', 'life_schema', 'life_status', 'life_weather'].map((x) => `mcp__life__${x}`);
 if (!s.listen || !s.life?.url || !s.life?.token) stop('The first time, give --listen, --store and --store-token. The top of this file explains them.');
 if (!s.claude || !fs.existsSync(s.claude)) stop('Claude Code was not found. Give its path with --claude.');
 fs.writeFileSync(`${CONF}.new`, JSON.stringify(s, null, 2) + '\n', { mode: 0o600 }); fs.renameSync(`${CONF}.new`, CONF);

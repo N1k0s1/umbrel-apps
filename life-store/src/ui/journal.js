@@ -142,6 +142,8 @@ export async function journalPage() {
     let e, off; try { e = await api(`journal${d ? `?day=${d}` : ''}`); } catch (err) { if (mine !== n) return; if (!(err instanceof TypeError)) throw err; off = true; e = { body: '', people: [], rev: '', today, day }; }
     if (mine !== n) return; today = e.today; day = e.day; heading();
     const at = day; k = keeper({ key: () => `journal:${at}`, rev: e.rev, read, write, send: (v, rev, pen) => api('journal', { day: at, ...v, rev, pen }), fresh: () => api(`journal?day=${at}`) });
+    // Prompts nobody answered are not worth reading again once the day is over.
+    if (day !== today && /^- [^\n]{2,80}:[ \t]*$/m.test(e.body)) { const { outline } = await api('daily').catch(() => ({ outline: [] })); if (mine !== n) return; e.body = e.body.split('\n').filter((l) => !outline.some((x) => l.trim() === `- ${x}:`)).join('\n'); }
     tags.length = 0; write(e); const draft = draftOf(`journal:${day}`); if (draft?.value && draft.value.body !== e.body) k.resume(draft);
     foot.replaceChildren(chips, guide, k.node); guide.hidden = !!box.value.trim() || off; pad.replaceChildren(el('div', { className: 'jbox' }, box, names.list), k.strip, foot); pad.removeAttribute('aria-busy'); box.readOnly = false; fit();
     if (wantOutline && !off && !box.value.trim()) { wantOutline = false; follow().catch((e) => say(e.message)); }

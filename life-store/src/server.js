@@ -12,6 +12,7 @@ import { openDb } from './db.js';
 import { makeEdits } from './edits.js';
 import { makeInsights } from './insights.js';
 import { makeMcp, VERSION } from './mcp.js';
+import { makeOpen } from './open.js';
 import { makeFind } from './find.js';
 import { FEATURES } from './features/index.js';
 import { forPerson as journalOf, search as searchJournal } from './features/journal.js';
@@ -32,8 +33,10 @@ const bad = (message, status = 400) => Object.assign(new Error(message), { statu
 const file = (name, type, headers = {}) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': `${type}; charset=utf-8`, ...headers } });
 const lock = (script) => ({ 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${script}; connect-src 'self'; manifest-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'` });
 const HOME = file('app.html', 'text/html', lock("'self'"));
+/** Settings is a page of its own, with the same bar as the rest. */
+const BAR = HOME.body.toString().match(/<nav id="nav"[\s\S]*?<\/nav>/)[0].replace(' hidden>', '>').replace(/data-nav="(settings|more)"/g, '$& aria-current="page"'), SETTINGS = file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")); SETTINGS.body = Buffer.from(SETTINGS.body.toString().replace('<!-- bar -->', () => BAR));
 const keep = (name, type) => ({ body: fs.readFileSync(new URL(`./ui/${name}`, import.meta.url)), headers: { 'content-type': type, 'cache-control': 'max-age=604800' } });
-const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/money': HOME, '/more': HOME, '/replies': HOME, '/search': HOME, '/settings': file('settings.html', 'text/html', lock("'self' 'unsafe-inline'")), ...Object.fromEntries(fs.readdirSync(new URL('./ui/', import.meta.url)).filter((f) => /\.js$/.test(f)).map((f) => [`/${f}`, file(f, 'text/javascript')])), ...Object.fromEntries(FEATURES.flatMap((f) => [...(f.pages || []).map((p) => [p, HOME]), ...(f.css ? [[`/${f.name}.css`, file(`${f.name}.css`, 'text/css')]] : [])])), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), '/icon-180.png': keep('icon-180.png', 'image/png'), '/icon-512.png': keep('icon-512.png', 'image/png'), '/manifest.json': file('manifest.json', 'application/manifest+json'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
+const FILES = { '/': HOME, '/people': HOME, '/matches': HOME, '/reminders': HOME, '/touch': HOME, '/events': HOME, '/money': HOME, '/more': HOME, '/replies': HOME, '/search': HOME, '/settings': SETTINGS, ...Object.fromEntries(fs.readdirSync(new URL('./ui/', import.meta.url)).filter((f) => /\.js$/.test(f)).map((f) => [`/${f}`, file(f, 'text/javascript')])), ...Object.fromEntries(FEATURES.flatMap((f) => [...(f.pages || []).map((p) => [p, HOME]), ...(f.css ? [[`/${f.name}.css`, file(`${f.name}.css`, 'text/css')]] : [])])), '/app.css': file('app.css', 'text/css'), '/icon.svg': keep('icon.svg', 'image/svg+xml'), '/icon-180.png': keep('icon-180.png', 'image/png'), '/icon-512.png': keep('icon-512.png', 'image/png'), '/manifest.json': file('manifest.json', 'application/manifest+json'), ...Object.fromEntries(['text', 'text-ext', 'dots'].map((f) => [`/${f}.woff2`, keep(`${f}.woff2`, 'font/woff2')])) };
 
 const tight = new Map(), squeezed = (tag, body) => tight.get(tag) || tight.set(tag, zlib.gzipSync(body, { level: 9 })).get(tag);
 
@@ -69,7 +72,7 @@ export async function createApp(config, deps = {}) {
   const kept = new Map(), remember = (thing, name, ms = 60_000) => { const real = thing[name]; thing[name] = (...args) => { const key = `${name}|${JSON.stringify(args)}`, had = kept.get(key); if (args[0]?.now || args[0]?.q) return real(...args); if (had && had.at === edits.changes() && Date.now() - had.since < ms) return had.answer; const answer = real(...args); kept.set(key, { at: edits.changes(), since: Date.now(), answer }); answer.catch(() => kept.delete(key)); if (kept.size > 300) kept.delete(kept.keys().next().value); return answer; }; };
   if (config.scheduler) { remember(replies, 'list'); remember(people, 'matches'); remember(people, 'list'); }
   const connectors = deps.connectors || CONNECTORS;
-  const mcp = makeMcp(queries, { weather: (a) => exposed.written.weather.forecast(a) });
+  const mcp = makeMcp(queries, { weather: (a) => exposed.written.weather.forecast(a), open: makeOpen({ people, find, queries, read: (sql, v) => db.reader.query(sql, v).then((r) => r.rows) }) });
   const pending = new Map();
   const enc = (v) => encrypt(config.encryptionKey, v);
 
@@ -143,7 +146,7 @@ export async function createApp(config, deps = {}) {
     'POST /api/money/account': async (b) => done(await money.account({ account: b.account, on: b.on, kind: b.kind })),
     'GET /api/find': async (_, url) => { const p = ask(url), q = p('q'), whole = q && !p('kind') && !p('person'), [days, pages] = whole ? await Promise.all([searchJournal(db, q), searchKnowledge(db, q)]) : [[], []]; return { days, pages, ...await find.search({ q: p('q'), kind: p('kind'), person: p('person') && need(p('person'), 'person') }) }; },
     'GET /api/write': async (_, url) => { const p = ask(url); return find.write({ person: p('person') && need(p('person'), 'person'), q: p('q'), days: p('days') === undefined ? 90 : need(p('days'), 'days'), parts: p('parts')?.split(',') }); },
-    'GET /api/counts': async () => ({ replies: (await replies.list()).threads.filter((x) => (x.needs === null ? !x.unread : x.needs)).length, matches: (await people.matches()).length, reminders: await reminders.due() }),
+    'GET /api/counts': async () => ({ inbox: await exposed.mailbox.unread(), replies: (await replies.list()).threads.filter((x) => (x.needs === null ? !x.unread : x.needs)).length, matches: (await people.matches()).length, reminders: await reminders.due() }),
     'GET /api/matches': async () => people.matches(),
     'POST /api/matches/decide': async (b) => done(await people.decide(need(b.id), b.same === true)),
     'POST /api/people/group': async (b) => done(await people.group((b.ids || []).map((x) => need(x, 'ids')), { tag: b.tag, area: b.area, on: b.on !== false })),
@@ -318,6 +321,7 @@ export async function createApp(config, deps = {}) {
         if (!api[key]) throw bad('Not found.', 404);
         return send(200, await api[key](req.method === 'POST' ? await readJson(req, 1024 * 1024) : {}, url));
       }
+      if (req.method === 'GET' && /text\/html/.test(req.headers.accept || '') && !path.includes('.')) return send(404, HOME.body, { ...HOME.headers, 'cache-control': 'no-store' });
       throw bad('Not found.', 404);
     } catch (e) {
       if (!e.status) console.error(`${req.method} ${req.url.split('?')[0]}: ${e.stack}`);

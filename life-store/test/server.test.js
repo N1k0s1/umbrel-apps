@@ -38,6 +38,17 @@ test('every part of the app that has styles is linked from the page', () => {
   for (const f of FEATURES.filter((x) => x.css)) assert.ok(page.includes(`href="/${f.name}.css"`), `${f.name}.css is not linked`);
 });
 
+test('Settings has the same bar as every other page', async () => {
+  const bar = async (path) => [...(await (await fetch(base + path)).text()).match(/<nav id="nav"[\s\S]*?<\/nav>/)[0].matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  const all = await bar('/'); assert.ok(all.includes('/inbox') && all.includes('/calendar')); assert.deepEqual(await bar('/settings'), all);
+});
+
+test('an address that leads nowhere is a page in a browser, and an answer for everything else', async () => {
+  const seen = await fetch(base + '/no-such-page', { headers: { accept: 'text/html,*/*' } }); assert.equal(seen.status, 404); assert.match(await seen.text(), /<nav id="nav"/);
+  const api = await fetch(base + '/no-such-page'); assert.equal(api.status, 404); assert.deepEqual(await api.json(), { error: 'Not found.' });
+  for (const path of ['/api/no-such-thing', '/gone.js']) assert.match((await fetch(base + path, { headers: { accept: 'text/html' } })).headers.get('content-type'), /json/, path);
+});
+
 test('each token kind only opens its own door', async () => {
   for (const kind of ['ingest', 'read', 'admin']) tokens[kind] = (await admin('tokens', { kind, name: kind })).token;
   const h = (k) => ({ authorization: `Bearer ${tokens[k]}` });
@@ -68,7 +79,7 @@ test('MCP starts, lists read-only tools, and reports bad calls without crashing'
   const init = await (await rpc('initialize', { protocolVersion: '2025-06-18' })).json();
   assert.equal(init.result.protocolVersion, '2025-06-18');
   const { result } = await (await rpc('tools/list')).json();
-  assert.deepEqual(result.tools.map((x) => x.name), ['life_search', 'life_item', 'life_day', 'life_sql', 'life_schema', 'life_status', 'life_weather']);
+  assert.deepEqual(result.tools.map((x) => x.name), ['life_search', 'life_item', 'life_open', 'life_day', 'life_sql', 'life_schema', 'life_status', 'life_weather']);
   assert.ok(result.tools.every((x) => x.annotations.readOnlyHint));
   for (const args of [{ name: 'life_day', arguments: { date: 'yesterday' } }, { name: 'life_sql', arguments: { query: 'DROP TABLE life.items' } }, { name: 'life_item', arguments: { id: 999999 } }, { name: 'life_search', arguments: {} }]) assert.equal((await (await rpc('tools/call', args)).json()).result.isError, true);
   for (const name of ['life_schema', 'life_status']) assert.ok(!(await (await rpc('tools/call', { name })).json()).result.isError);

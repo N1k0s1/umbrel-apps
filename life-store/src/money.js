@@ -9,6 +9,12 @@ const tidy = (v) => { const s = String(v ?? '').trim().slice(0, 40); if (!s) thr
  * mine.tx_edits for one payment, mine.tx_rules for a shop from now on, mine.budgets, and mine.accounts for what an account is and whether it counts.
  * life.spending puts them together, and life.my_spending takes off what other people owe (see features/ledger.js), so the page and an assistant see the same numbers. Nothing here can move money.
  */
+/** What a payment was for, when the shop put it after a star in the bank's line: "SCOOT* 5 RIDES XKCD" was 5 rides. Codes on the end are dropped. */
+export function paidFor(line, who) {
+  const words = String(line || '').match(/\*\s*(.+)$/)?.[1].trim().split(/\s+/) || []; while (words.length && /^(\d+|[^aeiouy]+)$/i.test(words.at(-1))) words.pop();
+  const said = words.join(' ').toLowerCase(); if (!said || /[./@]/.test(said) || !/[a-z]{3}/.test(said) || String(who || '').toLowerCase().includes(said)) return null; return said.slice(0, 40).replace(/^./, (c) => c.toUpperCase());
+}
+
 export function makeMoney(db, edits) {
   const currencyOf = async () => (await db.q("SELECT value FROM core.settings WHERE key = 'currency'"))[0]?.value || 'NZD';
 
@@ -20,7 +26,7 @@ export function makeMoney(db, edits) {
     // life.spending works out each day's time zone, so the index on time narrows it down first.
     const around = (a, b) => `at >= (${a} || '-01')::date - 2 AND at < (${b} || '-01')::date + 34`;
     const [tx, sums, budgets, accounts, before, [upto], history, filed, [start]] = await Promise.all([
-      db.q(`SELECT raw_id AS ref, at, day::text AS day, amount, mine, theirs, currency, who, category, filed, left_out, is_transfer, account, source, (SELECT count(*) FROM mine.receipts r WHERE r.raw_id = s.raw_id AND r.deleted_at IS NULL) AS receipts FROM life.my_spending s WHERE month = $1 AND ${around('$1', '$1')} ORDER BY at DESC, raw_id DESC`, [at]),
+      db.q(`SELECT raw_id AS ref, at, day::text AS day, amount, mine, theirs, currency, who, (SELECT t.description FROM life.money_tx t WHERE t.raw_id = s.raw_id) AS line, category, filed, left_out, is_transfer, account, source, (SELECT count(*) FROM mine.receipts r WHERE r.raw_id = s.raw_id AND r.deleted_at IS NULL) AS receipts FROM life.my_spending s WHERE month = $1 AND ${around('$1', '$1')} ORDER BY at DESC, raw_id DESC`, [at]),
       db.q(`SELECT month, account, category, income, sum(-mine) FILTER (WHERE counts AND currency = $3) AS spent FROM life.my_spending WHERE ${around('$1', '$2')} GROUP BY 1, 2, 3, 4`, [from, end > at ? end : at, currency]),
       db.q('SELECT category, amount FROM mine.budgets WHERE deleted_at IS NULL'),
       db.q(`SELECT a.account_id AS id, a.name, a.institution, a.kind, a.balance, a.currency, a.updated_at, NOT a.left_out AS counted, (SELECT b.balance FROM life.balance_days b WHERE b.account_id = a.account_id AND b.day <= $1::date - 30 ORDER BY b.day DESC LIMIT 1) AS month_ago, CASE WHEN a.kind = 'stocks' THEN (SELECT r.payload->'meta' FROM core.raw r JOIN life.money_accounts m ON m.raw_id = r.id WHERE m.account_id = a.account_id LIMIT 1) END AS meta FROM life.accounts a`, [today]),
@@ -40,7 +46,7 @@ export function makeMoney(db, edits) {
     return {
       month: at, today, currency, upto: upto?.day || null, spent: round(mine.filter((x) => !income(x)).reduce((n, x) => n - x.mine, 0)), earned: round(mine.filter(income).reduce((n, x) => n + x.mine, 0)), theirs: round(mine.filter((x) => !income(x)).reduce((n, x) => n + x.theirs, 0)), before: add(before_by), before_by,
       categories: [...by.values()].map((c) => ({ ...c, spent: round(c.spent), usual: usual(c.name) })).sort((a, b) => b.spent - a.spent || (a.name < b.name ? -1 : 1)), months: year.map((m) => { const o = accountsIn(m); return { month: m, spent: add(o), by: o }; }), other: [...other].map(([c, spent]) => ({ currency: c, spent: round(spent) })),
-      accounts: accounts.sort((a, b) => b.counted - a.counted || b.balance - a.balance), total: round(accounts.filter((a) => a.counted && a.currency === currency).reduce((n, a) => n + Number(a.balance || 0), 0)), history, tx,
+      accounts: accounts.sort((a, b) => b.counted - a.counted || b.balance - a.balance), total: round(accounts.filter((a) => a.counted && a.currency === currency).reduce((n, a) => n + Number(a.balance || 0), 0)), history, tx: tx.map(({ line, ...x }) => ({ ...x, what: paidFor(line, x.who) })),
       names: [...new Set([...sums, ...budgets, ...filed].map((r) => r.category))].filter((c) => c !== 'Income').sort(),
     };
   }

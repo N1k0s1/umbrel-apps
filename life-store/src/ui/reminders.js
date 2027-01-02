@@ -1,6 +1,7 @@
 import { todoTabs } from './people.js';
 import { counts } from './app.js';
-import { $, ago, api, appName, ask, cancel, dateOf, dayFrom, el, guard, isoDay, page, plural, say, shortDay, timeText, undoing } from './core.js';
+import { $, ago, api, appName, ask, cancel, dateOf, dayFrom, el, guard, isoDay, menu, page, plural, say, shortDay, timeText, undoing } from './core.js';
+import { readWhen } from './when.js';
 
 export const dueText = (r, today) => (!r.due ? '' : (r.day === today ? 'Today' : r.day === dayFrom(today, 1) ? 'Tomorrow' : r.day === dayFrom(today, -1) ? 'Yesterday' : shortDay(r.day)) + (r.due.length > 10 ? `, ${timeText(r.due)}` : ''));
 
@@ -46,6 +47,10 @@ export async function remindersPage() {
       ...(show === 'done' ? group('Done', rows) : [...group('Late', rows.filter((r) => r.day && r.day < l.today)), ...group('Today', rows.filter((r) => r.day === l.today)), ...group('Next 7 days', rows.filter((r) => r.day > l.today && r.day <= week)), ...group('Later', rows.filter((r) => r.day > week)), ...group('No date', rows.filter((r) => !r.day))]),
       rows.length ? '' : el('div', { className: 'panel empty', textContent: show === 'done' ? 'Nothing ticked off yet.' : 'Nothing to do.' }));
   };
+  // One line in plain words, such as "call the bank tomorrow 9am". It says what it understood before it is added.
+  const line = el('input', { autocomplete: 'off', maxLength: 500, placeholder: 'Call the bank tomorrow 9am', 'aria-label': 'Add a reminder in your own words' }), heard = el('p', { className: 'small onsky', hidden: true, role: 'status' }), read = () => { const w = readWhen(line.value); return { title: w.title.replace(/^./, (c) => c.toUpperCase()), due: w.day ? w.time ? new Date(`${w.day}T${w.time}`).toISOString() : w.day : null, day: w.day }; };
+  line.oninput = () => { const r = line.value.trim() && read(); heard.hidden = !r; if (r) heard.textContent = `${r.title || 'Say what to do'}${r.due ? `, ${dueText(r, isoDay(new Date())).toLowerCase()}` : ', no date'}`; };
+  const quick = el('form', { className: 'quickadd', onsubmit: guard(async () => { const r = read(); if (!r.title) return; const { id } = await api('reminders/add', { title: r.title, due: r.due }); line.value = ''; heard.hidden = true; show = 'open'; await draw(); counts(); say('Reminder added.', undoing(id, draw)); }) }, line, el('button', { className: 'main', textContent: 'Add' }));
   await draw(); document.title = 'Reminders, Sauron';
-  return [todoTabs('/reminders'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Reminders' }), el('p', { textContent: 'The same list as Apple Reminders on your phone.' })), pick, el('button', { className: 'main', textContent: 'New reminder', onclick: () => remind({}, draw) })), box];
+  return [todoTabs('/reminders'), el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Reminders' }), el('p', { textContent: 'The same list as Apple Reminders on your phone.' })), pick, menu('More for reminders', [['Add one with a note', () => remind({ title: line.value.trim() }, draw)]])), quick, heard, box];
 }

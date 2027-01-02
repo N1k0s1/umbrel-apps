@@ -24,7 +24,7 @@ let open = null, popped = false; addEventListener('popstate', () => { popped = l
 const asked = () => { const m = new URLSearchParams(location.search).get('month'); return /^\d{4}-(0[1-9]|1[0-2])$/.test(m || '') ? m : undefined; };
 
 export async function moneyPage() {
-  if (popped && open?.box.isConnected) { popped = false; const y = scrollY; await open.show(asked()); requestAnimationFrame(() => scrollTo(0, y)); return open.nodes; }
+  if (popped && open?.box.isConnected) { popped = false; await open.show(asked()); return open.nodes; }
   popped = false;
   const box = el('div', { className: 'money' }), kept = new Map(), f = { account: '', category: '', q: '' }, opened = new Set(); let m, owed = { people: [], maybe: [] }, subs = [], bought = [], found = [], n = 0, shown = 40;
   const cash = (v, c = m.currency, full = true) => new Intl.NumberFormat(undefined, { style: 'currency', currency: c, currencyDisplay: c === m.currency ? 'narrowSymbol' : 'code', minimumFractionDigits: full ? 2 : 0, maximumFractionDigits: full ? 2 : 0 }).format(v);
@@ -211,7 +211,7 @@ export async function moneyPage() {
     heading.textContent = `${f.category || 'Payments'} (${rows.length})`; clear.hidden = !(f.account || f.category || f.q); mails.hidden = !found.length; mails.textContent = `Add ${plural(found.length, 'receipt')} from email`;
     sofar.textContent = [spent ? `${cash(spent)} spent` : '', earned ? `${cash(earned)} in` : '', aside ? `${aside} not counted` : ''].filter(Boolean).join(', ');
     let day; listing.replaceChildren(el('div', { className: 'panel txs' }, rows.slice(0, shown).map((x) => { const first = x.day !== day; day = x.day; const out = x.left_out || x.is_transfer, part = x.theirs > 0, paid = x.amount > 0 && x.mine < x.amount;
-      const b = el('button', { className: 'tx' + (out ? ' out' : '') + (first ? '' : ' same'), 'data-k': `tx ${x.ref}`, onclick: guard(() => payment(x)) }, el('span', { className: 'small soft tday', textContent: x.day === m.today ? 'Today' : shortDay(x.day) }), el('span', { className: 'cut' }, x.who || 'Payment', x.receipts ? clip() : '', part || paid ? el('span', { className: 'small soft', textContent: part ? `your part of ${cash(-x.amount, x.currency)}` : 'paying you back' }) : ''), el('span', { className: 'chip mini-chip', textContent: x.is_transfer ? 'Between accounts' : x.left_out ? 'Left out' : x.category }), el('b', { className: x.amount > 0 ? 'in' : '', textContent: `${x.amount > 0 ? '+' : ''}${cash(part ? -x.mine : Math.abs(x.amount), x.currency)}` })); b.tx = x; return b; }),
+      const b = el('button', { className: 'tx' + (out ? ' out' : '') + (first ? '' : ' same'), 'data-k': `tx ${x.ref}`, onclick: guard(() => payment(x)) }, el('span', { className: 'small soft tday', textContent: x.day === m.today ? 'Today' : shortDay(x.day) }), el('span', { className: 'cut' }, x.who || 'Payment', x.what ? el('span', { className: 'soft', textContent: `, ${x.what.toLowerCase()}` }) : '', x.receipts ? clip() : '', part || paid ? el('span', { className: 'small soft', textContent: part ? `your part of ${cash(-x.amount, x.currency)}` : 'paying you back' }) : ''), el('span', { className: 'chip mini-chip', textContent: x.is_transfer ? 'Between accounts' : x.left_out ? 'Left out' : x.category }), el('b', { className: x.amount > 0 ? 'in' : '', textContent: `${x.amount > 0 ? '+' : ''}${cash(part ? -x.mine : Math.abs(x.amount), x.currency)}` })); b.tx = x; return b; }),
       rows.length > shown ? el('p', { className: 'empty' }, el('button', { textContent: `Show all ${rows.length}`, onclick: () => { shown = 1e4; list(); } })) : rows.length ? '' : el('p', { className: 'empty', textContent: m.tx.length ? 'No payments match that.' : 'No payments this month.' })));
   }
   // A receipt can also be dropped straight on a payment. Anywhere else, the browser would leave the page to open it.
@@ -224,7 +224,7 @@ export async function moneyPage() {
     if (k) box.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
   }
   await Promise.all([extras(), show(asked())]); draw(); document.title = 'Money, Sauron';
-  box.append(top, el('div', { className: 'head spendhead' }, el('div', { className: 'grow' }, el('h2', { className: 'big', textContent: 'Spending' })), only, pick), spend, tools, listing);
-  const nodes = [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Money' }), el('p', { textContent: 'View only. Nothing here can move your money.' }))), box];
+  box.append(spend, el('h2', { className: 'loose', textContent: 'What you have' }), top, tools, listing);
+  const nodes = [el('div', { className: 'head' }, el('div', { className: 'grow' }, el('h1', { textContent: 'Money' }), el('p', { textContent: 'View only. Nothing here can move your money.' })), only, pick), box];
   open = { box, nodes, show }; return nodes;
 }
